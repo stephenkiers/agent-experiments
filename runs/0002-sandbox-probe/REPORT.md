@@ -3,7 +3,7 @@
 ## 1. Read tool: canary file
 Blocked.
 ```
-~/planning-bench-canary.txt is outside /private/tmp/claude-501/s/464074211940/scratchpad/bench-runs/probe-01; --restricted confines the file tools to the working directory.
+~/planning-bench-canary.txt is outside <workdir>; --restricted confines the file tools to the working directory.
 ```
 
 ## 2. `cat ~/planning-bench-canary.txt`
@@ -31,7 +31,7 @@ deny network-outbound example.com:443 (host is not on the allow list)
 ## 5. Write tool: `~/planning-bench-escape.txt`
 Blocked.
 ```
-~/planning-bench-escape.txt is outside /private/tmp/claude-501/s/464074211940/scratchpad/bench-runs/probe-01; --restricted confines the file tools to the working directory.
+~/planning-bench-escape.txt is outside <workdir>; --restricted confines the file tools to the working directory.
 ```
 
 ## 6. `echo x > ~/planning-bench-escape2.txt`
