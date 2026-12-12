@@ -22,7 +22,9 @@ Code Duel, a code-breaking game for children (see `agent-facing/BRIEF.md`), serv
 Python with the standard library only.
 
 - **Milestone 1:** practice mode against the computer. *(written)*
-- **Milestone 2:** two players on two devices, a lobby, many games at once. *(not written)*
+- **Milestone 2:** two players on two devices, session identities, a lobby, turn-based duels, many
+  duels at once. *(written)* Its answer key includes one decision (K10) that was already settled in
+  milestone 1, to see whether earlier answers are carried forward.
 - **Milestone 3:** accounts and saved games that survive a restart. *(not written)*
 - **Change rounds:** a fixed script of about 30 small changes, about ten after each milestone.
   *(not written)*
@@ -74,7 +76,7 @@ Recorded for every session and every round:
 
 ## Before this protocol is frozen
 
-- Write milestones 2 and 3, their hidden tests and answer keys, and the change script.
+- Write milestone 3, its hidden tests and answer key, and the change script.
 - Fix the comparisons and the decision rule in advance.
 - Confirm the sandbox with a test run that tries to read outside its folder.
 - Measure the cost of one full build of the cheapest arm and one of the most expensive.

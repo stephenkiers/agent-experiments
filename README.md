@@ -33,6 +33,7 @@ excluded from analysis.
 
 ```
 python3 harness/check_suite.py 10      # reference build passes 10 times; every seeded bug is caught
+python3 harness/score.py <build-dir> --milestone m2   # score a build; m2 also runs the m1 tests
 python3 harness/score.py <build-dir>   # score one build
 ```
 

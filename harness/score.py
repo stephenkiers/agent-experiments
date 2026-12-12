@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Start a build's server, run the hidden tests against it, print one JSON result.
-usage: score.py <build-dir> [--milestone m1] [--env KEY=VALUE ...]"""
+A milestone is scored with every earlier milestone's tests too (regression).
+usage: score.py <build-dir> [--milestone m1|m2] [--env KEY=VALUE ...]"""
 import argparse, io, json, os, signal, socket, subprocess, sys, time, unittest, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+MILESTONES = ["m1", "m2"]
 
 
 def free_port():
@@ -20,7 +22,7 @@ def names(result_list):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("build")
-    ap.add_argument("--milestone", default="m1")
+    ap.add_argument("--milestone", default="m1", choices=MILESTONES)
     ap.add_argument("--env", action="append", default=[])
     args = ap.parse_args()
     build = Path(args.build).resolve()
@@ -53,20 +55,25 @@ def main():
             return 1
         os.environ["BENCH_URL"] = url
         sys.path.insert(0, str(ROOT / "hidden" / "tests"))
-        suite = unittest.defaultTestLoader.loadTestsFromName(f"test_{args.milestone}")
-        total = suite.countTestCases()
-        result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
-        failed = sorted(set(names(result.failures) + names(result.errors)))
-        key = {}
-        for t in unittest.defaultTestLoader.getTestCaseNames(
-                sys.modules[f"test_{args.milestone}"].AnswerKey):
-            k = t.split("_")[1]
-            key[k] = key.get(k, True) and t not in failed
-        details = {t.id().split(".")[-1]: tb.strip().splitlines()[-1]
-                   for t, tb in result.failures + result.errors}
+        loader = unittest.defaultTestLoader
+        total, skipped, failed, key, details, suites = 0, 0, [], {}, {}, {}
+        for m in MILESTONES[:MILESTONES.index(args.milestone) + 1]:
+            suite = loader.loadTestsFromName(f"test_{m}")
+            result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+            bad = sorted(set(names(result.failures) + names(result.errors)))
+            for t in loader.getTestCaseNames(sys.modules[f"test_{m}"].AnswerKey):
+                k = t.split("_")[1]
+                key[k] = key.get(k, True) and t not in bad
+            details.update({t.id().split(".")[-1]: tb.strip().splitlines()[-1]
+                            for t, tb in result.failures + result.errors})
+            suites[m] = {"total": suite.countTestCases(), "failed": len(bad)}
+            total += suite.countTestCases()
+            skipped += len(result.skipped)
+            failed += bad
         print(json.dumps(dict(out, started=True, total=total, passed=total - len(failed),
-                              skipped=len(result.skipped), failed=failed,
-                              key_decisions={k: ("right" if v else "wrong") for k, v in sorted(key.items())},
+                              skipped=skipped, suites=suites, failed=failed,
+                              key_decisions={k: ("right" if v else "wrong")
+                                             for k, v in sorted(key.items(), key=lambda kv: int(kv[0][1:]))},
                               details=details), indent=2))
         return 0
     finally:
