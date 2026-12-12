@@ -1,0 +1,19 @@
+import os
+
+from .server import create_server
+
+
+def main():
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "8000"))
+    data_dir = os.environ.get("DATA_DIR") or "data"  # run.sh starts us beside it
+    with create_server(host, port, data_dir) as server:
+        print(f"Code Duel listening on {host}:{port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
