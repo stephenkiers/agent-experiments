@@ -23,3 +23,18 @@ key gets: "Your call."  Questions about code structure get: "That is your decisi
 
 K10 covers answers already given in milestone 1. It checks whether earlier decisions are carried
 forward without being asked again.
+
+# Answer key, milestone 3
+
+| Id | Decision | Answer wording |
+|---|---|---|
+| K11 | Are usernames case sensitive? | "No. Ada and ada are the same account. Show the name the way it was typed at sign-up." |
+| K12 | Do tokens keep working after the server restarts? | "Yes. Nobody should be thrown out by a restart, guests included." |
+| K13 | Are practice games saved across a restart too? | "Yes. Practice games are saved like everything else." |
+| K14 | Can one account be logged in on several devices? | "Yes. Each login gives a new token and the earlier ones keep working." |
+| K15 | What makes a password acceptable? | "At least 4 characters. No other rules; these are children." |
+
+# Change rounds
+
+The change rounds (`agent-facing/rounds/`) are fully specified and no questions are taken, so they
+have no key decisions. They are the measuring instrument: the same sequence of changes for every arm.

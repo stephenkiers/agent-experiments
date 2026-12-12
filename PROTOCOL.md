@@ -25,9 +25,15 @@ Python with the standard library only.
 - **Milestone 2:** two players on two devices, session identities, a lobby, turn-based duels, many
   duels at once. *(written)* Its answer key includes one decision (K10) that was already settled in
   milestone 1, to see whether earlier answers are carried forward.
-- **Milestone 3:** accounts and saved games that survive a restart. *(not written)*
-- **Change rounds:** a fixed script of about 30 small changes, about ten after each milestone.
-  *(not written)*
+- **Milestone 3:** accounts and saved games that survive a restart. *(written)* From here on the
+  hidden tests kill the server without warning and start it again on the same data folder.
+- **Change rounds:** a fixed script of small changes applied after milestone 3, one at a time
+  (`agent-facing/rounds/`). The first ten are written: hard mode, hints, forfeit, rematch, stats,
+  leaderboard, logout, private duels, owned practice games, account deletion. Each round is one fresh
+  plain session, the same in every arm, with no questions allowed. The rounds are the measuring
+  instrument: the arms differ only in how the milestones were built, and the rounds show how well the
+  resulting code takes change. After every round the build is scored against every hidden test so far
+  (173 after round 10).
 
 Milestones and changes are revealed one at a time. Each build continues from its own earlier code.
 
@@ -74,9 +80,27 @@ Recorded for every session and every round:
 - The hidden tests are checked before use: a reference build must pass repeatedly and each seeded
   bug must be caught (`harness/check_suite.py`).
 
+## Calibration probes
+
+Before the arms are compared, the plainest way of working (arm 1, one session per milestone) is run
+through milestone 3 and the ten rounds to see whether and where it breaks. These runs are marked
+`"purpose": "calibration"`, are never compared with anything, and are used only to size the
+experiment.
+
+**Break, defined before the probes ran:** the first stage at which a hidden test that passed at the
+previous scoring fails, and stays failed at the next two scorings. A regression in the last two
+stages cannot be confirmed and is reported as unconfirmed. `harness/breaks.py` applies the rule.
+
+If the probes do not break, the rounds are too easy or too few for this model, and the experiment
+needs harder rounds, more rounds or a weaker model before a comparison of arms can show anything.
+
+The hidden tests are checked the same way as before: `harness/check_suite.py` runs them against a
+reference build (must pass every time) and against 48 copies of it with one seeded bug each (each
+must fail its named test).
+
 ## Before this protocol is frozen
 
-- Write milestone 3, its hidden tests and answer key, and the change script.
+- Use the calibration probes to decide how many change rounds are needed, and write them.
 - Fix the comparisons and the decision rule in advance.
 - Confirm the sandbox with a test run that tries to read outside its folder.
 - Measure the cost of one full build of the cheapest arm and one of the most expensive.

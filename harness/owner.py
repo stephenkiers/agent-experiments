@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_session import claude  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-MILESTONES = ["m1", "m2"]
+MILESTONES = ["m1", "m2", "m3"]
 OFF_KEY, STRUCTURE = "Your call.", "That is your decision."
 
 ROUTER = """You are routing questions for an experiment. You never answer a question yourself.
