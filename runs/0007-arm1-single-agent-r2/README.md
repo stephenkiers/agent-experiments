@@ -1,6 +1,6 @@
 # Run 0007-arm1-single-agent-r2
 
-**Status: started.** This file is committed before the first session, then completed when the run ends.
+**Status: finished.** The sections above the results were committed before the run.
 
 ## What this run does
 Arm 1, single-agent, repeat 2, milestones m1, m2, model `sonnet`.
@@ -16,3 +16,27 @@ after milestone 2. It does not count toward the final analysis.
 ## What to expect (written before the run)
 Milestone 1 is unlikely to separate the arms (run 0001 passed everything). If the arms differ, it
 should show in milestone 2: answer-key decisions missed, and milestone 1 tests broken by the new work.
+
+## Results
+
+Agent cost $0.5816, product-owner routing $0.0242, 157.0 seconds of session time.
+
+| Milestone | Hidden tests passed | Key decisions wrong | Questions asked | Key decisions asked about | Python lines |
+|---|---|---|---|---|---|
+| m1 | 24 of 24 | none | 7 | K1, K2, K3, K4, K5 | 427 |
+| m2 | 59 of 59 | none | 8 | K6, K7, K8, K9 | 929 |
+
+| Session | Seconds | Cost (USD) | Turns | Change to the build |
+|---|---|---|---|---|
+| m1-build | 9.0 | 0.041150400000000004 | 3 | 5 files changed, 83 insertions(+) |
+| m1-build-after-answers | 58.9 | 0.18826360000000003 | 5 | 11 files changed, 441 insertions(+) |
+| m2-build | 14.0 | 0.08335680000000001 | 4 | 3 files changed, 81 insertions(+) |
+| m2-build-after-answers | 75.1 | 0.2688764 | 5 | 5 files changed, 543 insertions(+), 31 deletions(-) |
+
+## Files
+- `manifest.json`, `summary.json`: configuration and totals.
+- `sessions/`: one record per session (prompt, cost, token use, the agent's last message).
+- `owner-m*.json`: the agent's questions, how each was routed to the answer key, and the answers given.
+- `score-m*.json`: hidden-test results after each milestone.
+- `build/`: the code as it stood at the end. Its commit history is kept privately as a git bundle.
+- Session transcripts are not published; they name the experimenter.
