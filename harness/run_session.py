@@ -7,17 +7,66 @@ usage: run_session.py --workdir DIR --out FILE.json --prompt TEXT [--model sonne
 The session can read and write only inside --workdir, has no web access, and loads none of the
 experimenter's own Claude Code settings (see sandbox-settings.json). The build folder is its own
 git repository; this script commits whatever the session changed, so every session can be diffed."""
-import argparse, json, subprocess, sys, time
+import argparse, json, os, signal, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
+TIMEOUT = 40 * 60  # seconds; a session that runs longer is stopped and recorded as timed out
 
 
 def git(workdir, *args):
     return subprocess.run(["git", "-C", str(workdir), "-c", "user.name=bench",
                            "-c", "user.email=bench@example.invalid", *args],
                           capture_output=True, text=True)
+
+
+def claude(cmd, cwd):
+    """Run the CLI; returns (exit code, result event or None, stderr, wall seconds)."""
+    start = time.time()
+    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=TIMEOUT)
+        code = proc.returncode
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        out, err = proc.communicate()
+        code, err = -9, (err or "") + "\ntimed out"
+    try:
+        events = json.loads(out)
+    except ValueError:
+        events = None
+    result = None
+    if isinstance(events, list):
+        result = next((e for e in reversed(events) if e.get("type") == "result"), None)
+    elif isinstance(events, dict):
+        result = events
+    return code, result, err, round(time.time() - start, 1)
+
+
+def run_session(workdir, out, prompt, model="sonnet", resume=None, budget="3", label="session"):
+    workdir = Path(workdir).resolve()
+    if not (workdir / ".git").exists():
+        git(workdir, "init", "-q", "-b", "main")
+    cmd = ["claude", "-p", prompt, "--model", model, "--restricted", "--tools", TOOLS,
+           "--settings", str(HERE / "sandbox-settings.json"), "--strict-mcp-config",
+           "--disable-slash-commands", "--permission-prompts", "none",
+           "--max-budget-usd", str(budget), "--output-format", "json"]
+    if resume:
+        cmd += ["--resume", resume]
+    code, result, err, wall = claude(cmd, workdir)
+    git(workdir, "add", "-A")
+    committed = git(workdir, "commit", "-qm", label).returncode == 0
+    stat = git(workdir, "show", "--shortstat", "--format=%H", "HEAD").stdout.strip().splitlines()
+    record = {"label": label, "model_requested": model, "resumed": resume, "exit_code": code,
+              "wall_seconds": wall, "command": [c if c != prompt else "<prompt>" for c in cmd],
+              "prompt": prompt, "build_commit": stat[0] if committed and stat else None,
+              "build_change": stat[-1].strip() if committed and len(stat) > 1 else None,
+              "result": result, "stderr_tail": err[-2000:] if code else ""}
+    # keep the experimenter's home folder path out of published records
+    Path(out).write_text(json.dumps(record, indent=2).replace(str(Path.home()), "~"))
+    return record
 
 
 def main():
@@ -30,44 +79,12 @@ def main():
     ap.add_argument("--budget", default="3")
     ap.add_argument("--label", default="session")
     a = ap.parse_args()
-    workdir = Path(a.workdir).resolve()
-    if not (workdir / ".git").exists():
-        git(workdir, "init", "-q", "-b", "main")
-    cmd = ["claude", "-p", a.prompt, "--model", a.model, "--restricted", "--tools", TOOLS,
-           "--settings", str(HERE / "sandbox-settings.json"), "--strict-mcp-config",
-           "--disable-slash-commands", "--permission-prompts", "none",
-           "--max-budget-usd", a.budget, "--output-format", "json"]
-    if a.resume:
-        cmd += ["--resume", a.resume]
-    start = time.time()
-    proc = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True)
-    wall = round(time.time() - start, 1)
-    try:
-        events = json.loads(proc.stdout)
-    except ValueError:
-        events = None
-    result = None
-    if isinstance(events, list):
-        result = next((e for e in reversed(events) if e.get("type") == "result"), None)
-    elif isinstance(events, dict):
-        result = events
-    git(workdir, "add", "-A")
-    committed = git(workdir, "commit", "-qm", a.label).returncode == 0
-    stat = git(workdir, "show", "--shortstat", "--format=%H", "HEAD").stdout.strip().splitlines()
-    record = {"label": a.label, "model_requested": a.model, "resumed": a.resume, "exit_code": proc.returncode,
-              "wall_seconds": wall, "command": [c if c != a.prompt else "<prompt>" for c in cmd],
-              "prompt": a.prompt, "build_commit": stat[0] if committed and stat else None,
-              "build_change": stat[-1].strip() if committed and len(stat) > 1 else None,
-              "result": result, "stderr_tail": proc.stderr[-2000:] if proc.returncode else ""}
-    text = json.dumps(record, indent=2)
-    # keep the experimenter's home folder path out of published records
-    text = text.replace(str(Path.home()), "~")
-    Path(a.out).write_text(text)
-    r = result or {}
-    print(json.dumps({"exit": proc.returncode, "wall_seconds": wall, "cost_usd": r.get("total_cost_usd"),
-                      "turns": r.get("num_turns"), "session_id": r.get("session_id"),
-                      "build_change": record["build_change"]}))
-    return proc.returncode
+    rec = run_session(a.workdir, a.out, a.prompt, a.model, a.resume, a.budget, a.label)
+    r = rec["result"] or {}
+    print(json.dumps({"exit": rec["exit_code"], "wall_seconds": rec["wall_seconds"],
+                      "cost_usd": r.get("total_cost_usd"), "turns": r.get("num_turns"),
+                      "session_id": r.get("session_id"), "build_change": rec["build_change"]}))
+    return rec["exit_code"]
 
 
 if __name__ == "__main__":

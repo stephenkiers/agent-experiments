@@ -15,6 +15,25 @@ def free_port():
         return s.getsockname()[1]
 
 
+PROFILE = """(version 1)
+(allow default)
+(deny file-read* (subpath "/Users"))
+(deny file-write* (subpath "/Users"))
+(allow file-read-metadata (subpath "/Users"))
+(allow file-read* file-write* (subpath "{build}"))
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+"""
+
+
+def server_command(build):
+    """The build's server is the agent's code, so it runs boxed in: no reading or writing the
+    experimenter's home folder (apart from the build itself) and no network beyond this machine."""
+    if sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").exists():
+        return ["/usr/bin/sandbox-exec", "-p", PROFILE.format(build=build), "sh", "run.sh"], True
+    return ["sh", "run.sh"], False
+
+
 def names(result_list):
     return sorted(t.id().split(".")[-1] for t, _ in result_list)
 
@@ -36,7 +55,9 @@ def main():
     if not (build / "run.sh").exists():
         print(json.dumps(dict(out, started=False, error="no run.sh")))
         return 1
-    proc = subprocess.Popen(["sh", "run.sh"], cwd=build, env=env, start_new_session=True,
+    command, boxed = server_command(build)
+    out["server_sandboxed"] = boxed
+    proc = subprocess.Popen(command, cwd=build, env=env, start_new_session=True,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         url = f"http://127.0.0.1:{port}"
