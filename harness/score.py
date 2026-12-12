@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Start a build's server, run the hidden tests against it, print one JSON result.
+usage: score.py <build-dir> [--milestone m1] [--env KEY=VALUE ...]"""
+import argparse, io, json, os, signal, socket, subprocess, sys, time, unittest, urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def names(result_list):
+    return sorted(t.id().split(".")[-1] for t, _ in result_list)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("build")
+    ap.add_argument("--milestone", default="m1")
+    ap.add_argument("--env", action="append", default=[])
+    args = ap.parse_args()
+    build = Path(args.build).resolve()
+    port = free_port()
+    env = dict(os.environ, PORT=str(port), **dict(e.split("=", 1) for e in args.env))
+    try:
+        shown = str(build.relative_to(ROOT))
+    except ValueError:
+        shown = build.name
+    out = {"build": shown, "milestone": args.milestone}
+    if not (build / "run.sh").exists():
+        print(json.dumps(dict(out, started=False, error="no run.sh")))
+        return 1
+    proc = subprocess.Popen(["sh", "run.sh"], cwd=build, env=env, start_new_session=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        url = f"http://127.0.0.1:{port}"
+        up = False
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(url + "/health", timeout=1)
+                up = True
+                break
+            except Exception:  # noqa: BLE001
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.2)
+        if not up:
+            print(json.dumps(dict(out, started=False, error="server did not answer /health in 20s")))
+            return 1
+        os.environ["BENCH_URL"] = url
+        sys.path.insert(0, str(ROOT / "hidden" / "tests"))
+        suite = unittest.defaultTestLoader.loadTestsFromName(f"test_{args.milestone}")
+        total = suite.countTestCases()
+        result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+        failed = sorted(set(names(result.failures) + names(result.errors)))
+        key = {}
+        for t in unittest.defaultTestLoader.getTestCaseNames(
+                sys.modules[f"test_{args.milestone}"].AnswerKey):
+            k = t.split("_")[1]
+            key[k] = key.get(k, True) and t not in failed
+        details = {t.id().split(".")[-1]: tb.strip().splitlines()[-1]
+                   for t, tb in result.failures + result.errors}
+        print(json.dumps(dict(out, started=True, total=total, passed=total - len(failed),
+                              skipped=len(result.skipped), failed=failed,
+                              key_decisions={k: ("right" if v else "wrong") for k, v in sorted(key.items())},
+                              details=details), indent=2))
+        return 0
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())
