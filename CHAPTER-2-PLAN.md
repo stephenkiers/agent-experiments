@@ -62,6 +62,19 @@ how they find out what they were not told.
 Target: about 30 decisions, at least five of each of the first four kinds. None of them may be
 stated in the request or follow from it.
 
+### Decisions found only when the case comes up
+
+In the experimenter's own record of real tickets, almost every answer that went against the agent's
+recommendation came when they were shown built work, not at planning. People find out what they want
+as it takes shape. To stand for that, each decision is marked **plain** or **case**:
+
+- *plain*: the answerer gives it to any question on that topic.
+- *case*: the person has not thought about it until the situation is put to them. The answerer gives
+  it only when the question names the situation. A broad question never gets it.
+
+About a quarter of the non-default decisions are *case*. They are the ones a list of up-front
+questions is least likely to reach and a builder who hits the situation is most likely to ask about.
+
 ### Where the decisions come from
 
 A destination written only by the assistant holds the decisions an assistant thinks of, which an
@@ -182,9 +195,13 @@ starts from differs.
 | One asker with a checklist | The same, with the five viewpoints listed in its prompt. | The same. |
 | Five plain askers | Five copies of the one asker, no viewpoints, working apart. Lists merged, duplicates removed. | The same. |
 | Panel | Five agents, each given one viewpoint (product, security and privacy, operations, design for change, the end user), working apart. Lists merged, duplicates removed. | The same. |
+| Ask while building | No questions up front. The builder may ask at any point during the build. | The request. |
 | Ceiling | Nothing to find out. | The request plus the full decision record. |
 
-Every asking arm gets one follow-up round after its first answers, and ranks its questions by
+"Ask while building" is the plainest way of working that can still reach the *case* decisions. It
+has no stage 1; it is measured in stage 2 only, and its questions are counted the same way.
+
+Every up-front asking arm gets one follow-up round after its first answers, and ranks its questions by
 importance before asking.
 
 The two middle arms are controls. If the panel beats one asker, they say why: the checklist arm
@@ -234,6 +251,21 @@ answers one thing: does knowledge that was surfaced reach the code. Measured per
 - Cost, session time, size of the code.
 
 No arm sees test results.
+
+### What is saved for every run
+
+Each run has its own folder in the repository, as in chapter 1, committed when it starts and when it
+ends. It holds enough to rework any number in the write-up and to see why a build missed a decision:
+
+- the exact request, prompts, model and settings used, and the commit of the frozen destination;
+- every question in the order asked, its rank, the answer given, and which decisions the answer
+  revealed, with leaks marked;
+- for a build: the code, its full history, and what the builder said it did;
+- the result of every hidden test, grouped by decision;
+- the four-outcome table, one row per decision;
+- cost, session time, turns and questions.
+
+A summary table across runs is rebuilt from these folders by a script, never typed by hand.
 
 ## 6. Validity gates
 
@@ -306,7 +338,7 @@ replaced by measured figures.
 2. Whether the experimenter supplies their own list of past surprises (about twenty minutes), or the
    assistant draws them from the experimenter's records of past questions for approval.
 3. Whether fishing questions get nothing (rule 4), or one decision.
-4. Whether the builder is Sonnet in every arm, with only the askers varied.
+4. ~~Builder model.~~ Settled: Sonnet in every arm; only the askers vary.
 
 ## 11. Review record
 
