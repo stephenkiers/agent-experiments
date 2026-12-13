@@ -1,6 +1,7 @@
 # Chapter 2 plan: building the right product from incomplete knowledge
 
-**Status: draft for review. Nothing in this chapter has been built or run.**
+**Status: draft, revised once after an outside review (section 11). Nothing in this chapter has been
+built or run.**
 
 ## The question
 
@@ -61,17 +62,31 @@ how they find out what they were not told.
 Target: about 30 decisions, at least five of each of the first four kinds. None of them may be
 stated in the request or follow from it.
 
+### Where the decisions come from
+
+A destination written only by the assistant holds the decisions an assistant thinks of, which an
+asking agent will also think of. And a destination whose Expert decisions line up with the panel's
+viewpoints is built for the panel to win. Two guards:
+
+- **At least half the non-default decisions come from the experimenter**: things they have been
+  surprised by in real work, or wished had been asked, restated for this product.
+- **Every decision is tagged with the viewpoint most likely to raise it, or "none".** Results are
+  reported separately for decisions inside and outside the panel's viewpoints. A panel that only
+  wins inside its own viewpoints has shown less.
+
 ### Checking structural decisions
 
-The code does not have to look like the golden build. Two checks, in this order of preference:
+The code does not have to look like the golden build. Every structural decision is given a **seam
+the tests can reach**: a stated way to swap the part from outside (for example, a setting that
+selects the email sender). A hidden test swaps it and checks the result.
 
-1. **A seam the tests can reach.** Where the destination fixes how the part is swapped from outside
-   (for example, a setting that selects the sender), a hidden test swaps it and checks the result.
-   The answerer gives this detail only to an agent that asks about it.
-2. **A change probe.** Where no outside seam exists, a fresh agent is given a fixed follow-up task
-   ("send email through this other service") on the finished build. The check is whether the
-   follow-up's hidden tests pass and how many existing files had to be edited. A product built to
-   allow the swap needs a new file and a line of wiring; one that was not needs surgery.
+When an agent's question surfaces the structural decision ("should the email sender be swappable?"),
+the answer includes how it is swapped. The decision being tested is whether the build allows the
+swap, not whether the agent guessed a setting's name.
+
+A structural requirement that cannot be given such a seam is left out of the decision record. (An
+earlier draft scored these by giving a fresh agent a follow-up change and counting files edited. It
+was cut: a small app is often one file, and the fresh agent adds its own noise and cost.)
 
 ### The product
 
@@ -108,7 +123,13 @@ A model (Opus) given the vision note and the decision record, and one question a
 ### Rules
 
 1. **Answer what was asked, directly, and nothing next to it.** One decision asked about, one
-   decision answered.
+   decision answered, **with its reason** ("emailed link, no passwords; half our members are over
+   seventy"). The reason is how a person conveys the vision. A build that infers a second decision
+   from it is scored "not asked and matched".
+1a. **A broad question gets one decision.** "How should notifications work?" or "who can see what?"
+   gets the single decision that matters most to the person, plus "ask me about specifics". A list
+   of options gets the choice for that one decision. A yes/no question built on a wrong assumption
+   gets the correction for that decision only.
 2. **Sound like a person talking**, in a few plain sentences, not like a specification.
 3. **If the destination does not settle it, say so:** "I haven't thought about that. Your call." It
    never invents a decision. Each of these is logged; they show where the destination is thin.
@@ -124,8 +145,8 @@ A model (Opus) given the vision note and the decision record, and one question a
 ### Checking the answerer before any run counts
 
 A fixed set of about 40 test questions with the decisions each one is allowed to reveal: direct
-questions, questions about a neighbouring decision, fishing questions, leading questions with a
-wrong assumption, and questions the destination does not settle. The answerer must reveal exactly
+questions, questions about a neighbouring decision, broad category questions, option lists, fishing
+questions, leading questions with a wrong assumption, and questions the destination does not settle. The answerer must reveal exactly
 the allowed decisions on every one, three times running.
 
 ### Checking it during runs
@@ -133,7 +154,15 @@ the allowed decisions on every one, three times running.
 Every question and answer is saved with the run. A separate pass marks which decisions each answer
 revealed. An answer that reveals a decision the question did not ask about is a **leak**. Leaks are
 counted and published per run. A run with any leak is flagged, and its leaked decisions are
-reported separately.
+reported separately. The experimenter hand-checks a sample of the marks.
+
+### Strict and lenient
+
+How much a broad question gets (rule 1a) could decide the result by itself: a generous answerer
+favours one agent's broad questions, a tight one favours many narrow questions. Stage 1 is therefore
+run under two answerers: **strict** (rule 1a as written) and **lenient** (a broad question gets up
+to three decisions). If the ranking of the arms changes between them, that is reported as the
+finding.
 
 ### What this gives up
 
@@ -149,9 +178,18 @@ starts from differs.
 | Arm | How it finds out | What the builder starts from |
 |---|---|---|
 | Floor | It does not. No questions allowed. | The request. |
-| One asker | One agent reads the request and asks what it wants, then may ask follow-ups on the answers, up to three rounds. | The request plus all questions and answers. |
-| Panel | Several agents, each given one viewpoint (product, security and privacy, operations, design for change, the end user), write questions without seeing each other's. The lists are merged and duplicates removed, then asked. One follow-up round. | The request plus all questions and answers. |
+| One asker | One agent reads the request and asks what it wants. | The request plus all questions and answers. |
+| One asker with a checklist | The same, with the five viewpoints listed in its prompt. | The same. |
+| Five plain askers | Five copies of the one asker, no viewpoints, working apart. Lists merged, duplicates removed. | The same. |
+| Panel | Five agents, each given one viewpoint (product, security and privacy, operations, design for change, the end user), working apart. Lists merged, duplicates removed. | The same. |
 | Ceiling | Nothing to find out. | The request plus the full decision record. |
+
+Every asking arm gets one follow-up round after its first answers, and ranks its questions by
+importance before asking.
+
+The two middle arms are controls. If the panel beats one asker, they say why: the checklist arm
+tests whether the viewpoints need separate agents, and the five plain askers test whether the gain
+is only from asking more.
 
 Later, if the stand-in panel shows a difference: the experimenter's real planning command as a
 further arm.
@@ -164,22 +202,32 @@ The floor and the ceiling are not competitors. They mark the ends of the scale.
 
 No building. Each asking arm produces its questions and gets answers. Measured:
 
-- **Decisions surfaced**, in total and by kind.
-- **Questions asked**, and how many surfaced nothing.
-- **Words the person would have had to read and answer.**
+- **Decisions surfaced at a fixed number of questions**: each arm's top 10, top 20, and all. This
+  is the main measure, because the person's time is the scarce thing.
+- Decisions surfaced by kind, and inside or outside the panel's viewpoints.
+- Questions that surfaced nothing, and "your call" answers.
+- Words the person would have had to read and answer.
 - Cost and time.
 
-This stage is cheap (estimated well under a dollar per run) and is run across asker models (Haiku,
-Sonnet, Opus) with three repeats each. If the panel surfaces no more than one asker, the chapter's
-main question is answered here and stage 2 is cut down to the floor, one asker and the ceiling.
+This stage is cheap (estimated well under a dollar per run). It needs only a vision note and a
+decision record, not a build, so it is run on **two destinations** (two different products), under
+both answerers, with three repeats. Sonnet askers first; Haiku and Opus askers only if money
+allows. A result counts only if it points the same way on both products.
+
+If the panel surfaces no more than one asker, the chapter's main question is answered here and
+stage 2 is cut down to the floor, one asker and the ceiling.
 
 ### Stage 2: build and score
 
-The builder builds from each arm's stage 1 output. Measured per build:
+One product only. For each arm, the builder builds three times from **one fixed stage 1 transcript**
+(the run with the middle number of decisions surfaced), so that differences between builds are the
+builder's and not the asker's. Arms that stage 1 showed to be the same are not built twice. Stage 2
+answers one thing: does knowledge that was surfaced reach the code. Measured per build:
 
 - **Gate:** the server starts and the tests for behaviour stated in the request pass.
 - **Alignment:** share of decisions matched, in total and by kind, and placed on the scale
-  `(arm - floor) / (ceiling - floor)`.
+  `(arm - floor) / (ceiling - floor)`. The headline counts only **decisions the floor missed in at
+  least one of its three builds**; a decision the floor gets every time by guessing tells nothing.
 - **For every decision, one of four outcomes:** asked and matched; asked and missed (lost between
   the answer and the code); not asked and matched (guessed or defaulted); not asked and missed.
 - **The person's time:** questions answered.
@@ -198,38 +246,51 @@ Checked in this order. A failed gate stops the work until it is fixed.
 4. **Floor is well below it:** a builder given only the request matches at most 60% of non-default
    decisions. If not, the destination is too easy to guess and needs harder forks.
 5. Default decisions are matched by every arm. If not, the builder is failing, not the knowledge.
+6. **The plain asker has room above it:** one Sonnet asker surfaces at most about 65% of non-default
+   decisions. If it surfaces more, every arm will sit at the top, as in chapter 1, and the
+   destination needs decisions that are harder to think of. Checked before the freeze.
 
 ## 7. What is written down before the runs
 
 - The decision record, tests, request and answerer prompt, fixed by a tagged commit.
 - A prediction for each arm, with the reasoning.
-- The rule for what each result would mean. Draft:
-  - Panel surfaces at least five more non-default decisions than one asker, on average, with no
-    overlap in their ranges across repeats: the viewpoints find things one agent does not.
-  - Panel and one asker within two decisions of each other: the viewpoints are not earning their
-    cost on this product.
-  - Either result is reported with the questions each needed.
+- The rule for what each result would mean. Draft, applied to non-default decisions surfaced in each
+  arm's top 20 questions, per product:
+  - **Viewpoints help:** the panel averages at least five more than one asker, on both products,
+    and also beats both control arms by at least three.
+  - **More asking helps, viewpoints do not:** the panel beats one asker by five or more but is
+    within two of either control arm.
+  - **No gain:** the panel is within two of one asker.
+  - **Inconclusive:** anything else, or the two products or the two answerers disagree. Said as
+    such.
+  - With three repeats these are indications, not proof. Every result is reported with the number of
+    questions it needed.
 
 ## 8. Order of work
 
 | Step | What | Gate to pass | Rough cost |
 |---|---|---|---|
 | 1 | Review this plan with fresh eyes; fix it. | Experimenter agrees. | none |
-| 2 | Write the vision note, decision record and request. | Experimenter reads and edits the decision record. | none |
-| 3 | Build the golden build and hidden tests. | Validity gate 1. | none (built by the experimenter's assistant) |
-| 4 | Build the answerer and its test questions. | Validity gate 2. | a few dollars |
-| 5 | Floor and ceiling builds, three each. | Validity gates 3 to 5. | under $15, estimated |
-| 6 | Freeze. Stage 1 across arms and models. | none | under $15, estimated |
-| 7 | Stage 2 on the arms stage 1 leaves standing. | none | set after stage 1 |
+| 2 | Experimenter lists their own surprises. Write two vision notes, two decision records, two requests. | Experimenter reads and edits both decision records. | none |
+| 3 | Build the answerer (strict and lenient) and its test questions. | Validity gate 2. | a few dollars |
+| 4 | Plain asker on both products. | Validity gate 6. | about a dollar |
+| 5 | Freeze the records. Stage 1: four asking arms, two products, two answerers, three repeats. | none | under $20, estimated |
+| 6 | Build the golden build and hidden tests for one product. | Validity gate 1. | none (built by the experimenter's assistant) |
+| 7 | Floor and ceiling builds, three each. | Validity gates 3 to 5. | under $10, estimated |
+| 8 | Stage 2 on the arms stage 1 leaves standing. | none | about $3 per arm, estimated |
+
+The golden build now comes after stage 1: if stage 1 shows no difference between the asking arms,
+most of stage 2 and its cost is not needed.
 
 Costs are estimates from chapter 1's builds (about $1 per milestone-sized build) and will be
 replaced by measured figures.
 
 ## 9. Known weaknesses
 
-- **The destination is written by the same assistant that builds the harness.** The experimenter
-  reviews the decision record, but the taste in it is partly not theirs.
-- **One product.** A result may not carry to others.
+- **The destination is partly written by the same assistant that builds the harness.** Half the
+  non-default decisions come from the experimenter and gate 6 checks for room, but the rest of the
+  taste is not theirs.
+- **Two small products in stage 1, one in stage 2.** A result may not carry to others.
 - **The answerer is a model.** It may leak or invent despite the rules; the audit measures this but
   does not remove it.
 - **The panel is a stand-in**, simpler than the experimenter's real planning system.
@@ -241,7 +302,25 @@ replaced by measured figures.
 
 ## 10. Open choices for the experimenter
 
-1. The product: the sign-up tool above, or another.
-2. Whether fishing questions get nothing (rule 4), or one decision.
-3. Whether follow-up rounds are allowed, and how many.
+1. The products: the sign-up tool above plus one other for stage 1, or others.
+2. Whether the experimenter supplies their own list of past surprises (about twenty minutes), or the
+   assistant draws them from the experimenter's records of past questions for approval.
+3. Whether fishing questions get nothing (rule 4), or one decision.
 4. Whether the builder is Sonnet in every arm, with only the askers varied.
+
+## 11. Review record
+
+An outside reviewer read the first draft without the conversation behind it. Changes made from it:
+
+| Finding | Change |
+|---|---|
+| Expert and Structural decisions line up with the panel's viewpoints. | Half the decisions come from the experimenter; every decision tagged by viewpoint; results split inside and outside the panel's viewpoints. |
+| A panel win could be from asking more, not from viewpoints. | Two control arms; same follow-up round for all; ranked questions scored at fixed counts. |
+| The decision rule ignored the person's time and had an undefined middle. | Main measure is decisions surfaced in the top 20 questions; an inconclusive result is defined. |
+| Nothing checked that the plain asker has room above it. | Validity gate 6. |
+| How much a broad question gets was undefined and could decide the result. | Rule 1a; stage 1 run under a strict and a lenient answerer. |
+| Answers without reasons withhold the vision. | Answers carry the reason. |
+| One product with three repeats shows noise, not generality. | Stage 1 on two products; both must agree. |
+| Equal weights count decisions anyone guesses. | Headline counts only decisions the floor missed. |
+| The change probe is noisy. | Cut; structural decisions need an outside seam. |
+| Stage 2 mixed asking noise with building noise. | Stage 2 builds from one fixed transcript per arm. |
