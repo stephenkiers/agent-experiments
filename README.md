@@ -3,8 +3,10 @@
 An open experiment: does a heavier planning and review process make an AI-built app cheaper to
 change over time than a single agent does, and is the difference worth what it costs?
 
-**Status: pilot.** The protocol is a draft and is not frozen. One pilot run exists. No result here
-supports a conclusion yet.
+**Status: chapter 1 closed, chapter 2 in design.** Chapter 1 (runs 0001 to 0016) found that a single
+agent did not break on a well-specified app, so the comparison it was built for could not show
+anything. See `CHAPTER-1.md`. The question has changed to: how do you build the right product from
+incomplete knowledge?
 
 ## Layout
 
