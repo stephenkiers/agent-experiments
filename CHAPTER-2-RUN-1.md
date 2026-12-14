@@ -147,6 +147,101 @@ access. `extra.json` records what the build matched before the review. Predictio
 40: better than one asker, short of the panel, because reviewers react to what is there and the
 missed decisions are mostly about what is not there.
 
+Result (runs 0072 to 0074): `panelguess` matched 29, 31 and 31 of 40 (mean 30.3), inside the
+prediction and the best result short of the ceiling. Against `panel` it gained A3 and C6 in all
+three builds and C2, C3 and C13 in one each, and lost nothing. The client corrected 2 or 3 of 52
+to 59 statements (about 1,300 words to read). Still missed in all three: C10, E6, E7, S1, S2, S3
+and S4.
+
+## After the build: selfcheck, reviewfix, reviewclient
+
+Written, with predictions, before any of these builds. Not run until the owner says so.
+
+Where it comes from. The owner reviewed a real session in another project: a panel planned a
+feature, one agent built it in about 40 minutes with checks passing, and a three-minute review by
+two reviewers returned 15 findings, all of which were fixed. Ten were about how the code is
+written, which the behaviour score here cannot see and which the panel's plan had not prevented.
+Four of the other five were behaviour in cases nobody had asked about, found only once code
+existed. Nobody verified the findings before fixing them, one fix deleted a test, and nobody
+knows whether the fixes made the product better.
+
+The hypothesis: corrections need something concrete to react to. That fits two results above. The
+standards page gained nothing when given up front, and the draft plan helped only where it stated
+a visible guess.
+
+The three arms (`harness/ch2/after.py`). Each builds from the panel's answers (run
+`0013-s1-panel-strict-r2`) with the same builder and the same checks as the `panel` builds (27, 28
+and 28, the baseline), three builds each, and adds one step after the build:
+
+| Arm | The step after the build |
+|---|---|
+| `selfcheck` | The builder goes through the client's answers one by one and fixes what its build does not do. This is the `verify` step, from the panel's answers. No new information. |
+| `reviewfix` | A separate reviewer reads the code under two briefs: code quality against `STANDARDS.md`, and "what happens in the cases nobody asked about". The builder fixes every finding. |
+| `reviewclient` | The same review. Each behaviour finding goes to the client as "in this case it does X, is that right?". The builder changes behaviour only where the client corrected it. |
+
+How it is built, and the choices the assistant made where the brief left room:
+
+- The reviewer is the same model as the askers. It gets the request, the contract, the client's
+  answers, `STANDARDS.md` (quality brief only) and the code, tests included, pasted into its
+  prompt. It has no file access and never sees the decisions or the checks. It gets the answers
+  so that it can tell which cases nobody asked about.
+- One call per brief: at most 15 quality findings and at most 20 behaviour findings. A behaviour
+  finding is three parts: the case, what the build does today, what the reviewer thinks it should
+  do.
+- The client is the strict answerer under the draft arm's rule: it may correct what is shown and
+  may not add anything. It replies "Right." (what the build does is what was wanted), "Don't
+  mind." (the record does not settle it) or a correction. It is shown the case and what the build
+  does, not the reviewer's "should".
+- In `reviewclient` the builder gets the client's replies and not the reviewer's "should". In
+  `reviewfix` the builder gets the reviewer's "should" and no client reply. The client still
+  reads the `reviewfix` findings so that the same split can be reported, but those replies go only
+  to `extra.json`.
+- Quality findings are fixed in both review arms, so the two differ only in who decides the
+  behaviour findings.
+- The build is scored before the step and after it. A decision that passed before and fails after
+  is reported as broken by the step.
+
+Reported per arm (`python3 harness/ch2/after.py report`, also written to `runs/ch2/AFTER.md`):
+matched of 40; how many of the twelve decisions every earlier arm missed (A3, C2, C3, C10, C13,
+E2, E6, E7, S1, S2, S3, S4); findings, split into client said wrong, already fine and client did
+not care; decisions broken by the step; judge score, code lines and cost.
+
+How to read it, fixed in advance (the owner's rule):
+
+- `reviewclient` above `reviewfix`: the value is in showing the client concrete behaviour.
+- A tie, with both above `selfcheck`: the reviewer's instructions do the work alone.
+- No gain over `selfcheck`: review only improves style.
+
+"Above" means a mean at least 2 higher; with three builds per arm a smaller gap is noise (the
+`panel` builds alone span 27 to 28, the `one` builds 21 to 22, and A1 and C2 are known to flip).
+
+Predictions (the assistant's, written before the builds):
+
+| What | Prediction |
+|---|---|
+| `selfcheck`, matched of 40 | 27 to 29: no real gain on `panel`, as `verify` gained nothing real on `one` |
+| `reviewfix`, matched of 40 | 26 to 29: a reviewer who cannot see what was wanted guesses the right way about as often as the wrong way |
+| `reviewclient`, matched of 40 | 30 to 33: about what `panelguess` reached by the same mechanism before the build |
+| Of the missed twelve, per build | `selfcheck` 0 to 1, `reviewfix` 1 to 2, `reviewclient` 3 to 5 |
+| Behaviour findings per build | 15 to 20, the cap or near it |
+| Split of those | client said wrong 3 to 5, already fine 3 to 6, client did not care 10 or more |
+| Broken by the step, per build | `selfcheck` 0, `reviewclient` 0 to 1, `reviewfix` 1 to 3 |
+| Judge score (of 20; `panel` scored 13 to 15) | both review arms 1 to 2 higher, `selfcheck` unchanged |
+| Code lines | both review arms 10% to 25% more than `panel` (about 1,740) |
+| Cost per build | `selfcheck` about $1.70, review arms $2.20 to $3.00; about $22 for all nine |
+| Still missed by every build | E6, E7 and S4, and at least two of S1, S2 and S3 |
+| Reading under the rule | `reviewclient` above `reviewfix`; `reviewfix` level with `selfcheck` |
+
+The reasoning: most behaviour findings will be about cases the client has no view on, so fixing
+all of them adds code without adding matches and risks breaking something that was right. The
+client's corrections are few but each one is a hidden decision. What stays missed is whatever the
+reviewer never raises, and a reviewer reading the code raises what is there, not what is absent.
+
+Limits known before the run: three builds per arm; one product; the reviewer is one model call
+per brief, not the owner's real review panel; the client is a model that sees the destination; and
+code quality is scored only by the blind judge, so "review only improves style" would rest on a
+1-to-5 judge and not on a measurement of style.
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in
