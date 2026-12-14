@@ -93,3 +93,56 @@ What was carried over is the pattern of the answers that went against what the a
 
 The rest (12 of 26) are the assistant's. The experimenter strikes or rewrites any decision that
 does not sound like something they would want.
+
+## Clarifications from an expert read
+
+Five reviewer personas (clean code, domain modelling, fragility, contracts, business) read the
+request, the vision note and this record. These points tighten decisions already above; they add no
+new taste. They will be folded into the tables once the experimenter has been through the record.
+
+| Decision | Clarification |
+|---|---|
+| F2, D1 | A *booking* is one member plus no guest or one guest. A *place* is one seat. A member has at most one booking per trip. The guest leaves when the member leaves and never holds a place alone. |
+| F4 | "First waiting" means the first waiting booking that fits the free places (see F3). |
+| F5 | The late rule applies from exactly 24 hours before the start. The hours come from the config (S3). |
+| F7 | On an over-full trip, waiting positions still count from 1. |
+| A2 | A link gives that member's access and no more. |
+| A3 | The repeat reply has status 200 and the same state as the first, including waiting and position. |
+| A4 | The days and hour come from the config (S3); the test does not assume 2 and 09:00. |
+| A7 | Freed places are passed on by F4 and F5. The removed member gets no mail. |
+| E1 | "The same reply" means the same status and body. Timing is not tested. |
+| E2 | Shown as the first word of the name and the first letter of the last word ("Mary O."); a one-word name is shown whole. A waiting member sees their own position and how many are waiting. |
+| E3 | Requests for addresses that are not members are counted too. |
+| E4 | The rule tested is: never more bookings than places, and waiting order follows arrival with no gaps or repeats. |
+| E6 | `message` has at least four words, ends with a full stop, and has no `snake_case` word. |
+| S2 | The login-link decisions (A2, E1, E3) are tested only with link login. |
+| S4 | "Everything" includes the organiser log and the failed mail. |
+
+## Candidate decisions from the expert read
+
+Not in the record yet. Each goes in only if the experimenter says they would want it. Source is kept
+so results can be split by where a decision came from.
+
+| Id | Raised by | Situation | Proposed decision | Asked how |
+|---|---|---|---|---|
+| C1 | clean code, domain, contracts | A waiting member drops out and signs up again. | They go to the back. | case |
+| C2 | business, domain, fragility | In the last 24 hours nobody accepts the freed place. | The offer stays open until the trip starts. With 6 hours to go and a place still empty, the organiser is emailed. | case |
+| C3 | clean code | A place is already free, with people waiting, when the clock comes inside 24 hours. | The "first to accept" mail goes out then. | case |
+| C4 | split: clean code and business say send; fragility and contracts say none | A member gets a place after the reminder time has passed. | Open: send the reminder at once, or send none. | case |
+| C5 | clean code, fragility, contracts | The server restarts, or the clock jumps past the reminder time. | Each reminder is sent exactly once. | case |
+| C6 | clean code | The config is broken, the time zone is unknown, or the import file is bad. | Refuse to start, with a plain message. Never fall back silently. | case |
+| C7 | fragility, business, domain | "Ann@x.com" and "ann@x.com"; two members with one address. | Addresses are compared ignoring case and spaces. A second member with the same address is refused. | case |
+| C8 | domain, clean code | Six organisers; A5 says "the trip's organiser". | Each trip names one organiser for replies. Any organiser may act on any trip. If that organiser is removed, replies go to a club contact in the config. | plain |
+| C9 | fragility | An organiser raises the places with people waiting. | They move up by the normal rules, with mail. | case |
+| C10 | business, domain, contracts | "A member can see where they stand." | A member reading a trip sees their own state: going, waiting with a live position, offered, or none. | plain |
+| C11 | contracts | A member adds a guest after signing up and the trip is full. | Refused with a plain message. A guest never waits alone. | case |
+| C12 | business | A member drops out after the trip has started. | It succeeds and changes nothing. | case |
+| C13 | clean code, fragility, contracts | Someone accepts an offer who is not waiting, or after the place has gone. | A plain refusal. A repeat accept by the winner succeeds. | case |
+
+## What the tests cannot see
+
+All five agreed. From outside, a test can see: repeats that do no harm, nothing lost on a kill, no
+double booking, order kept, the swap points working, settings and wording taking effect, the export
+coming back whole. It cannot see: whether the rules are kept apart from HTTP and storage, whether
+the names in the code are the club's words, small functions, or whether the next volunteer could
+maintain it. Those need someone to read the code.
