@@ -116,3 +116,57 @@ What this shows, on this one product with three builds per arm:
 What it does not show: that tests-first is useless in general. Here the tests were written by the
 same developer from the same understanding, so they can only confirm that understanding. Tests
 written by, or corrected by, someone who knows the answer were not tried.
+
+## Results: test c, the second product (`claims`, runs in `runs/ch2-claims/`)
+
+All gates passed on the second attempt (the first is described above). Full table:
+`runs/ch2-claims/SUMMARY.md`. Spent $41.42 of the new ledger when the round finished.
+
+| Gate | Result |
+|---|---|
+| 2: client simulator, 39 questions, three passes | 0, 0, 0 failures |
+| 6: one asker surfaces at most 26 of 40 | 23, 24, 24 |
+| 3: ceiling matches at least 90% of 45 | 44, 44, 44 |
+| 4: floor matches at most 60% of 40 | 9, 9, 9 |
+| 5: every default matched in floor and ceiling builds | 5 in all six |
+
+| Arm | `claims`, matched of 40 | Product one, matched of 40 | `claims` judge | `claims` cost per build, all steps |
+|---|---|---|---|---|
+| floor | 9.0 (9/9/9) | 10.7 | 3.83 | $1.51 |
+| `panel` | 27.7 (28/28/27) | 27.7 (27/28/28) | 3.5 | $2.68 |
+| `panelguess` | 30.3 (30/30/31) | 30.3 (29/31/31) | 3.67 | $3.98 |
+| `panelnames` | 32.3 (33/31/33) | 34.7 (34/36/34) | 3.67 | $5.11 |
+| ceiling | 39.0 (39/39/39) | 40.0 | 3.83 | $2.74 |
+
+Stage 1 on `claims`: one asker surfaced 23, 24, 24 of 40; the panel surfaced 28, 26, 26.
+
+Against the predictions written before the runs:
+
+| Prediction | Result | Held? |
+|---|---|---|
+| floor about 30% of counted decisions | 22% (9 of 40) | no, lower |
+| ceiling at least 90% | 98% (44 of 45) | yes |
+| one asker surfaces about half | 58 to 60% | a little more than predicted |
+| order floor < panel < panelguess < panelnames < ceiling | 9.0 < 27.7 < 30.3 < 32.3 < 39.0 | yes |
+| each gap at least 2 | 18.7, 2.6, 2.0, 6.7 | yes, the names gap only just |
+
+What this shows: the order of the arms carried to a second, separately written product, and the
+`panel` and `panelguess` figures came out the same as product one's to one decimal place. The names
+step helped less here (2.0 above the guess step, against 4.4 on product one).
+
+Things to be careful about:
+
+- Three builds per arm. A gap of 2.0 with build spreads of 1 to 2 is small.
+- The names step did not only add. Two decisions the guess-step builds matched in 3 of 3 (C11 and
+  E3) were matched in 0 of 3 and 1 of 3 of the names builds. The two arms use separate plan steps
+  from the same panel transcript, so this is the plan step varying from run to run, and it is as
+  large as the gap being measured.
+- The ceiling missed C3 in all three builds although the builder was handed the decision record.
+  Either the record's wording of C3 or its check is off. Not looked into yet; no arm is helped or
+  hurt by it relative to another.
+- Still missed by every arm on `claims`: C2, C8, C9 (0 of 9 builds), and S5, C6, C13, C3 (1 of 9).
+  All are decisions that "come up while building" or a storage detail, the same kinds as product one.
+- Both products share a shape (same technical frame, same decision categories, written from the
+  same template). This is a second sample of that shape, not of software in general.
+- Product two's break test and tied checks were reported by the assistant that wrote it; only the
+  golden build passing all 46 checks was re-run independently.

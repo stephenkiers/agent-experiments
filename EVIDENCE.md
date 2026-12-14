@@ -152,12 +152,22 @@ and nothing in this page's results depends on them.
 | `OUTSIDE-SOURCES.md` | Outside articles and studies, as a reading list only |
 | `hidden/ch2/` | The decisions and the checks |
 
-## Being tested now (second round, `CHAPTER-2-RUN-2.md`)
+## Second round (`CHAPTER-2-RUN-2.md`)
 
-- `panelnames` and `panelfuture` together.
-- Tests first: the developer sends the client worked examples, the client accepts or corrects each,
-  and the builder is given them to read (`panelcases`) or must write them as tests first (`paneltests`).
-- A second product, to see whether any of this carries.
+Predictions were written before the runs; the record has them beside the results.
+
+| Test | Result (matched of 40, three builds) | Reading |
+|---|---|---|
+| Names step and future round together (`panelboth`) | 35.0, against 34.7 for names alone | no gain from combining |
+| Worked examples the client corrects (`panelcases`) | 30.0, against 30.3 for the guess step alone | no gain; the client corrected 0 to 4 of about 31 examples |
+| The same examples written as tests first (`paneltests`) | 30.0; about 400 more lines; judge 3.25 against 3.58 | no gain in fit, lower code score |
+| Second product (`claims`): floor / panel / panelguess / panelnames / ceiling | 9.0 / 27.7 / 30.3 / 32.3 / 39.0 | same order as product one; panel and panelguess identical; names step helped less (2.0 against 4.4) |
+
+The tests in `paneltests` were written by the same developer from the same understanding. Tests
+written or corrected by someone who knows the answer were not tried. The second product has the
+same shape as the first and was written from the same template. Its first client-simulator gate
+failed on one wrongly written test question, which was corrected and recorded; the simulator was
+not changed. Its ceiling missed one decision (C3) in every build, not yet explained.
 
 ## Not yet tested
 
