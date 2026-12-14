@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $67.79 of the $75 cap.
+Spent $72.47 of the $75 cap.
 
 - 01:59 started at commit 297359c902; first run number 0003; cap $75, spent $5.97
 - 02:00 done stage 1 one strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 29, "cost_usd": 0.3652}
@@ -89,3 +89,8 @@ Spent $67.79 of the $75 cap.
 - 11:29 done build paneldraft r2: {"complete": true, "matched_non_default": 28, "matched_default": 5, "questions": 108, "cost_usd": 1.4105}
 - 11:29 done build paneldraft r3: {"complete": true, "matched_non_default": 28, "matched_default": 5, "questions": 102, "cost_usd": 1.3848}
 - 11:29 closing-the-gap arms finished; spent $67.79
+- 12:00 closing-the-gap arms started at commit ca5c0b3774; cap $75, spent $67.79
+- 12:09 done build panelguess r1: {"complete": true, "matched_non_default": 29, "matched_default": 5, "questions": 114, "cost_usd": 1.4504}
+- 12:09 done build panelguess r2: {"complete": true, "matched_non_default": 31, "matched_default": 5, "questions": 108, "cost_usd": 1.5753}
+- 12:10 done build panelguess r3: {"complete": true, "matched_non_default": 31, "matched_default": 5, "questions": 107, "cost_usd": 1.6478}
+- 12:10 closing-the-gap arms finished; spent $72.47
