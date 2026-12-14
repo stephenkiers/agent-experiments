@@ -18,6 +18,8 @@ VIEWPOINTS = {
     "design for change": "design for change: what is likely to change later and must be easy to change",
     "the end user": "the end user: the members and organisers who will use it, and what would trip them up",
 }
+VIEWPOINTS = {k: c.reword(v, [("the members and organisers who will use it", c.SPEC.get("end_user", ""))])
+              if k == "the end user" else v for k, v in VIEWPOINTS.items()}
 ARMS = {"one": "One asker.", "one55": "One asker, told to use every question it is allowed.",
         "checklist": "One asker, with the five viewpoints listed in its prompt.",
         "five": "Five plain askers working apart; lists merged, duplicates removed.",

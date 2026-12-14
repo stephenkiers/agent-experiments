@@ -81,6 +81,16 @@ Be literal. Do not credit an answer with a decision it only hints at.
 Reply with only a JSON array: [{"n": 1, "asked": ["F2"], "revealed": ["F2"]}, ...]."""
 
 
+RULES = c.reword(RULES, [
+    ("a volunteer at a walking club", c.SPEC.get("persona", "")),
+    (' (for example "what if an organiser cuts the places below the\n  number signed up?")', ""),
+    ("(D1 to D6)", f"({c.DEFAULTS[0]} to {c.DEFAULTS[-1]})"),
+    ("`guest_name`", "`some_name`")])
+BROAD = {k: c.reword(v, [('"tell me about the\n   waiting list"', '"tell me about approvals"')]) for k, v in BROAD.items()}
+MARKER = c.reword(MARKER, [("(F1..F7, A1..A7, S1..S5, E1..E7, C1..C13, D1..D6)", "(" + ", ".join(c.ALL) + ")")])
+TESTS = c.HIDDEN / "answerer_tests.json" if c.SPEC else Path(__file__).parent / "answerer_tests.json"
+
+
 def destination():
     return ("\n\n# NOTE ON WHAT YOU WANT\n\n" + (c.HIDDEN / "VISION.md").read_text()
             + "\n\n# YOUR DECISIONS\n\n" + (c.HIDDEN / "DECISIONS.md").read_text())
@@ -131,7 +141,7 @@ def mark(pairs, what="marker"):
 def gate(mode, passes=3):
     """Validity gate 2: every test question reveals its required decisions and nothing outside what
     it may reveal, three times running. Defaults (D1..D6) are free to confirm."""
-    tests = json.loads((Path(__file__).parent / "answerer_tests.json").read_text())
+    tests = json.loads(TESTS.read_text())
     out, ok = [], True
     for n in range(1, passes + 1):
         answers, _ = answer([t["q"] for t in tests], mode=mode, what=f"gate2-{mode}-answer")

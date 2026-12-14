@@ -20,7 +20,7 @@ BUILDER = "sonnet"
 JUDGE = "opus"
 BUDGET = 6.0           # dollars per builder session
 run_session.TIMEOUT = 60 * 60
-WORK = Path(os.environ.get("BENCH_WORK", Path.home() / "planning-bench-work" / "ch2"))
+WORK = Path(os.environ.get("BENCH_WORK", Path.home() / "planning-bench-work" / c.RUNS.name))
 ASK_LIMIT = 55         # the same limit on the person's time as stage 1 (40 + 15)
 ASK_ROUNDS = 6
 
@@ -62,6 +62,11 @@ Reply with only a JSON object:
  "reasons": {"rules_apart": "...", "domain_words": "...", "small_parts": "...", "maintainable": "..."},
  "worst_thing": "...", "best_thing": "..."}
 Each reason is one or two sentences and names a file."""
+
+RUBRIC = c.reword(RUBRIC, [
+    ("club's rules (who gets a place, waiting, reminders, who may do what)", c.SPEC.get("rules_words", "")),
+    ("the club's own words (trip, place, booking, waiting,\n  organiser, member)", "the client's own words (" + c.SPEC.get("domain_words", "") + ")"),
+    ("(a new kind of email, a changed rule)", "(" + c.SPEC.get("typical_change", "") + ")")])
 
 
 def ceiling_record():
@@ -118,7 +123,7 @@ def judge(build, what):
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "service"
         shutil.copytree(build, copy, ignore=shutil.ignore_patterns(
-            ".git", "__pycache__", "ANSWERS.md", "QUESTIONS.md", "DECISIONS.md", "data", "outbox", "*.pyc"))
+            ".git", "__pycache__", "ANSWERS.md", "CASES.md", "QUESTIONS.md", "DECISIONS.md", "data", "outbox", "*.pyc"))
         cmd = ["claude", "-p", RUBRIC, "--model", JUDGE, "--restricted", "--tools", "Read,Glob,Grep",
                "--settings", str(c.SETTINGS), "--strict-mcp-config", "--disable-slash-commands",
                "--permission-prompts", "none", "--max-budget-usd", "2", "--output-format", "json"]

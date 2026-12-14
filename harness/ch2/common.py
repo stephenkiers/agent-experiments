@@ -7,11 +7,11 @@ sys.path.insert(0, str(ROOT / "harness"))
 import run_session  # noqa: E402,F401
 from run_arm import scrub, scrub_terms  # noqa: E402
 
-PRODUCT = "signup"
+PRODUCT = os.environ.get("BENCH_PRODUCT", "signup")  # the first product; a second lives beside it
 FACING = ROOT / "agent-facing" / "ch2" / PRODUCT
 HIDDEN = ROOT / "hidden" / "ch2" / PRODUCT
 PROMPTS = ROOT / "harness" / "ch2" / "prompts"
-RUNS = ROOT / "runs" / "ch2"
+RUNS = ROOT / "runs" / ("ch2" if PRODUCT == "signup" else f"ch2-{PRODUCT}")
 PRIVATE = ROOT / "private"
 LEDGER = Path(os.environ.get("BENCH_LEDGER", PRIVATE / "ch2-spend.jsonl"))
 CAP = float(os.environ.get("BENCH_CAP", "75"))
@@ -25,6 +25,22 @@ NON_DEFAULT = ([f"F{i}" for i in range(1, 8)] + [f"A{i}" for i in range(1, 8)]
 NON_DEFAULT = NON_DEFAULT + ["D6"]
 DEFAULTS = [f"D{i}" for i in range(1, 6)]
 ALL = [d for d in NON_DEFAULT if d != 'D6'] + DEFAULTS + ['D6']
+# Any other product states its own ids and the few product words the prompts need, in product.json.
+SPEC = json.loads((HIDDEN / "product.json").read_text()) if (HIDDEN / "product.json").exists() else {}
+if SPEC:
+    NON_DEFAULT, DEFAULTS = list(SPEC["non_default"]), list(SPEC["defaults"])
+    ALL = NON_DEFAULT + DEFAULTS
+
+
+def reword(text, pairs):
+    """For a product other than the first: swap the first product's words in a prompt for this one's.
+    The first product's prompts are left exactly as they were run."""
+    if not SPEC:
+        return text
+    for old, new in pairs:
+        assert old in text, old
+        text = text.replace(old, new)
+    return text
 
 
 class CapReached(Exception):
