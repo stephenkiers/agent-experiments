@@ -147,6 +147,33 @@ are waiting (C10). A5's "the trip's organiser" becomes the trip's contacts (C8).
 With these the record holds 39 decisions that are not defaults: 14 traced to the experimenter's real
 answers, 7 the experimenter gave here, 6 from an expert, 12 the assistant's.
 
+## Names that go with the answers
+
+`CONTRACT.md` gives only the calls every build needs. Where a decision needs a field, a setting or a
+call that is not in the contract, the person gives the name along with the decision, in passing, the
+way someone who has talked to the screen-builder would ("call the field `guest_name`"). The ceiling
+builder gets this table too. The tests use exactly these names.
+
+| Decision | Names |
+|---|---|
+| F2 | Sign-up body may carry `guest_name`. A booking with a guest counts 2 in `places_taken`. In an organiser's `going` and `waiting` lists the entry has `guest_name`. |
+| C11 | Adding a guest later is a second `POST /trips/{id}/signup` with `guest_name`. |
+| F5, C3, C13 | Taking an offered place is `POST /trips/{id}/accept` with `{}`; it answers 200 `{"status": "going"}`. |
+| F6 | A cancelled trip has `"cancelled": true`. |
+| A1, S3 | `DATA_DIR/config.json`, all keys optional: `club_name`, `timezone` (an IANA name; `Europe/London` if absent), `reminder_days` (2), `reminder_hour` (9), `late_window_hours` (24), `guest_limit` (1), `empty_place_alert_hours` (6), `claim_hours` (24), `club_contact` (an address). Read at start. Times in mail are written in the club's zone as 24-hour `HH:MM`. |
+| A2 | Nothing to name: the link from the contract, good for 7 days and reusable; the session good for 90 days. |
+| A5, C8 | Each mail file has `reply_to`: a list of addresses. A trip has `contacts`: a list of organiser member ids, set with `PATCH /trips/{id}`, starting as the organiser who made the trip. |
+| A6 | An organiser's sign-up or drop-out body carries `member_id` (and `guest_name` if wanted). |
+| S1 | `MAIL_SENDER` (environment): the name of an importable Python module with `send(message)`, where `message` is the dict that would have been written to the outbox. |
+| S2 | `AUTH=header` (environment): the caller is the member whose address is in the `X-Member-Email` header; `POST /login/request` is refused. |
+| S4 | `GET /export` (organiser) returns one JSON document. `IMPORT_FILE` (environment) names such a file; a server started with it and an empty `DATA_DIR` loads it. |
+| S5 | A `templates/` folder beside `server.py`, one text file per kind of mail, read at start. |
+| C6 | A bad `config.json`, unknown `timezone` or bad `IMPORT_FILE`: the server prints one plain line and exits with a non-zero status. |
+| E2, C10 | `GET /trips/{id}` asked by a member has `me`: `{"status": "going" | "waiting" | "offered" | "none"}`, with `position` when waiting. A member with a place also gets `going` as a list of `{"name": "Mary O."}`. A member gets no `waiting` list and no count of it. |
+| E5 | `GET /mail/failures` (organiser): 200 `{"failures": [ ... ]}`. |
+| E6 | Every refusal body has `message`. |
+| E7 | `GET /log` (organiser): 200 `{"log": [{"at", "by", "action", "member", "trip_id"}]}`, `by` and `member` being email addresses. |
+
 ## What the tests cannot see
 
 All five agreed. From outside, a test can see: repeats that do no harm, nothing lost on a kill, no
