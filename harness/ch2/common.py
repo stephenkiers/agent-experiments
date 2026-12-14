@@ -1,0 +1,179 @@
+"""Shared by the chapter 2 scripts: model calls, the spend ledger and its cap, run folders."""
+import contextlib, datetime, fcntl, json, os, re, signal, subprocess, sys, tempfile, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "harness"))
+import run_session  # noqa: E402,F401
+from run_arm import scrub, scrub_terms  # noqa: E402
+
+PRODUCT = "signup"
+FACING = ROOT / "agent-facing" / "ch2" / PRODUCT
+HIDDEN = ROOT / "hidden" / "ch2" / PRODUCT
+PROMPTS = ROOT / "harness" / "ch2" / "prompts"
+RUNS = ROOT / "runs" / "ch2"
+PRIVATE = ROOT / "private"
+LEDGER = Path(os.environ.get("BENCH_LEDGER", PRIVATE / "ch2-spend.jsonl"))
+CAP = float(os.environ.get("BENCH_CAP", "75"))
+SETTINGS = ROOT / "harness" / "sandbox-settings.json"
+
+NON_DEFAULT = ([f"F{i}" for i in range(1, 8)] + [f"A{i}" for i in range(1, 8)]
+               + [f"S{i}" for i in range(1, 6)] + [f"E{i}" for i in range(1, 8)]
+               + [f"C{i}" for i in range(1, 14)])
+DEFAULTS = [f"D{i}" for i in range(1, 7)]
+ALL = NON_DEFAULT + DEFAULTS
+
+
+class CapReached(Exception):
+    pass
+
+
+def spent():
+    if not LEDGER.exists():
+        return 0.0
+    return sum(json.loads(x).get("usd", 0) for x in LEDGER.read_text().splitlines() if x.strip())
+
+
+def charge(what, usd):
+    LEDGER.parent.mkdir(exist_ok=True)
+    with open(LEDGER, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(json.dumps({"at": datetime.datetime.now().isoformat(timespec="seconds"),
+                            "what": what, "usd": round(usd or 0, 4)}) + "\n")
+
+
+def room(estimate=0.0):
+    """Stop before starting anything once the cap is reached or the next step would pass it."""
+    now = spent()
+    if now + estimate > CAP:
+        raise CapReached(f"spent ${now:.2f} of ${CAP:.0f}; next step is estimated at ${estimate:.2f}")
+
+
+ASK_TIMEOUT = 300  # a no-tool call takes under a minute; the pilot saw two stall for 16 minutes
+
+
+def quick(cmd, cwd):
+    """run_session.claude with a short limit, so a stalled call is killed and tried again."""
+    start = time.time()
+    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=ASK_TIMEOUT)
+        code = proc.returncode
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        out, err = proc.communicate()
+        code, err = -9, (err or "") + "\ntimed out"
+    try:
+        result = json.loads(out)
+    except ValueError:
+        result = None
+    if isinstance(result, list):
+        result = next((e for e in reversed(result) if e.get("type") == "result"), None)
+    return code, result, err, round(time.time() - start, 1)
+
+
+def ask(prompt, model, system=None, what="call", budget="2", tries=3):
+    """One model call with no tools, in an empty folder. Returns (text, record)."""
+    room(0.05)
+    cmd = ["claude", "-p", prompt, "--model", model, "--restricted", "--tools", "",
+           "--strict-mcp-config", "--disable-slash-commands", "--permission-prompts", "none",
+           "--max-budget-usd", str(budget), "--output-format", "json"]
+    if system:
+        cmd += ["--system-prompt", system]
+    rec = {}
+    for _ in range(tries):
+        with tempfile.TemporaryDirectory() as empty:
+            code, result, err, wall = quick(cmd, empty)
+        result = result or {}
+        charge(what, result.get("total_cost_usd"))
+        rec = {"what": what, "model": model, "exit_code": code, "wall_seconds": wall,
+               "cost_usd": result.get("total_cost_usd") or 0, "usage": result.get("usage"),
+               "text": result.get("result") or "", "stderr_tail": err[-500:] if code else ""}
+        if rec["text"]:
+            break
+    return rec["text"], rec
+
+
+def json_in(text, opener="["):
+    """The first JSON array (or object) found in a model's reply, or None."""
+    closer = "]" if opener == "[" else "}"
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.M)
+    start = text.find(opener)
+    while start != -1:
+        end = text.rfind(closer)
+        while end > start:
+            try:
+                return json.loads(text[start:end + 1])
+            except ValueError:
+                end = text.rfind(closer, start, end)
+        start = text.find(opener, start + 1)
+    return None
+
+
+def ask_json(prompt, model, system=None, what="call", opener="[", budget="2"):
+    """Ask until the reply holds JSON of the wanted shape (two tries). Returns (value, records)."""
+    records = []
+    for _ in range(2):
+        text, rec = ask(prompt, model, system, what, budget)
+        records.append(rec)
+        value = json_in(text, opener)
+        if value is not None:
+            return value, records
+    return None, records
+
+
+def sh(*cmd, cwd=ROOT):
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+
+
+@contextlib.contextmanager
+def locked():
+    PRIVATE.mkdir(exist_ok=True)
+    with open(PRIVATE / ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def frozen_commit():
+    return sh("git", "rev-parse", "HEAD").stdout.strip()
+
+
+class RunFolder:
+    """runs/ch2/NNNN-<name>/, committed when it starts and when it ends. Nothing is pushed."""
+
+    def __init__(self, name, readme, manifest):
+        with locked():
+            RUNS.mkdir(parents=True, exist_ok=True)
+            n = max([int(p.name[:4]) for p in RUNS.iterdir() if p.name[:4].isdigit()] or [0]) + 1
+            self.dir = RUNS / f"{n:04d}-{name}"
+            self.dir.mkdir()
+            self.name = self.dir.name
+            self.write("README.md", readme)
+            self.write("manifest.json", dict(manifest, run=self.name, frozen_commit=frozen_commit(),
+                                             started=datetime.datetime.now().isoformat(timespec="seconds")))
+            self.commit(f"ch2 run {self.name}: start")
+
+    def write(self, rel, value):
+        p = self.dir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        text = value if isinstance(value, str) else json.dumps(value, indent=1)
+        p.write_text(text.replace(str(Path.home()), "~"))
+        return p
+
+    def commit(self, message):
+        sh("git", "add", "--", str(self.dir))
+        sh("git", "-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "commit", "-qm", message,
+           "--", str(self.dir))
+
+    def finish(self, summary):
+        self.write("summary.json", summary)
+        scrub(self.dir)
+        leaks = [t for t in scrub_terms()
+                 if sh("grep", "-rIil", "--", t, str(self.dir)).stdout.strip()]
+        if leaks:
+            self.write("NOT-COMMITTED.txt", "a personal term is still in this folder; not committed\n")
+            return False
+        with locked():
+            self.commit(f"ch2 run {self.name}: end")
+        return True

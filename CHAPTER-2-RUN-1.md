@@ -1,0 +1,96 @@
+# Chapter 2, run 1: what was fixed before it started
+
+Written before any counted run. The plan is `CHAPTER-2-PLAN.md`; this file records what this first
+run does, where it departs from the plan, and what is predicted.
+
+## What is frozen
+
+The tagged commit `ch2-run1-freeze` fixes: the request and contract (`agent-facing/ch2/signup/`),
+the vision note and decision record (`hidden/ch2/signup/`), the hidden checks and the golden build,
+the answerer and marker prompts with their test questions, every arm's prompt, and the scripts in
+`harness/ch2/`. Every run folder records the commit it ran at.
+
+The record holds 45 decisions: 39 that are not defaults and 6 defaults.
+
+## Departures from the plan
+
+1. **One product, not two.** The experimenter chose to run the trip sign-up alone. The plan's rule
+   that a result counts only if it points the same way on two products cannot be applied. Every
+   result here is an indication on one product.
+2. **A round of questions is answered in one call**, not one question at a time, to keep the cost
+   down. The marker still judges each answer by its own question, and leaks are counted per answer.
+3. **A fixed limit on the person's time, the same for every arm:** 40 questions in the first round
+   and 15 follow-ups. Five-asker arms merge their lists down to those limits. Ask-while-building has
+   the same total (55). The plan gave no number.
+4. **Follow-ups are asked from the written record**, not by resuming each asker's session: each
+   asker is shown everything asked and answered so far and may add questions.
+5. **Gate 6 is read off the first counted runs** (the three one-asker runs with the strict
+   answerer), not before the freeze. If it fails, no arm builds are made.
+6. **A decision counts as surfaced when any real part of it is stated in an answer**, as judged by
+   the marker (an Opus call that sees the record, the question and the answer). The marks have not
+   been hand-checked yet; the plan asks the experimenter to check a sample.
+7. **Stage 2 under a spending cap of $75 for the whole run.** Steps run in this order and a step is
+   skipped when the money left does not cover its estimate: stage 1 strict; floor and ceiling
+   builds; builds for one asker, panel and ask-while-building; stage 1 lenient; builds for the two
+   control arms. What was skipped is listed in `runs/ch2/STATUS.md`.
+8. **A blind code read is added.** After each build an Opus judge reads the code with the answers
+   and the decision record removed, and scores four things the tests cannot see. One judge, one
+   read per build: a rough signal only.
+9. **Pilot runs before the freeze** (numbered below the first counted run) were used to find faults
+   in the checks and scripts. They are kept in `runs/ch2/` and are not counted.
+
+## Known limits of the checks
+
+- **Checks are not independent.** Each check was shown to fail when its own decision is reversed in
+  the golden build, but reversing one decision can fail others too. The largest case: if a freed
+  place is not passed on automatically (F4), six more checks fail (A7, C3, C4, C9, F3, F7), because
+  they all need someone to move up. Others: F1 also fails A7; F2 fails C3 and F3; F5 fails C13, C2
+  and S3; A4 fails C4; A5 and S3 each fail C2 and C8; E4 fails C5. A build that misses one of these
+  is marked down on several, so the count of matched decisions overstates the gap for those builds.
+  The per-decision table in the summary shows which.
+- **A slow machine can fail a check.** When the service under test does not come up within 20
+  seconds the check fails. Scoring therefore runs one build at a time and re-runs once any check
+  that failed that way; `scores.json` lists what was re-run.
+- **Model calls can stall.** A pilot saw two no-tool calls hang for 16 minutes each. Such calls are
+  now killed after 5 minutes and tried again, up to three times.
+
+## Gates, as numbers
+
+- Gate 3: the three ceiling builds match on average at least 90% of the 45 decisions.
+- Gate 4: the three floor builds match on average at most 60% of the 39.
+- Gate 5: every floor and ceiling build matches all 6 defaults.
+- Gate 6: the three one-asker runs surface on average at most 65% of the 39 (25.35).
+
+A failed gate stops the builds that depend on it. Nothing is retuned during the run.
+
+## The rule for reading the result
+
+On decisions surfaced in each arm's top 20 questions, strict answerer, mean of three runs:
+
+- **Viewpoints help:** panel at least 5 above one asker, and at least 3 above both controls.
+- **More asking helps, viewpoints do not:** panel at least 5 above one asker, but within 2 of
+  either control.
+- **No gain:** panel within 2 of one asker.
+- **Inconclusive:** anything else, or strict and lenient disagree.
+
+## Predictions (the assistant's, written before the runs)
+
+| What | Prediction |
+|---|---|
+| One asker, top 20 questions | about 11 of 39 |
+| One asker, all questions | about 17 |
+| One asker with checklist, top 20 | about 12 |
+| Five plain askers, top 20 | about 12 |
+| Panel, top 20 | about 13 |
+| Panel, all questions | about 21 |
+| Reading under the rule | "no gain" at 20 questions; the panel's edge shows only with all 55 questions, in the Structural and Expert kinds |
+| *Case* decisions (18 of the 39) surfaced by any up-front arm | 5 or fewer |
+| Ask while building | fewer questions than any up-front arm (under 15) and fewer decisions surfaced in total |
+| Floor builds | match about 8 of 39 |
+| Ceiling builds | match 35 or more of 39 |
+| Builds from a transcript | match at least 85% of what was asked; "asked and missed" is the small bucket |
+| Blind code read | no clear difference between arms; the ceiling may score lower because it carries more behaviour |
+
+The reasoning: one capable asker already covers the obvious forks, and the five viewpoints overlap
+with what it asks. What no up-front arm reaches is the *case* decisions, which a person only
+answers once the situation is put to them.

@@ -2,7 +2,8 @@
 
 **Draft for the experimenter to edit. Never shown to an agent under test, except in the ceiling arm.**
 
-32 decisions: 26 that a build can only match by finding out or by luck, and 6 defaults as a control.
+45 decisions: 39 that a build can only match by finding out or by luck, and 6 defaults as a control.
+The first 26 are in the tables by kind; 13 more (C1 to C13) came from the expert read further down.
 None is in the request.
 
 ## How to read the table
@@ -91,7 +92,7 @@ What was carried over is the pattern of the answers that went against what the a
 | Separates states that a simple count lumps together. | F3, F5, E2 |
 | Says it plainly to the person instead of building around it. | A5, E6, F6 |
 
-The rest (12 of 26) are the assistant's. The experimenter strikes or rewrites any decision that
+The rest (12 of these first 26) are the assistant's. The experimenter strikes or rewrites any decision that
 does not sound like something they would want.
 
 ## Clarifications from an expert read
