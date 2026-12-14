@@ -1,0 +1,49 @@
+"""Every fixed number, named. The ones the club may change live in config.json."""
+
+SECONDS_PER_HOUR = 3600
+SECONDS_PER_DAY = 24 * SECONDS_PER_HOUR
+
+# Text lengths, in characters.
+MAX_TEXT = 200  # names and titles
+MAX_GUEST_NAME = 100
+MAX_PHONE = 40
+MAX_REASON = 1000
+MAX_DESCRIPTION = 4000
+MAX_EMAIL = 254
+MAX_URL = 200
+MAX_PATH = 1000
+
+MAX_ID = 2**62
+MAX_PORT = 65535
+MAX_PLACES = 10_000
+MAX_CONTACTS = 20
+MAX_MEMBERS = 5000  # including removed ones; also bounds any one trip's bookings
+
+# Bytes.
+MAX_BODY = 64 * 1024
+MAX_CONFIG = 64 * 1024
+MAX_TEMPLATE = 64 * 1024
+TOKEN_BYTES = 32
+MAIL_KEY_BYTES = 8
+REQUEST_ID_BYTES = 6
+
+# How much is read or returned at once.
+TRIPS_PAGE = 200
+MEMBERS_PAGE = 500
+HISTORY_PAGE = 500
+FAILURES_PAGE = 200
+MAIL_BATCH = 500
+REMINDER_BATCH = 500
+
+# How much is kept; the oldest goes first.
+MAX_HISTORY = 100_000
+MAX_GIVEN_UP_MAIL = 1000
+MAX_LOGIN_REQUESTS = 10_000
+MAX_SESSIONS_PER_MEMBER = 50
+
+MAX_WORKERS = 32  # requests handled at once; further ones wait
+SOCKET_BACKLOG = 64
+REQUEST_TIMEOUT_SECONDS = 30
+TICK_SECONDS = 0.5
+CLOCK_READ_ATTEMPTS = 5
+CLOCK_RETRY_SECONDS = 0.02
