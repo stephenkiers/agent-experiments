@@ -164,6 +164,25 @@ spending cap after scoring and before the blind judge, so only run 0076 has a ju
 20). Reading: reviewers looking at a build made from the request alone spend their points on the
 obvious forks that asking first settles more cheaply, and the client reads more to correct less.
 
+What the best builds still miss, read after the `review` result (no model calls; from `scores.json`
+and `rows.json` of runs 0072 to 0074). The ten or so decisions `panelguess` still misses are three
+different problems:
+
+- **Told the idea, built under a different name or shape** (S1, S3, E7, sometimes E2). The client
+  said mail must be swappable by `MAIL_SENDER`, values live in `config.json`, and organisers read a
+  record at `GET /log`. The builds did each, but took `MAIL_SENDER` in another format, rejected the
+  key `guest_limit`, and shaped the log differently. E6 and C10 look the same without being asked:
+  refusals carry a plain sentence under `error` rather than `message`, and the member's own state
+  is not under `me`. The ceiling builds match all of these, so they are buildable once stated.
+- **Whole features nobody raised** (S2 swap the login, S4 export and import). No question, plan
+  statement or review point reached them in any arm.
+- **Behaviour in a case nobody asked about** (C2, C3, C13). `panelguess` gained each of these in one
+  build of three.
+
+The first group is partly a limit of the checks: they test by name, so a build that does the right
+thing under another name fails. In a real product that is still a failure wherever something else
+depends on the name.
+
 ## After the build: selfcheck, reviewfix, reviewclient
 
 Written, with predictions, before any of these builds. Not run until the owner says so.
