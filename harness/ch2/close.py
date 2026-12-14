@@ -156,7 +156,7 @@ def main():
     import os, subprocess
     import overnight as o
     import summary
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 3 and sys.argv[1] != "only":
         s = run(sys.argv[1], int(sys.argv[2]))
         print(json.dumps({k: v for k, v in s.items() if k not in ("sessions", "matched_ids", "asked_ids")}))
         return
