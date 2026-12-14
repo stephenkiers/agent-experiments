@@ -1,6 +1,6 @@
 # Chapter 2 results, rebuilt from the run folders
 
-Runs read: 81 (numbered 0003 or later). Total cost recorded in them: $84.89.
+Runs read: 84 (numbered 0003 or later). Total cost recorded in them: $95.44.
 
 ## Stage 1: decisions surfaced by asking (of 40 that are not defaults)
 

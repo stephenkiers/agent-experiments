@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $91.41 of the $100 cap.
+Spent $101.96 of the $100 cap.
 
 - 01:59 started at commit 297359c902; first run number 0003; cap $75, spent $5.97
 - 02:00 done stage 1 one strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 29, "cost_usd": 0.3652}
@@ -107,3 +107,14 @@ Spent $91.41 of the $100 cap.
 - 14:01 done build panelfuture r2: {"complete": true, "matched_non_default": 29, "matched_default": 5, "questions": 115, "cost_usd": 1.7924}
 - 14:01 done build panelfuture r3: {"complete": true, "matched_non_default": 30, "matched_default": 5, "questions": 113, "cost_usd": 1.7923}
 - 14:01 names and future arms finished; spent $91.41
+- 14:01 after-the-build arms started at commit c79c053963; cap $100, spent $91.41
+- 14:19 done build reviewclient r1: {"complete": false, "matched_non_default": 29, "matched_default": 5, "questions": 69, "cost_usd": 3.4373, "stopped": "spent $99.80 of $100; next step is estimated at $1.50"}
+- 14:19 done build reviewclient r2: {"complete": false, "matched_non_default": 28, "matched_default": 5, "questions": 68, "cost_usd": 3.5519, "stopped": "spent $99.80 of $100; next step is estimated at $1.50"}
+- 14:19 done build reviewclient r3: {"complete": false, "matched_non_default": 30, "matched_default": 5, "questions": 69, "cost_usd": 3.5625, "stopped": "spent $101.96 of $100; next step is estimated at $1.50"}
+- 14:19 SKIPPED build reviewfix r1: estimated $3.00, $-1.96 left unreserved
+- 14:19 SKIPPED build reviewfix r2: estimated $3.00, $-1.96 left unreserved
+- 14:19 SKIPPED build reviewfix r3: estimated $3.00, $-1.96 left unreserved
+- 14:19 SKIPPED build selfcheck r1: estimated $2.00, $-1.96 left unreserved
+- 14:19 SKIPPED build selfcheck r2: estimated $2.00, $-1.96 left unreserved
+- 14:19 SKIPPED build selfcheck r3: estimated $2.00, $-1.96 left unreserved
+- 14:19 after-the-build arms finished; spent $101.96
