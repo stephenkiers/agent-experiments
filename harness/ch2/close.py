@@ -140,8 +140,16 @@ EXTRA = {
 }
 
 
+# The draft-plan step added to the panel's answers instead of one asker's: do the two gains stack?
+PANEL_SOURCE = "0013-s1-panel-strict-r2"
+EXTRA["paneldraft"] = dict(EXTRA["draft"], what="One change from the `panel` builds: a developer first sent "
+                           "the client a plan as numbered statements and the client corrected it "
+                           "(`extra.json`, `rows.json`).")
+SOURCES = {"paneldraft": PANEL_SOURCE}
+
+
 def run(arm, rep):
-    return stage2.run(arm, rep, SOURCE, extra=EXTRA[arm])
+    return stage2.run(arm, rep, SOURCES.get(arm, SOURCE), extra=EXTRA[arm])
 
 
 def main():
@@ -156,9 +164,9 @@ def main():
     if o.STATUS.exists():
         o.notes += [ln[2:] for ln in o.STATUS.read_text().splitlines() if ln.startswith("- ")]
     o.say(f"closing-the-gap arms started at commit {c.frozen_commit()[:10]}; cap ${c.CAP:.0f}, spent ${c.spent():.2f}")
-    est = {"std": 1.5, "draft": 2.5, "follow": 2.0, "verify": 2.5}
+    est = {"std": 1.5, "draft": 2.5, "follow": 2.0, "verify": 2.5, "paneldraft": 2.5}
     try:
-        for arm in ARMS:
+        for arm in (sys.argv[2:] if sys.argv[1:2] == ["only"] else ARMS):
             o.many([(f"build {arm} r{r}", est[arm], lambda arm=arm, r=r: run(arm, r)) for r in (1, 2, 3)])
     finally:
         (c.RUNS / "SUMMARY.md").write_text(summary.build(3))

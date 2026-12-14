@@ -115,6 +115,13 @@ really differ. Those two points therefore cannot be credited to any one idea. Wi
 `verify` +0, `std` about +0.7 (A3 in 3 builds, C6 in 2, and one build worse on others), `follow`
 +0.3, `draft` +3.3 (A3 and C6 in all three, S3 in two, S1, C10 and E3 in one each).
 
+A fifth arm, added after the four results with the owner's approval: `paneldraft`. It is the
+`panel` build (from run `0013-s1-panel-strict-r2`, which matched 27, 28 and 28) with the same
+draft-plan step added. It tests whether the draft plan's gain stacks on top of more asking.
+Prediction (the assistant's, written before the builds): 30 to 33 of 40. The draft plan gained
+about 3 on one asker, mostly decisions nobody asks about (A3, C6, S3), and the panel does not
+have those either, so most of the gain should carry over.
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in
