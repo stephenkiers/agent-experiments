@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $6.96 of the $120 cap.
+Spent $20.82 of the $120 cap.
 
 - 01:59 started at commit 297359c902; first run number 0003; cap $75, spent $5.97
 - 02:00 done stage 1 one strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 29, "cost_usd": 0.3652}
@@ -130,3 +130,10 @@ Spent $6.96 of the $120 cap.
 - 15:18 done build panelboth r1: {"complete": true, "matched_non_default": 36, "matched_default": 5, "questions": 155, "cost_usd": 2.0771}
 - 15:20 done build panelboth r2: {"complete": true, "matched_non_default": 34, "matched_default": 5, "questions": 146, "cost_usd": 2.1928}
 - 15:21 done build panelboth r3: {"complete": true, "matched_non_default": 35, "matched_default": 5, "questions": 146, "cost_usd": 2.2508}
+- 15:29 done build panelcases r1: {"complete": true, "matched_non_default": 30, "matched_default": 5, "questions": 135, "cost_usd": 2.1221}
+- 15:32 done build panelcases r2: {"complete": true, "matched_non_default": 30, "matched_default": 5, "questions": 142, "cost_usd": 2.0358}
+- 15:33 done build panelcases r3: {"complete": true, "matched_non_default": 30, "matched_default": 5, "questions": 143, "cost_usd": 2.2638}
+- 15:44 done build paneltests r1: {"complete": true, "matched_non_default": 31, "matched_default": 5, "questions": 138, "cost_usd": 2.3124}
+- 15:48 done build paneltests r2: {"complete": true, "matched_non_default": 30, "matched_default": 5, "questions": 145, "cost_usd": 2.4538}
+- 15:48 done build paneltests r3: {"complete": true, "matched_non_default": 29, "matched_default": 5, "questions": 143, "cost_usd": 2.3217}
+- 15:48 combined, cases and tests arms finished; spent $20.82
