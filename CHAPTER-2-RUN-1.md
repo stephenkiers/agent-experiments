@@ -153,6 +153,17 @@ three builds and C2, C3 and C13 in one each, and lost nothing. The client correc
 to 59 statements (about 1,300 words to read). Still missed in all three: C10, E6, E7, S1, S2, S3
 and S4.
 
+Result (runs 0075 to 0077): `review` matched 16, 19 and 17 of 40 (mean 17.3), below the prediction
+(22 to 26) and below one asker (21.7). Each build matched 10 before the review, so the review
+added 6 to 9. Reviewers raised 49 to 54 points (2,200 to 2,600 words for the client to read) and
+the client corrected 10 to 15 of them. Gained in all three: A1, A2, A4, D6, E3 and F5; C4, C6 and
+F7 in one or two. One build lost F6. None of the twelve always-missed decisions was gained in any
+build; the client's corrections revealed S3 in all three and the fix still did not match it. Cost
+about $2.65 a build, against about $1.10 for a `panel` build. Runs 0075 and 0077 stopped at the
+spending cap after scoring and before the blind judge, so only run 0076 has a judge score (15 of
+20). Reading: reviewers looking at a build made from the request alone spend their points on the
+obvious forks that asking first settles more cheaply, and the client reads more to correct less.
+
 ## After the build: selfcheck, reviewfix, reviewclient
 
 Written, with predictions, before any of these builds. Not run until the owner says so.
