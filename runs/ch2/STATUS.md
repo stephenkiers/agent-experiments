@@ -1,0 +1,41 @@
+# Overnight run: status
+
+Spent $25.93 of the $75 cap.
+
+- 01:59 started at commit 297359c902; first run number 0003; cap $75, spent $5.97
+- 02:00 done stage 1 one strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 29, "cost_usd": 0.3652}
+- 02:00 done stage 1 one strict r2: {"complete": true, "surfaced_top20": 14, "surfaced_all": 21, "questions": 32, "cost_usd": 0.4631}
+- 02:00 done stage 1 one strict r3: {"complete": true, "surfaced_top20": 13, "surfaced_all": 20, "questions": 36, "cost_usd": 0.4122}
+- 02:01 done stage 1 checklist strict r1: {"complete": true, "surfaced_top20": 15, "surfaced_all": 20, "questions": 37, "cost_usd": 0.4055}
+- 02:02 done stage 1 checklist strict r2: {"complete": true, "surfaced_top20": 14, "surfaced_all": 20, "questions": 38, "cost_usd": 0.4405}
+- 02:02 done stage 1 checklist strict r3: {"complete": true, "surfaced_top20": 15, "surfaced_all": 17, "questions": 33, "cost_usd": 0.3728}
+- 02:05 done stage 1 five strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 24, "questions": 54, "cost_usd": 0.7954}
+- 02:05 done stage 1 five strict r2: {"complete": true, "surfaced_top20": 14, "surfaced_all": 23, "questions": 51, "cost_usd": 0.789}
+- 02:06 done stage 1 five strict r3: {"complete": true, "surfaced_top20": 13, "surfaced_all": 22, "questions": 47, "cost_usd": 0.7903}
+- 02:09 done stage 1 panel strict r1: {"complete": true, "surfaced_top20": 14, "surfaced_all": 29, "questions": 55, "cost_usd": 0.8168}
+- 02:09 done stage 1 panel strict r2: {"complete": true, "surfaced_top20": 14, "surfaced_all": 27, "questions": 55, "cost_usd": 0.8064}
+- 02:09 done stage 1 panel strict r3: {"complete": true, "surfaced_top20": 11, "surfaced_all": 25, "questions": 55, "cost_usd": 0.8186}
+- 02:09 GATE 6 (one asker surfaces at most 65% of 39 = 25.35): runs [17, 21, 20]: passed
+- 02:13 done build floor r1: {"complete": true, "matched_non_default": 11, "matched_default": 5, "questions": 0, "cost_usd": 0.6367}
+- 02:14 done build floor r2: {"complete": true, "matched_non_default": 10, "matched_default": 5, "questions": 0, "cost_usd": 0.6789}
+- 02:14 done build floor r3: {"complete": true, "matched_non_default": 11, "matched_default": 5, "questions": 0, "cost_usd": 0.7241}
+- 02:21 done build ceiling r1: {"complete": true, "matched_non_default": 39, "matched_default": 6, "questions": 0, "cost_usd": 1.128}
+- 02:21 done build ceiling r2: {"complete": true, "matched_non_default": 39, "matched_default": 6, "questions": 0, "cost_usd": 1.0588}
+- 02:22 done build ceiling r3: {"complete": true, "matched_non_default": 39, "matched_default": 6, "questions": 0, "cost_usd": 1.167}
+- 02:22 GATE 3 (ceiling matches at least 90% of 45): [45, 45, 45]: passed
+- 02:22 GATE 4 (floor matches at most 60% of 39): [11, 10, 11]: passed
+- 02:22 GATE 5 (every default matched in every floor and ceiling build): [5, 5, 5, 6, 6, 6]: FAILED
+- 02:22 A gate failed, so no arm builds were made. Nothing was retuned. Stage 1 continues: it does not depend on the build gates.
+- 02:23 done stage 1 one lenient r1: {"complete": true, "surfaced_top20": 14, "surfaced_all": 20, "questions": 29, "cost_usd": 0.4851}
+- 02:23 done stage 1 one lenient r2: {"complete": true, "surfaced_top20": 13, "surfaced_all": 14, "questions": 27, "cost_usd": 0.4163}
+- 02:23 done stage 1 one lenient r3: {"complete": true, "surfaced_top20": 14, "surfaced_all": 18, "questions": 31, "cost_usd": 0.3756}
+- 02:24 done stage 1 checklist lenient r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 33, "cost_usd": 0.3793}
+- 02:25 done stage 1 checklist lenient r2: {"complete": true, "surfaced_top20": 13, "surfaced_all": 19, "questions": 42, "cost_usd": 0.4423}
+- 02:25 done stage 1 checklist lenient r3: {"complete": true, "surfaced_top20": 13, "surfaced_all": 18, "questions": 35, "cost_usd": 0.4119}
+- 02:27 done stage 1 five lenient r1: {"complete": true, "surfaced_top20": 14, "surfaced_all": 23, "questions": 50, "cost_usd": 0.7702}
+- 02:28 done stage 1 five lenient r2: {"complete": true, "surfaced_top20": 13, "surfaced_all": 24, "questions": 49, "cost_usd": 0.8179}
+- 02:28 done stage 1 five lenient r3: {"complete": true, "surfaced_top20": 13, "surfaced_all": 23, "questions": 44, "cost_usd": 0.7545}
+- 02:31 done stage 1 panel lenient r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 27, "questions": 55, "cost_usd": 0.7853}
+- 02:32 done stage 1 panel lenient r2: {"complete": true, "surfaced_top20": 19, "surfaced_all": 30, "questions": 53, "cost_usd": 0.8183}
+- 02:32 done stage 1 panel lenient r3: {"complete": true, "surfaced_top20": 14, "surfaced_all": 27, "questions": 55, "cost_usd": 0.8367}
+- 02:32 finished; spent $25.93. Summary in runs/ch2/SUMMARY.md
