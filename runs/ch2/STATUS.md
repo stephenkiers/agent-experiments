@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $80.43 of the $80 cap.
+Spent $91.41 of the $100 cap.
 
 - 01:59 started at commit 297359c902; first run number 0003; cap $75, spent $5.97
 - 02:00 done stage 1 one strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 29, "cost_usd": 0.3652}
@@ -99,3 +99,11 @@ Spent $80.43 of the $80 cap.
 - 13:25 done build review r2: {"complete": true, "matched_non_default": 19, "matched_default": 5, "questions": 49, "cost_usd": 2.6332}
 - 13:26 done build review r3: {"complete": false, "matched_non_default": 17, "matched_default": 5, "questions": 52, "cost_usd": 2.6259, "stopped": "spent $80.43 of $80; next step is estimated at $1.50"}
 - 13:26 closing-the-gap arms finished; spent $80.43
+- 13:40 names and future arms started at commit 05f135a789; cap $100, spent $80.43
+- 13:51 done build panelnames r1: {"complete": true, "matched_non_default": 34, "matched_default": 5, "questions": 140, "cost_usd": 2.0146}
+- 13:51 done build panelnames r2: {"complete": true, "matched_non_default": 36, "matched_default": 5, "questions": 146, "cost_usd": 1.805}
+- 13:51 done build panelnames r3: {"complete": true, "matched_non_default": 34, "matched_default": 5, "questions": 143, "cost_usd": 1.8771}
+- 14:00 done build panelfuture r1: {"complete": true, "matched_non_default": 29, "matched_default": 5, "questions": 111, "cost_usd": 1.6954}
+- 14:01 done build panelfuture r2: {"complete": true, "matched_non_default": 29, "matched_default": 5, "questions": 115, "cost_usd": 1.7924}
+- 14:01 done build panelfuture r3: {"complete": true, "matched_non_default": 30, "matched_default": 5, "questions": 113, "cost_usd": 1.7923}
+- 14:01 names and future arms finished; spent $91.41
