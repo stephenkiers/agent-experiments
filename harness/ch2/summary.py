@@ -4,6 +4,7 @@
 usage: summary.py [--since NNNN]   (only runs numbered NNNN or later; the frozen runs)"""
 import json, statistics, sys
 import common as c
+import stage1 as s1
 
 
 def load(since=0):
@@ -11,10 +12,25 @@ def load(since=0):
     for p in sorted(c.RUNS.glob("[0-9]*/summary.json")):
         if int(p.parent.name[:4]) >= since:
             try:
-                out.append(json.loads(p.read_text()))
+                out.append(recount(p.parent, json.loads(p.read_text())))
             except ValueError:
                 pass
     return out
+
+
+def recount(folder, s):
+    """Count again from the raw files with today's list of decisions, so runs made before D6 was
+    moved out of the defaults are counted the same way as later ones. summary.json is left alone."""
+    rows = folder / "rows.json"
+    if s.get("run", "")[5:7] == "s1" and rows.exists():
+        fresh = json.loads(rows.read_text())
+        for r in fresh:
+            r["leak"] = [i for i in r["revealed"] if i not in r["asked"] and i not in c.DEFAULTS]
+        s.update(s1.summarise(fresh))
+    if "matched_ids" in s:
+        s["matched_non_default"] = len([d for d in s["matched_ids"] if d in c.NON_DEFAULT])
+        s["matched_default"] = len([d for d in s["matched_ids"] if d in c.DEFAULTS])
+    return s
 
 
 def mean(xs):
@@ -22,14 +38,14 @@ def mean(xs):
 
 
 def stage1(runs):
-    lines = ["## Stage 1: decisions surfaced by asking (of 39 that are not defaults)", "",
+    lines = ["## Stage 1: decisions surfaced by asking (of 40 that are not defaults)", "",
              "| Arm | Answerer | Runs | Top 10 | Top 20 | All | Questions | Surfaced nothing | Leaked answers | Cost |",
              "|---|---|---|---|---|---|---|---|---|---|"]
     groups = {}
     for r in runs:
         if r.get("run", "")[5:7] == "s1" and r.get("complete"):
             groups.setdefault((r["arm"], r["answerer"]), []).append(r)
-    for (arm, mode), rs in sorted(groups.items(), key=lambda kv: (kv[0][1] != "strict", ["one", "checklist", "five", "panel"].index(kv[0][0]))):
+    for (arm, mode), rs in sorted(groups.items(), key=lambda kv: (kv[0][1] != "strict", ["one", "one55", "checklist", "five", "panel"].index(kv[0][0]))):
         each = lambda k: "/".join(str(r[k]) for r in rs)
         lines.append(f"| {arm} | {mode} | {len(rs)} | {mean([r['surfaced_top10'] for r in rs])} ({each('surfaced_top10')}) "
                      f"| {mean([r['surfaced_top20'] for r in rs])} ({each('surfaced_top20')}) "
@@ -69,11 +85,11 @@ def stage2(runs):
     share = lambda rs: statistics.mean(len([d for d in hard if d in r["matched_ids"]]) / len(hard) for rs_ in [rs] for r in rs_) if rs and hard else None
     f, t = share(floor), share(ceiling)
     lines = ["## Stage 2: what the builds matched", "",
-             f"Decisions the floor missed in at least one build: {len(hard)} of 39. Alignment is over those: "
+             f"Decisions the floor missed in at least one build: {len(hard)} of {len(c.NON_DEFAULT)}. Alignment is over those: "
              "(arm - floor) / (ceiling - floor).", "",
-             "| Arm | Builds | Started | Matched of 39 | Defaults of 6 | Share of floor-missed | Alignment | Asked, missed | Not asked, matched | Questions | Judge (mean of 4 scores) | Code lines | Cost |",
+             "| Arm | Builds | Started | Matched of 40 | Defaults of 5 | Share of floor-missed | Alignment | Asked, missed | Not asked, matched | Questions | Judge (mean of 4 scores) | Code lines | Cost |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-    order = ["floor", "one", "checklist", "five", "panel", "while", "ceiling"]
+    order = ["floor", "one", "one55", "checklist", "five", "panel", "while", "ceiling"]
     for arm in sorted(by, key=order.index):
         rs = by[arm]
         s = share(rs)

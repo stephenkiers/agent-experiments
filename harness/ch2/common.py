@@ -20,8 +20,11 @@ SETTINGS = ROOT / "harness" / "sandbox-settings.json"
 NON_DEFAULT = ([f"F{i}" for i in range(1, 8)] + [f"A{i}" for i in range(1, 8)]
                + [f"S{i}" for i in range(1, 6)] + [f"E{i}" for i in range(1, 8)]
                + [f"C{i}" for i in range(1, 14)])
-DEFAULTS = [f"D{i}" for i in range(1, 7)]
-ALL = NON_DEFAULT + DEFAULTS
+# D6 (past trips left out of the list) was filed as a default before run 1. Every floor build
+# listed past trips, so it is counted as a decision from run 0033 on. Its id is kept.
+NON_DEFAULT = NON_DEFAULT + ["D6"]
+DEFAULTS = [f"D{i}" for i in range(1, 6)]
+ALL = [d for d in NON_DEFAULT if d != 'D6'] + DEFAULTS + ['D6']
 
 
 class CapReached(Exception):

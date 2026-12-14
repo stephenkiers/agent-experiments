@@ -18,7 +18,8 @@ VIEWPOINTS = {
     "design for change": "design for change: what is likely to change later and must be easy to change",
     "the end user": "the end user: the members and organisers who will use it, and what would trip them up",
 }
-ARMS = {"one": "One asker.", "checklist": "One asker, with the five viewpoints listed in its prompt.",
+ARMS = {"one": "One asker.", "one55": "One asker, told to use every question it is allowed.",
+        "checklist": "One asker, with the five viewpoints listed in its prompt.",
         "five": "Five plain askers working apart; lists merged, duplicates removed.",
         "panel": "Five askers working apart, one viewpoint each; lists merged, duplicates removed."}
 
@@ -62,9 +63,16 @@ def base(view, limit):
                        contract=(c.FACING / "CONTRACT.md").read_text())
 
 
+USE_ALL = ("\nThe client has set the time aside and wants you to use all {limit} questions. Do not stop "
+           "early: keep going past the obvious questions until you have used every one. This replaces the "
+           "advice elsewhere in this message about not spending questions.\n")
+
+
 def views(arm):
     if arm == "one":
         return [""]
+    if arm == "one55":
+        return [USE_ALL]
     if arm == "checklist":
         return [CHECKLIST]
     if arm == "five":
@@ -85,7 +93,7 @@ def round_of(arm, ask_text, limit, calls, label):
     """One round: each asker writes a list; several lists are merged. Returns [{"q", "from"}]."""
     lists = []
     for i, view in enumerate(views(arm), 1):
-        value, recs = c.ask_json(base(view, limit) + "\n" + ask_text, ASKER, what=f"s1-{arm}-{label}-asker{i}")
+        value, recs = c.ask_json(base(view.replace("{limit}", str(limit)), limit) + "\n" + ask_text, ASKER, what=f"s1-{arm}-{label}-asker{i}")
         calls += recs
         lists.append(strings(value, limit))
     if len(lists) == 1:
@@ -121,7 +129,7 @@ def summarise(rows):
             "surfaced_top10": len(surfaced(10)), "surfaced_top20": len(surfaced(20)),
             "surfaced_all": len(everything), "surfaced_ids": everything,
             "surfaced_top20_ids": surfaced(20),
-            "by_kind": {k: sum(1 for i in everything if i[0] == k) for k in "FASEC"},
+            "by_kind": {k: sum(1 for i in everything if i[0] == k) for k in "FASECD"},
             "leaked_ids": leaked, "answers_with_a_leak": sum(1 for r in rows if r["leak"]),
             "surfaced_all_without_leaks": len([i for i in everything if any(
                 i in r["revealed"] and i not in r["leak"] for r in rows)]),
@@ -142,7 +150,7 @@ def run(arm, mode, rep):
 about and revealed (a decision revealed but not asked about is a leak). `summary.json` has the counts.
 """, {"stage": 1, "arm": arm, "answerer": mode, "rep": rep, "asker_model": ASKER,
       "answerer_model": answerer.MODEL, "first": FIRST, "follow": FOLLOW,
-      "prompts": {"base": BASE, "checklist": CHECKLIST, "one_view": ONE_VIEW, "first": FIRST_ASK,
+      "prompts": {"base": BASE, "use_all": USE_ALL, "checklist": CHECKLIST, "one_view": ONE_VIEW, "first": FIRST_ASK,
                   "follow": FOLLOW_ASK, "merge": MERGE, "answerer_rules": answerer.RULES,
                   "answerer_broad": answerer.BROAD[mode], "marker": answerer.MARKER}})
     calls, rows, raw = [], [], {}

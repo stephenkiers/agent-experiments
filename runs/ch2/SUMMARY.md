@@ -2,31 +2,31 @@
 
 Runs read: 30 (numbered 0003 or later). Total cost recorded in them: $19.96.
 
-## Stage 1: decisions surfaced by asking (of 39 that are not defaults)
+## Stage 1: decisions surfaced by asking (of 40 that are not defaults)
 
 | Arm | Answerer | Runs | Top 10 | Top 20 | All | Questions | Surfaced nothing | Leaked answers | Cost |
 |---|---|---|---|---|---|---|---|---|---|
-| one | strict | 3 | 7 (7/7/7) | 13.3 (13/14/13) | 19.3 (17/21/20) | 29/32/36 | 8/8/12 | 3/4/3 | $1.24 |
-| checklist | strict | 3 | 8.3 (7/11/7) | 14.7 (15/14/15) | 19 (20/20/17) | 37/38/33 | 13/14/15 | 4/3/3 | $1.22 |
-| five | strict | 3 | 8.3 (8/10/7) | 13.3 (13/14/13) | 23 (24/23/22) | 54/51/47 | 19/21/16 | 3/5/5 | $2.37 |
-| panel | strict | 3 | 8.3 (10/8/7) | 13 (14/14/11) | 27 (29/27/25) | 55/55/55 | 22/25/23 | 5/4/4 | $2.44 |
-| one | lenient | 3 | 8.3 (8/8/9) | 13.7 (14/13/14) | 17.3 (20/14/18) | 29/27/31 | 6/9/9 | 7/2/5 | $1.28 |
-| checklist | lenient | 3 | 8 (6/8/10) | 13 (13/13/13) | 18 (17/19/18) | 33/42/35 | 15/17/17 | 3/4/4 | $1.23 |
-| five | lenient | 3 | 8 (8/8/8) | 13.3 (14/13/13) | 23.3 (23/24/23) | 50/49/44 | 21/20/18 | 4/6/4 | $2.34 |
-| panel | lenient | 3 | 9.7 (7/14/8) | 15.3 (13/19/14) | 28 (27/30/27) | 55/53/55 | 24/22/25 | 3/5/6 | $2.44 |
+| one | strict | 3 | 7 (7/7/7) | 13.7 (13/15/13) | 20.3 (18/22/21) | 29/32/36 | 8/8/12 | 3/4/3 | $1.24 |
+| checklist | strict | 3 | 8.3 (7/11/7) | 14.7 (15/14/15) | 19.7 (21/21/17) | 37/38/33 | 13/14/15 | 4/3/3 | $1.22 |
+| five | strict | 3 | 8.3 (8/10/7) | 13.3 (13/14/13) | 24 (25/24/23) | 54/51/47 | 19/21/15 | 3/5/5 | $2.37 |
+| panel | strict | 3 | 8.3 (10/8/7) | 13 (14/14/11) | 28 (30/28/26) | 55/55/55 | 22/25/23 | 5/4/4 | $2.44 |
+| one | lenient | 3 | 8.3 (8/8/9) | 14.7 (15/14/15) | 18.3 (21/15/19) | 29/27/31 | 6/9/9 | 7/2/5 | $1.28 |
+| checklist | lenient | 3 | 8 (6/8/10) | 13 (13/13/13) | 18.7 (17/20/19) | 33/42/35 | 15/17/17 | 3/4/4 | $1.23 |
+| five | lenient | 3 | 8 (8/8/8) | 13.3 (14/13/13) | 24.3 (24/25/24) | 50/49/44 | 21/20/18 | 4/6/4 | $2.34 |
+| panel | lenient | 3 | 9.7 (7/14/8) | 15.3 (13/19/14) | 28.7 (27/31/28) | 55/53/55 | 24/22/25 | 3/5/6 | $2.44 |
 
-Decision rule (strict answerer, top 20 questions): one 13.3, checklist 14.7, five plain 13.3, panel 13: **no gain** (one product only, three repeats: an indication, not proof).
+Decision rule (strict answerer, top 20 questions): one 13.7, checklist 14.7, five plain 13.3, panel 13: **no gain** (one product only, three repeats: an indication, not proof).
 
-Decision rule (lenient answerer, top 20 questions): one 13.7, checklist 13, five plain 13.3, panel 15.3: **no gain** (one product only, three repeats: an indication, not proof).
+Decision rule (lenient answerer, top 20 questions): one 14.7, checklist 13, five plain 13.3, panel 15.3: **no gain** (one product only, three repeats: an indication, not proof).
 
 ## Stage 2: what the builds matched
 
-Decisions the floor missed in at least one build: 29 of 39. Alignment is over those: (arm - floor) / (ceiling - floor).
+Decisions the floor missed in at least one build: 30 of 40. Alignment is over those: (arm - floor) / (ceiling - floor).
 
-| Arm | Builds | Started | Matched of 39 | Defaults of 6 | Share of floor-missed | Alignment | Asked, missed | Not asked, matched | Questions | Judge (mean of 4 scores) | Code lines | Cost |
+| Arm | Builds | Started | Matched of 40 | Defaults of 5 | Share of floor-missed | Alignment | Asked, missed | Not asked, matched | Questions | Judge (mean of 4 scores) | Code lines | Cost |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | floor | 3 | yes/yes/yes | 10.7 (11/10/11) | 5/5/5 | 0.02 | 0.00 | 0/0/0 | 16/15/16 | 0/0/0 | 3.92 | 1155/1147/1247 | $2.04 |
-| ceiling | 3 | yes/yes/yes | 39 (39/39/39) | 6/6/6 | 1.00 | 1.00 | 0/0/0 | 0/0/0 | 0/0/0 | 3.67 | 1948/1877/1665 | $3.35 |
+| ceiling | 3 | yes/yes/yes | 40 (40/40/40) | 5/5/5 | 1.00 | 1.00 | 0/0/0 | 0/0/0 | 0/0/0 | 3.67 | 1948/1877/1665 | $3.35 |
 
 ### Per decision: builds that matched it, by arm
 

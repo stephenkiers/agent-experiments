@@ -39,6 +39,29 @@ The record holds 45 decisions: 39 that are not defaults and 6 defaults.
 9. **Pilot runs before the freeze** (numbered below the first counted run) were used to find faults
    in the checks and scripts. They are kept in `runs/ch2/` and are not counted.
 
+## Changes made after the first results
+
+The overnight run (runs 0003 to 0032) stopped before the arm builds because gate 5 failed. These
+changes were made after seeing those results, with the owner's approval. They are departures from
+the frozen plan and should be read as such.
+
+1. **D6 is counted as a decision, not a default.** D6 says past trips are left out of the trip list.
+   It was filed as something any reasonable build would do. All three floor builds listed past
+   trips, so that filing was wrong: the mistake was in the record, not in the builds. The count is
+   now 40 decisions and 5 defaults (was 39 and 6). D6 keeps its id, `DECISIONS.md` and the
+   answerer's prompt are unchanged, and no build was rebuilt. `summary.py` counts every run again
+   from its raw files (`rows.json`, `matched_ids`), so the `summary.json` in runs 0003 to 0032
+   still shows the old counts and the tables show the new ones. Stage 1 numbers move by at most 1.
+   With the new count gates 3, 4, 5 and 6 pass on the builds already made.
+2. **A new arm, `one55`.** One asker, told to use all 55 questions (40, then 15 follow-ups). The
+   panel asked 55 questions every time and one asker about 32. This arm tests whether the panel
+   surfaced more only because it asked more. It was not in the plan and has no prediction.
+3. **The skipped builds are run** by `harness/ch2/resume.py` under the same $75 cap, from the
+   middle strict stage-1 run of each arm, in this order: one, panel, ask-while-building; one55;
+   checklist, five.
+4. **A sample of the marker's marks is marked again** by a different model, and the disagreements
+   go to the owner. See `runs/ch2/REMARK.md`.
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in
