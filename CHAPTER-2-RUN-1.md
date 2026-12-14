@@ -101,6 +101,20 @@ Predictions (the assistant's, written before any of these builds ran; of 40, aga
 follow, then std and verify about level. If `draft` recovers the decisions `std` recovers, the
 standards page is not needed as a separate step.
 
+Result (runs 0057 to 0068; matched of 40, three builds each, baseline 21.7): `verify` 23.7
+(23/24/24), `std` 23.7 (25/22/24), `follow` 24.3 (25/24/24), `draft` 27 (27/26/28). The table is
+in `runs/ch2/SUMMARY.md`.
+
+A caveat found after the runs. Two decisions, A1 and C2, were gained by 11 of these 12 builds.
+Both checks change a setting in `DATA_DIR/config.json` and look for the effect. The answers say
+"the config" and never say where the file lives. All three baseline builds read it only from the
+code folder; 11 of the 12 new builds also read it from the data folder, including the `follow`
+builds, whose instructions and added answers say nothing about it. Running the two checks again
+on the saved baseline builds gives the same failures, so the checks are steady and the builds
+really differ. Those two points therefore cannot be credited to any one idea. Without them:
+`verify` +0, `std` about +0.7 (A3 in 3 builds, C6 in 2, and one build worse on others), `follow`
++0.3, `draft` +3.3 (A3 and C6 in all three, S3 in two, S1, C10 and E3 in one each).
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in
