@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $25.93 of the $75 cap.
+Spent $47.27 of the $75 cap.
 
 - 01:59 started at commit 297359c902; first run number 0003; cap $75, spent $5.97
 - 02:00 done stage 1 one strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 29, "cost_usd": 0.3652}
@@ -39,3 +39,34 @@ Spent $25.93 of the $75 cap.
 - 02:32 done stage 1 panel lenient r2: {"complete": true, "surfaced_top20": 19, "surfaced_all": 30, "questions": 53, "cost_usd": 0.8183}
 - 02:32 done stage 1 panel lenient r3: {"complete": true, "surfaced_top20": 14, "surfaced_all": 27, "questions": 55, "cost_usd": 0.8367}
 - 02:32 finished; spent $25.93. Summary in runs/ch2/SUMMARY.md
+- 09:18 second part started at commit 46eada2f74; cap $75, spent $25.93
+- 09:18 GATE 3, counted again with D6 as a decision (ceiling matches at least 90% of 45: [45, 45, 45]): passed
+- 09:18 GATE 4, counted again with D6 as a decision (floor matches at most 60% of 40: [11, 10, 11]): passed
+- 09:18 GATE 5, counted again with D6 as a decision (every one of the 5 defaults matched in every floor and ceiling build: [5, 5, 5, 5, 5, 5]): passed
+- 09:18 GATE 6, counted again with D6 as a decision (one asker surfaces at most 65% of 40 = 26.0: [18, 22, 21]): passed
+- 09:20 done stage 1 one55 strict r1: {"complete": true, "surfaced_top20": 11, "surfaced_all": 25, "questions": 55, "cost_usd": 0.5586}
+- 09:20 done stage 1 one55 strict r2: {"complete": true, "surfaced_top20": 12, "surfaced_all": 25, "questions": 55, "cost_usd": 0.5918}
+- 09:20 done stage 1 one55 strict r3: {"complete": true, "surfaced_top20": 15, "surfaced_all": 25, "questions": 55, "cost_usd": 0.537}
+- 09:20 stage 1 transcripts used for builds (the middle strict run of each arm): {'one': '0005-s1-one-strict-r3', 'one55': '0035-s1-one55-strict-r2', 'checklist': '0006-s1-checklist-strict-r1', 'five': '0010-s1-five-strict-r2', 'panel': '0013-s1-panel-strict-r2'}
+- 09:26 done build one r1: {"complete": true, "matched_non_default": 22, "matched_default": 5, "questions": 36, "cost_usd": 0.9138}
+- 09:26 done build one r2: {"complete": true, "matched_non_default": 22, "matched_default": 5, "questions": 36, "cost_usd": 0.8078}
+- 09:26 done build one r3: {"complete": true, "matched_non_default": 21, "matched_default": 5, "questions": 36, "cost_usd": 0.7747}
+- 09:33 done build panel r1: {"complete": true, "matched_non_default": 27, "matched_default": 5, "questions": 55, "cost_usd": 1.1596}
+- 09:33 done build panel r2: {"complete": true, "matched_non_default": 28, "matched_default": 5, "questions": 55, "cost_usd": 1.0031}
+- 09:33 done build panel r3: {"complete": true, "matched_non_default": 28, "matched_default": 5, "questions": 55, "cost_usd": 1.032}
+- 09:38 done build while r1: {"complete": true, "matched_non_default": 23, "matched_default": 5, "questions": 32, "cost_usd": 1.324}
+- 09:40 done build while r2: {"complete": true, "matched_non_default": 23, "matched_default": 5, "questions": 31, "cost_usd": 1.4146}
+- 09:40 done build while r3: {"complete": true, "matched_non_default": 22, "matched_default": 5, "questions": 34, "cost_usd": 1.4215}
+- 09:46 done build one55 r1: {"complete": true, "matched_non_default": 27, "matched_default": 5, "questions": 55, "cost_usd": 0.8841}
+- 09:46 done build one55 r2: {"complete": true, "matched_non_default": 25, "matched_default": 5, "questions": 55, "cost_usd": 0.9228}
+- 09:46 done build one55 r3: {"complete": true, "matched_non_default": 26, "matched_default": 5, "questions": 55, "cost_usd": 0.8876}
+- 09:52 done build checklist r1: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 37, "cost_usd": 0.8914}
+- 09:52 done build checklist r2: {"complete": true, "matched_non_default": 22, "matched_default": 5, "questions": 37, "cost_usd": 0.8975}
+- 09:52 done build checklist r3: {"complete": true, "matched_non_default": 25, "matched_default": 5, "questions": 37, "cost_usd": 0.8432}
+- 09:57 done build five r1: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 51, "cost_usd": 0.9848}
+- 09:57 done build five r2: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 51, "cost_usd": 0.8542}
+- 09:58 done build five r3: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 51, "cost_usd": 0.9082}
+- 10:00 done stage 1 one55 lenient r1: {"complete": true, "surfaced_top20": 10, "surfaced_all": 23, "questions": 55, "cost_usd": 0.5578}
+- 10:00 done stage 1 one55 lenient r2: {"complete": true, "surfaced_top20": 10, "surfaced_all": 25, "questions": 55, "cost_usd": 0.5772}
+- 10:00 done stage 1 one55 lenient r3: {"complete": true, "surfaced_top20": 12, "surfaced_all": 27, "questions": 55, "cost_usd": 0.5896}
+- 10:00 second part finished; spent $47.27. Summary in runs/ch2/SUMMARY.md
