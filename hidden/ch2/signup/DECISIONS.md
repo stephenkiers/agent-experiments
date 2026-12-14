@@ -146,7 +146,7 @@ are waiting (C10). A5's "the trip's organiser" becomes the trip's contacts (C8).
 `empty_place_alert_hours` and the club contact address.
 
 With these the record holds 39 decisions that are not defaults: 14 traced to the experimenter's real
-answers, 6 the experimenter gave here, 7 from an expert, 12 the assistant's.
+answers, 7 the experimenter gave here, 6 from an expert, 12 the assistant's.
 
 ## What the tests cannot see
 
