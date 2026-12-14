@@ -66,7 +66,7 @@ Each reason is one or two sentences and names a file."""
 RUBRIC = c.reword(RUBRIC, [
     ("club's rules (who gets a place, waiting, reminders, who may do what)", c.SPEC.get("rules_words", "")),
     ("the club's own words (trip, place, booking, waiting,\n  organiser, member)", "the client's own words (" + c.SPEC.get("domain_words", "") + ")"),
-    ("(a new kind of email, a changed rule)", "(" + c.SPEC.get("typical_change", "") + ")")])
+    ('(a new\n  kind of email, a changed rule)', "(" + c.SPEC.get("typical_change", "") + ")")])
 
 
 def ceiling_record():
