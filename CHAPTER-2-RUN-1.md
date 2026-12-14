@@ -305,6 +305,77 @@ left), so `reviewfix` and `selfcheck` are expected to be skipped by the cap and 
 approval. Without them `reviewclient` can be compared with `panel` and `panelguess`, but the
 owner's three-way reading rule cannot be applied yet.
 
+### Results: `panelnames`, `panelfuture`, `reviewclient` (runs 0078 to 0086)
+
+Run from commit `05f135a` under the $100 cap. Spend went from $80.43 to $101.96; the cap is checked
+between steps, so the last build overshot it by $1.96. All nine builds were scored. The three
+`reviewclient` builds stopped at the cap before the blind judge, so they have no judge score.
+
+| arm | matched of 40 | mean | of the missed twelve, per build | cost per build | prediction |
+|---|---|---|---|---|---|
+| `panel` (baseline) | 27, 28, 28 | 27.7 | 0, 1, 1 | $1.06 | |
+| `panelguess` (baseline) | 29, 31, 31 | 30.3 | 1, 3, 3 | | |
+| `panelnames` | 34, 36, 34 | **34.7** | 6, 8, 6 | $1.90 | 32 to 35: held |
+| `panelfuture` | 29, 29, 30 | 29.3 | 1, 1, 2 | $1.76 | 30 to 32: missed low |
+| `reviewclient` | 29, 28, 30 | 29.0 | 1, 0, 2 | $3.52 | 30 to 33: missed low |
+
+**`panelnames`.** The developer listed 30, 36 and 34 names; the client corrected 6, 6 and 7 of them,
+reading 570 to 660 words. Gained in all three builds: C10, E2, E7, S1. S3 in two, E6 in one. The
+prediction named S3 for all three (two), S1 and E7 in at least two (three each), E6 or C10 in at most
+one (C10 came in all three, so that part was wrong in the good direction). Still missed by all three:
+S2 and S4, the two whole features nobody raised. This is the best arm so far and the cheapest gain:
+about 600 words of the client's reading for four more decisions.
+
+**`panelfuture`.** The future round asked 8, 6 and 8 questions and revealed 3, 1 and 1 new decisions.
+All three builds matched S4 (export and import), which no earlier build outside `ceiling` had matched.
+The total did not rise because these builds matched fewer of the other decisions than `panelguess`
+did; with three builds per arm, a one-point difference in the mean is inside the noise. Reading: a
+round about the future does find a whole feature nobody raised, but only the one it happened to ask
+about; S2 (swap the sign-in method) was not found.
+
+**`reviewclient`.** The builds scored 28, 27 and 28 before the review step and 29, 28 and 30 after it,
+so the step added 1, 1 and 2 decisions and broke none. The reviewer raised 13 or 14 behaviour
+findings per build. The client said 1, 2 and 3 were wrong, 0, 1 and 0 were already fine, and did not
+care about 13, 10 and 11. Code grew from about 1,740 lines to 3,090 to 3,390, far above the predicted
+10 to 25 per cent. Cost was $3.52 per build against $1.06 for `panel`. Prediction of 3 to 5 of the
+twelve per build was wrong (1, 0, 2); the predicted split of findings (wrong 3 to 5, did not care
+10 or more) was close.
+
+What this says so far: a reviewer that does not know the client's intent mostly finds behaviour the
+client does not care about, and the few real corrections cost three times the build. Asking the
+client to check the developer's names before the build gained four decisions for under a dollar.
+`reviewfix` and `selfcheck` are needed before the owner's three-way reading rule can be applied; the
+owner raised the cap to $120 for them.
+
+### Results: `reviewfix` (runs 0087 to 0089), and `selfcheck` not run
+
+Run under a $120 cap, approved by the owner. Spend went from $101.96 to $114.76.
+
+| build | matched of 40 | before the step | of the missed twelve | broken | behaviour findings | client: wrong / already fine / did not care | judge of 20 | code lines | cost |
+|---|---|---|---|---|---|---|---|---|---|
+| 0088 r1 | 29 | 28 | 1 (E2) | none | 13 | 4 / 0 / 9 | 16 | 3241 | $4.23 |
+| 0087 r2 | 29 | 29 | 1 (E2) | none | 14 | 0 / 2 / 12 | 16 | 3875 | $4.66 |
+| 0089 r3 | 29 | 28 | 1 (E2) | none | 14 | 3 / 1 / 10 | 16 | 3191 | $3.92 |
+
+Mean 29.0, the same as `reviewclient` (29.0). In `reviewfix` the client's replies were collected for
+measurement only and never reached the builder, which fixed every finding.
+
+- Prediction 26 to 29: held. Predicted 1 to 3 decisions broken per build: wrong, none were broken.
+- Judge: 16, 16, 16 of 20 against 13, 14, 15 for `panel`. Predicted plus 1 to 2: held (plus 2).
+- Code lines roughly doubled (about 1,740 to about 3,440). Predicted plus 10 to 25 per cent: wrong.
+- Cost $4.27 per build, four times `panel`.
+
+`selfcheck` did not run. Each build reserves $6 before it starts and $5.24 was left under the cap.
+Three `selfcheck` builds would cost about $8.
+
+**The owner's reading rule, as far as it can be applied.** `reviewclient` and `reviewfix` tie at
+29.0, so showing the client the findings added nothing over fixing them all. Both are 1.3 above
+`panel` (27.7), which is under the 2 points the rule calls "above", and the only one of the missed
+twelve either gained with any regularity was E2. Without `selfcheck` the rule's last comparison is
+open, but the earlier `verify` arm (the same self-check instruction on a one-asker build) gained 2.0
+over `one`, about what review gained here. The evidence so far fits the third reading: review after
+the build improves style (judge plus 2) and does little for building the right product.
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in
