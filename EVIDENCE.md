@@ -115,39 +115,11 @@ After `panelnames`, three kinds of miss remain (per-decision table in `runs/ch2/
    one of three by `panelnames`, so asking more did not reliably keep it.
 3. **Shapes of things the developer invents.** E6 (the wording of a refusal): one build of three.
 
-## How this compares with public showcases
+## Outside sources
 
-Read from the vendors' own posts by research agents in December 2026. Check the source before
-quoting a figure.
-
-| Showcase | Where "what was wanted" came from | Does the agent ask the person? |
-|---|---|---|
-| Anthropic, C compiler built by parallel agents ([post](https://www.anthropic.com/engineering/building-c-compiler)) | A written goal, existing compiler test suites, and GCC as a known-good reference | Not described |
-| Anthropic, long-running application harness ([post](https://www.anthropic.com/engineering/harness-design-long-running-apps)) | A planner agent expands a prompt of 1 to 4 sentences into a specification | Not described |
-| OpenAI, a product with no hand-written code ([post](https://openai.com/index/harness-engineering/)) | Engineers' prompts, design documents in the repository, rules enforced by linters and structural tests | "only when judgment is required"; no figures |
-| OpenAI, 25-hour Codex run ([post](https://developers.openai.com/blog/run-long-horizon-tasks-with-codex)) | A specification file the author wrote | Not described |
-| Cursor, browser built by hundreds of agents ([post](https://cursor.com/blog/scaling-agents)) | A one-line goal | Not described |
-| Shopify, storefront renderer rewritten in Rust ([post](https://shopify.engineering/rust)) | The existing renderer: "rendering the same bytes", checked by over 34,000 specs and over a billion live comparisons | Not described |
-
-Each showcase either starts with the destination written down or checkable (the `ceiling` case
-here), or lets the agent choose the destination, so no build can be wrong. None measures the
-distance between a build and a product a person had in mind and had not fully stated.
-
-Independent measurements relevant to the same gap:
-
-- Agents with details removed from a task, allowed to ask, reached about 80 to 89 per cent of their
-  fully specified result ([Ambig-SWE](https://arxiv.org/html/2502.13069v3)).
-- Model-run requirements interviews recovered about 74 per cent of known requirements
-  ([LLMREI](https://arxiv.org/html/2507.02564v1)).
-- Showing people proposed tests to accept or reject made them better at judging generated code
-  ([TiCoder](https://arxiv.org/abs/2404.10100)).
-- At two companies, about 5 per cent of model review comments about behaviour were accepted
-  ([RevMate](https://arxiv.org/html/2411.07091v1)).
-- About half of agent patches that passed a benchmark's tests fell below what maintainers would
-  merge ([METR](https://metr.org/notes/2026-03-10-many-swe-bench-passing-prs-would-not-be-merged-into-main/)).
-
-No controlled study was found of specification-first development, of demonstrating a build against
-specifying it, or of the three kinds of miss listed above.
+Vendor showcases and outside studies on the same question are listed in `OUTSIDE-SOURCES.md` with
+source, article and link. They are a reading list. None of their figures is adopted here as fact,
+and nothing in this page's results depends on them.
 
 ## How far to trust this
 
@@ -155,9 +127,8 @@ specifying it, or of the three kinds of miss listed above.
   holds for another product.
 - **Three builds per arm.** A difference of one point in a mean is noise. Differences of four or
   more (`panelnames` over `panelguess`, `draft` over `one`) are outside the spread seen within any arm.
-- **The client is a model.** A real person forgets, changes their mind and volunteers things. Two
-  of the marker's rulings are disputed and await the owner (run 0006 question 15, run 0009
-  question 52).
+- **The client is a model.** A real person forgets, changes their mind and volunteers things. A second
+  marker disagreed with two of 48 sampled marks, both times crediting less (`runs/ch2/REMARK.md`).
 - **`panelnames` and `panelfuture` were designed after seeing which decisions every arm missed.**
   They show the mechanism can work on this product, not that it carries to another.
 - **Incomplete runs.** `review` runs 0075 and 0077 and all three `reviewclient` runs stopped at the
@@ -177,12 +148,17 @@ specifying it, or of the three kinds of miss listed above.
 | `runs/ch2/AFTER.md` | The after-the-build arms, build by build |
 | `runs/ch2/NNNN-*/` | One folder per run: questions, answers, marks, the build's scores and cost |
 | `harness/ch2/` | The scripts that ran everything |
+| `CHAPTER-2-RUN-2.md` | The second round, in progress: combined steps, tests first, a second product |
+| `OUTSIDE-SOURCES.md` | Outside articles and studies, as a reading list only |
 | `hidden/ch2/` | The decisions and the checks |
+
+## Being tested now (second round, `CHAPTER-2-RUN-2.md`)
+
+- `panelnames` and `panelfuture` together.
+- Tests first: the developer sends the client worked examples, the client accepts or corrects each,
+  and the builder is given them to read (`panelcases`) or must write them as tests first (`paneltests`).
+- A second product, to see whether any of this carries.
 
 ## Not yet tested
 
-- `panelnames` and `panelfuture` together.
-- Tests first: the asker turns what it learned into concrete cases, the client accepts or corrects
-  each, and the builder is given them as tests.
 - Code quality given as executable checks, not as a page of prose.
-- A second product, to see whether any of this carries.
