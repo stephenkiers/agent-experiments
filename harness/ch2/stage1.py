@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage 1: an asking arm puts its questions to the person and gets answers. Nothing is built.
 
-usage: stage1.py <one|checklist|five|panel> <strict|lenient> <rep>
+usage: stage1.py <arm> <strict|lenient> <rep>   (arms: the keys of ARMS)
 
 Every arm is held to the same limits on the person's time: FIRST questions in the first round and
 FOLLOW in one follow-up round, in the arm's own order of importance. Askers are Sonnet with no tools."""
@@ -23,7 +23,64 @@ VIEWPOINTS = {k: c.reword(v, [("the members and organisers who will use it", c.S
 ARMS = {"one": "One asker.", "one55": "One asker, told to use every question it is allowed.",
         "checklist": "One asker, with the five viewpoints listed in its prompt.",
         "five": "Five plain askers working apart; lists merged, duplicates removed.",
-        "panel": "Five askers working apart, one viewpoint each; lists merged, duplicates removed."}
+        "panel": "Five askers working apart, one viewpoint each; lists merged, duplicates removed.",
+        "panelchar": "As `panel`, but each viewpoint is given to an invented character with a name and a voice.",
+        "panelpicked": "Five askers, each one of the author's hand-picked reviewer personas (see `personas/`).",
+        "panelbest": "Five askers, each a reviewer persona chosen as the closest fit to the five viewpoints.",
+        "panelworst": "Five askers, each a reviewer persona chosen as a poor fit for this request.",
+        "critic": "One asker drafts; five plain askers are told a careless coworker wrote the draft and "
+                  "must find what it missed; all six lists merged. Follow-ups as `five`.",
+        "second": "As `critic`, but the five are told neutrally that another developer wrote the draft "
+                  "and are asked to add what is missing."}
+PERSONA_DIR = c.ROOT / "harness" / "ch2" / "personas"
+PERSONA_SETS = {
+    "panelpicked": ["uncle-bob", "contrarian-carl", "danielle-designer", "tara-typesafe", "know-it-all-nigel"],
+    "panelbest": ["business-beth", "security-sage", "fragile-feynman", "eric-evans", "danielle-designer"],
+    "panelworst": ["frontend-fred", "data-scientist-dana", "code-rot-cody", "dependency-skeptic", "consistency-checker"],
+}
+PERSONA_VIEW = ("\nOthers are covering other angles. You are the reviewer described below. Stay in that "
+                "character and ask only what that reviewer would need to know from the client.\n\n{p}\n")
+CHARACTERS = {
+    "product": "Priya Raman, a product manager for fifteen years. Warm, direct, impatient with vagueness. "
+               "She has watched teams build the wrong thing beautifully and now cannot rest until she "
+               "knows who it is for and which way each choice should fall. She asks 'and then what happens "
+               "for them?' until the answer is concrete.",
+    "security and privacy": "Viktor Hale, a security engineer who used to break into systems for a living. Dry, "
+               "suspicious, polite. He assumes every form will be abused and every list will leak, and he "
+               "reads each sentence of a request asking who else could do this and who else could see it.",
+    "operations": "Marge Oduya, who has carried the pager for twenty years. Tired, practical, darkly funny. "
+               "She thinks about the night it breaks: the job that ran twice, the email that never went, "
+               "the clock that changed, the data nobody can get back. She wants to know what happens then.",
+    "design for change": "Tomas Lindqvist, an architect who has rewritten too many systems. Calm, patient, "
+               "long-sighted. He listens for the things the client says today that will be different next "
+               "year, and wants those to be cheap to change and everything else left simple.",
+    "the end user": "June Abara, a support lead who spends her days with confused, ordinary users. Kind and "
+               "blunt. She walks through every step as the least technical person who will touch it, and "
+               "notices each place they would get stuck, be surprised, or feel foolish.",
+}
+CHAR_VIEW = ("\nOthers are covering other angles. You look at this from one viewpoint only: {v}. Ask only "
+             "what that viewpoint needs.\n\nYou take this viewpoint as the person described below. Stay in "
+             "that character.\n\n{p}\n")
+ADD = {
+    "critic": """A coworker of yours has already written the questions below for this client. Their work is
+often careless and you have been asked to find their mistakes: the things they failed to ask, the
+assumptions they made without noticing, the questions a careful developer would have asked and they
+did not. Do not repeat their questions. Write the questions they missed.
+
+# Your coworker's questions
+
+{draft}
+
+Write the questions they missed, most important first, at most {limit}. Reply with only a JSON array of strings.""",
+    "second": """Another developer has already written the questions below for this client. Add the questions
+that are missing from the list. Do not repeat theirs.
+
+# The other developer's questions
+
+{draft}
+
+Write the missing questions, most important first, at most {limit}. Reply with only a JSON array of strings.""",
+}
 
 BASE = """You are a software developer. A client has sent the request below and you will build it.
 Before you build, you may put questions to the client. The client is a busy volunteer: they will
@@ -77,8 +134,12 @@ def views(arm):
         return [USE_ALL]
     if arm == "checklist":
         return [CHECKLIST]
-    if arm == "five":
+    if arm in ("five", "critic", "second"):
         return [""] * 5
+    if arm in PERSONA_SETS:
+        return [PERSONA_VIEW.format(p=(PERSONA_DIR / f"{n}.md").read_text().strip()) for n in PERSONA_SETS[arm]]
+    if arm == "panelchar":
+        return [CHAR_VIEW.format(v=v, p=CHARACTERS[k]) for k, v in VIEWPOINTS.items()]
     return [ONE_VIEW.format(v=v) for v in VIEWPOINTS.values()]
 
 
@@ -94,10 +155,21 @@ def strings(value, limit):
 def round_of(arm, ask_text, limit, calls, label):
     """One round: each asker writes a list; several lists are merged. Returns [{"q", "from"}]."""
     lists = []
-    for i, view in enumerate(views(arm), 1):
-        value, recs = c.ask_json(base(view.replace("{limit}", str(limit)), limit) + "\n" + ask_text, ASKER, what=f"s1-{arm}-{label}-asker{i}")
+    if arm in ADD and label == "round1":  # developer 1 drafts; developers 2 to 6 see the draft and add to it
+        value, recs = c.ask_json(base("", limit) + "\n" + ask_text, ASKER, what=f"s1-{arm}-{label}-draft")
         calls += recs
         lists.append(strings(value, limit))
+        draft = "\n".join(f"- {q}" for q in lists[0])
+        for i in range(1, 6):
+            value, recs = c.ask_json(base("", limit) + "\n" + ADD[arm].format(draft=draft, limit=limit), ASKER,
+                                     what=f"s1-{arm}-{label}-adder{i}")
+            calls += recs
+            lists.append(strings(value, limit))
+    else:
+        for i, view in enumerate(views(arm), 1):
+            value, recs = c.ask_json(base(view.replace("{limit}", str(limit)), limit) + "\n" + ask_text, ASKER, what=f"s1-{arm}-{label}-asker{i}")
+            calls += recs
+            lists.append(strings(value, limit))
     if len(lists) == 1:
         return [{"q": q, "from": [1]} for q in lists[0]], lists
     if not any(lists):
@@ -153,6 +225,8 @@ about and revealed (a decision revealed but not asked about is a leak). `summary
 """, {"stage": 1, "arm": arm, "answerer": mode, "rep": rep, "asker_model": ASKER,
       "answerer_model": answerer.MODEL, "first": FIRST, "follow": FOLLOW,
       "prompts": {"base": BASE, "use_all": USE_ALL, "checklist": CHECKLIST, "one_view": ONE_VIEW, "first": FIRST_ASK,
+                  "persona_view": PERSONA_VIEW, "persona_set": PERSONA_SETS.get(arm), "char_view": CHAR_VIEW,
+                  "characters": CHARACTERS if arm == "panelchar" else None, "add": ADD.get(arm),
                   "follow": FOLLOW_ASK, "merge": MERGE, "answerer_rules": answerer.RULES,
                   "answerer_broad": answerer.BROAD[mode], "marker": answerer.MARKER}})
     calls, rows, raw = [], [], {}
