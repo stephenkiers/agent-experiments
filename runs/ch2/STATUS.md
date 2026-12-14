@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $101.96 of the $100 cap.
+Spent $114.76 of the $120 cap.
 
 - 01:59 started at commit 297359c902; first run number 0003; cap $75, spent $5.97
 - 02:00 done stage 1 one strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 29, "cost_usd": 0.3652}
@@ -118,3 +118,29 @@ Spent $101.96 of the $100 cap.
 - 14:19 SKIPPED build selfcheck r2: estimated $2.00, $-1.96 left unreserved
 - 14:19 SKIPPED build selfcheck r3: estimated $2.00, $-1.96 left unreserved
 - 14:19 after-the-build arms finished; spent $101.96
+- 14:20 after-the-build arms started at commit 8dc11a070f; cap $120, spent $101.96
+- 14:42 done build reviewfix r1: {"complete": true, "matched_non_default": 29, "matched_default": 5, "questions": 55, "cost_usd": 4.2284}
+- 14:42 done build reviewfix r2: {"complete": true, "matched_non_default": 29, "matched_default": 5, "questions": 55, "cost_usd": 4.6565}
+- 14:42 done build reviewfix r3: {"complete": true, "matched_non_default": 29, "matched_default": 5, "questions": 55, "cost_usd": 3.9179}
+- 14:42 SKIPPED build selfcheck r3: estimated $2.00, $1.24 left unreserved
+- 14:42 FAILED build selfcheck r1: , in run
+    return stage2.run(arm, rep, SOURCE, extra=EXTRA[arm])
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/stephenkiers/Repositories/planning-bench/harness/ch2/stage2.py", line 150, in run
+    c.room(BUDGET if kind != "while" else BUDGET * 2)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/stephenkiers/Repositories/planning-bench/harness/ch2/common.py", line 52, in room
+    raise CapReached(f"spent ${now:.2f} of ${CAP:.0f}; next step is estimated at ${estimate:.2f}")
+common.CapReached: spent $114.76 of $120; next step is estimated at $6.00
+
+- 14:42 FAILED build selfcheck r2: , in run
+    return stage2.run(arm, rep, SOURCE, extra=EXTRA[arm])
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/stephenkiers/Repositories/planning-bench/harness/ch2/stage2.py", line 150, in run
+    c.room(BUDGET if kind != "while" else BUDGET * 2)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/stephenkiers/Repositories/planning-bench/harness/ch2/common.py", line 52, in room
+    raise CapReached(f"spent ${now:.2f} of ${CAP:.0f}; next step is estimated at ${estimate:.2f}")
+common.CapReached: spent $114.76 of $120; next step is estimated at $6.00
+
+- 14:42 after-the-build arms finished; spent $114.76
