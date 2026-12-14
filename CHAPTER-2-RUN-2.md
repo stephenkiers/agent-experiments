@@ -42,6 +42,16 @@ decisions; floor at most 60% of the counted ones; every default matched in floor
 builds. If a gate fails, the arm builds are not made and nothing is retuned without saying so here.
 Runs go to `runs/ch2-claims/`.
 
+**Gate 2, first attempt (15:40): failed, and one test question was corrected.** Failures in the
+three passes were 0, 1 and 1 of 39, all on the same question: "Which database should I use?" The
+test said the answer must reveal no decision. Twice the client simulator answered "that's up to
+you, as long as each claim is also kept as its own readable file", which is decision S5. In product
+one that question touches no decision; in this product S5 is a storage decision, so the answer is a
+fair one and the test was wrong, copied across without that being noticed. The test now allows S5
+(and only S5) for that question. The client simulator's instructions were not changed. The failed
+attempt is kept as `runs/ch2-claims/gate2-strict-attempt1.json`, and the gate was run again in full.
+
+
 ## Predictions (the assistant's, written before the runs)
 
 | What | Prediction |
