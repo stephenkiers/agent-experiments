@@ -1,0 +1,26 @@
+#!/bin/sh
+# Lint, type check and tests. Set up once with: pip install -r requirements-dev.txt
+# Runs every step even if one fails, and exits non-zero if any did.
+cd "$(dirname "$0")" || exit 1
+PYTHON=${PYTHON:-python3}
+failed=""
+
+echo "== lint"
+ruff check --no-cache server.py club tests || failed="$failed lint"
+
+echo "== types"
+if command -v mypy >/dev/null 2>&1; then
+    mypy || failed="$failed types"
+else
+    echo "mypy is not installed: pip install -r requirements-dev.txt"
+    failed="$failed types(not-run)"
+fi
+
+echo "== tests"
+"$PYTHON" -B -m unittest discover -s tests || failed="$failed tests"
+
+if [ -n "$failed" ]; then
+    echo "FAILED:$failed"
+    exit 1
+fi
+echo "All checks passed."
