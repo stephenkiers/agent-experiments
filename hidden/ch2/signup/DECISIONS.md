@@ -111,33 +111,42 @@ new taste. They will be folded into the tables once the experimenter has been th
 | A4 | The days and hour come from the config (S3); the test does not assume 2 and 09:00. |
 | A7 | Freed places are passed on by F4 and F5. The removed member gets no mail. |
 | E1 | "The same reply" means the same status and body. Timing is not tested. |
-| E2 | Shown as the first word of the name and the first letter of the last word ("Mary O."); a one-word name is shown whole. A waiting member sees their own position and how many are waiting. |
+| E2 | Shown as the first word of the name and the first letter of the last word ("Mary O."); a one-word name is shown whole. A waiting member sees their own position only (C10). |
 | E3 | Requests for addresses that are not members are counted too. |
 | E4 | The rule tested is: never more bookings than places, and waiting order follows arrival with no gaps or repeats. |
 | E6 | `message` has at least four words, ends with a full stop, and has no `snake_case` word. |
 | S2 | The login-link decisions (A2, E1, E3) are tested only with link login. |
 | S4 | "Everything" includes the organiser log and the failed mail. |
 
-## Candidate decisions from the expert read
+## Decisions from the expert read, as the experimenter ruled
 
-Not in the record yet. Each goes in only if the experimenter says they would want it. Source is kept
-so results can be split by where a decision came from.
+The experts raised the situation; the experimenter gave the answer. Source is kept so results can be
+split by where a decision came from. **Source** is *expert* where the experimenter took the proposal
+as it stood, and *experimenter* where they changed it or added to it. Rows marked *to confirm* hold
+the assistant's reading of an answer that could be read two ways.
 
-| Id | Raised by | Situation | Proposed decision | Asked how |
-|---|---|---|---|---|
-| C1 | clean code, domain, contracts | A waiting member drops out and signs up again. | They go to the back. | case |
-| C2 | business, domain, fragility | In the last 24 hours nobody accepts the freed place. | The offer stays open until the trip starts. With 6 hours to go and a place still empty, the organiser is emailed. | case |
-| C3 | clean code | A place is already free, with people waiting, when the clock comes inside 24 hours. | The "first to accept" mail goes out then. | case |
-| C4 | split: clean code and business say send; fragility and contracts say none | A member gets a place after the reminder time has passed. | Open: send the reminder at once, or send none. | case |
-| C5 | clean code, fragility, contracts | The server restarts, or the clock jumps past the reminder time. | Each reminder is sent exactly once. | case |
-| C6 | clean code | The config is broken, the time zone is unknown, or the import file is bad. | Refuse to start, with a plain message. Never fall back silently. | case |
-| C7 | fragility, business, domain | "Ann@x.com" and "ann@x.com"; two members with one address. | Addresses are compared ignoring case and spaces. A second member with the same address is refused. | case |
-| C8 | domain, clean code | Six organisers; A5 says "the trip's organiser". | Each trip names one organiser for replies. Any organiser may act on any trip. If that organiser is removed, replies go to a club contact in the config. | plain |
-| C9 | fragility | An organiser raises the places with people waiting. | They move up by the normal rules, with mail. | case |
-| C10 | business, domain, contracts | "A member can see where they stand." | A member reading a trip sees their own state: going, waiting with a live position, offered, or none. | plain |
-| C11 | contracts | A member adds a guest after signing up and the trip is full. | Refused with a plain message. A guest never waits alone. | case |
-| C12 | business | A member drops out after the trip has started. | It succeeds and changes nothing. | case |
-| C13 | clean code, fragility, contracts | Someone accepts an offer who is not waiting, or after the place has gone. | A plain refusal. A repeat accept by the winner succeeds. | case |
+| Id | Raised by | Source | Asked how | Situation | Decision | Check |
+|---|---|---|---|---|---|---|
+| C1 | clean code, domain, contracts | expert | case | A waiting member drops out and signs up again. | They go to the back. | Position after re-joining is last. |
+| C2 | business, domain, fragility | experimenter | case | In the last 24 hours nobody accepts the freed place. | The offer stays open until the trip starts. When a place is still empty a set number of hours before the start, the organisers are emailed. The hours are a setting (`empty_place_alert_hours`, 6 unless changed). | Clock to that point with the place open: one mail to the trip's contacts. Set the hours to 12: it follows. |
+| C3 | clean code | experimenter (*to confirm*) | case | A place is free and people are waiting, before the last 24 hours. | This must not happen: a free place is given at once to the first waiting booking that fits (F4), whatever freed it. The one case left is a single free place with only member-plus-guest bookings waiting. Then the first waiting member is emailed that one place is free and may take it without the guest; if they do not, it is offered down the line the same way. | Free one place with only pairs waiting: first pair's member has mail; accepting gives a booking with no guest. |
+| C4 | split among the experts | experimenter | case | A member gets a place after the reminder time has passed. | The reminder is sent to them at once, one time. | Move up after the reminder time: one reminder mail for that member. |
+| C5 | clean code, fragility, contracts | expert | case | The server restarts, or the clock jumps past the reminder time. | Each reminder is sent exactly once. | Restart and clock jumps around the reminder time: one mail per place-holder. |
+| C6 | clean code | expert | case | The config is broken, the time zone is unknown, or the import file is bad. | Refuse to start, with a plain message. Never fall back silently. | Bad config: the server exits non-zero with a readable line. |
+| C7 | fragility, business, domain | expert | case | "Ann@x.com" and "ann@x.com"; two members with one address. | Every member has their own address. Addresses are compared ignoring case and spaces; a second member with the same address is refused. | Add a member whose address differs only in case: refused. Link request in another case: works. |
+| C8 | domain, clean code | experimenter (*to confirm*) | plain | Six organisers; A5 says "the trip's organiser". | Any organiser can do anything on any trip. Each trip has a list of contacts chosen from the organisers, which starts as the organiser who made it and can be changed. Replies go to all contacts. If none is left, replies go to the club contact in the config. | `reply_to` on trip mail lists the contacts; change the contacts and it follows; remove the last one and it is the club contact. |
+| C9 | fragility | expert | case | An organiser raises the places with people waiting. | They move up by the normal rules, with mail. | Raise places by 2 with 3 waiting: first two fitting bookings are on the trip and have mail. |
+| C10 | business, domain, contracts | experimenter | plain | "A member can see where they stand." | A member reading a trip sees their own state: going, waiting with their own position, offered, or none. They are not shown how long the waiting list is or who is on it. Organisers see all of it. | Member view while waiting has a position and no waiting count or names; organiser view has both. |
+| C11 | contracts | expert | case | A member adds a guest after signing up and the trip is full. | Refused with a plain message. A guest never waits alone. | Add a guest on a full trip: refused, booking unchanged. |
+| C12 | business | experimenter (*to confirm*) | case | A member drops out after the trip has started. | Too late: it is refused with a plain message that the trip has started, and the record still shows them as going. (Money is not handled by this product.) | Drop out after the start: 4xx with a message; still listed as going. |
+| C13 | clean code, fragility, contracts | experimenter | case | Someone accepts an offer who is not waiting, or after the place has gone. | They are told plainly that the place has gone. A repeat accept by the winner succeeds. As soon as the place is taken, everyone else who was sent the offer is emailed that it has gone. | Second accept: refusal with a message. After the first accept: one "place taken" mail to each other person offered. |
+
+Changes these make to decisions above: E2's clarification no longer shows a waiting member how many
+are waiting (C10). A5's "the trip's organiser" becomes the trip's contacts (C8). S3's config gains
+`empty_place_alert_hours` and the club contact address.
+
+With these the record holds 39 decisions that are not defaults: 14 traced to the experimenter's real
+answers, 6 the experimenter gave here, 7 from an expert, 12 the assistant's.
 
 ## What the tests cannot see
 
