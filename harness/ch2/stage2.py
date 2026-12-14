@@ -138,7 +138,11 @@ def outcomes(results, asked):
     return table
 
 
-def run(arm, rep, source=None, with_judge=True):
+def run(arm, rep, source=None, with_judge=True, extra=None):
+    """extra (used by close.py) changes one thing about an `answers` build:
+    {"what": text for the README, "prepare": fn(rows, calls, label) -> (rows, {file: text}, record),
+     "know": a sentence added to the builder's instructions, "after": a prompt for one more session}."""
+    extra = extra or {}
     kind = arm if arm in ("floor", "ceiling", "while") else "answers"
     c.room(BUDGET if kind != "while" else BUDGET * 2)
     asked, rows = set(), []
@@ -148,19 +152,20 @@ def run(arm, rep, source=None, with_judge=True):
         asked = {i for r in rows for i in r["revealed"]}
     if kind == "ceiling":
         asked = set(c.ALL)
-    prompt = READ + KNOW[kind] + BUILD + (MAY_ASK if kind == "while" else NO_ASK) + DONE
+    prompt = READ + KNOW[kind] + BUILD + (MAY_ASK if kind == "while" else extra.get("know", "") + NO_ASK) + DONE
     folder = c.RunFolder(f"s2-{arm}-r{rep}", f"""# Stage 2: build, arm `{arm}`, repeat {rep}
 
 What the builder knew: {"the request only, no questions allowed" if kind == "floor" else
 "the request and the full decision record" if kind == "ceiling" else
 "the request; it could ask the person at any point while building" if kind == "while" else
-"the request and the stage 1 transcript in `runs/ch2/" + source + "`"}.
+"the request and the stage 1 transcript in `runs/ch2/" + source + "`"}.{" " + extra["what"] if extra.get("what") else ""}
 `build/` is the code as built (its history is in `build-history.txt`), `scores.json` the result of
 every hidden check, `outcomes.json` one of four outcomes per decision, `judge.json` a blind read of
 the code by an Opus judge, `sessions/` the builder's sessions.
 """, {"stage": 2, "arm": arm, "rep": rep, "source_run": source, "builder_model": BUILDER,
       "judge_model": JUDGE, "prompt": prompt, "after_answers_prompt": AFTER if kind == "while" else None,
-      "judge_prompt": RUBRIC, "session_budget_usd": BUDGET})
+      "judge_prompt": RUBRIC, "session_budget_usd": BUDGET,
+      "extra": {k: v for k, v in extra.items() if isinstance(v, str)}})
     work = WORK / folder.name
     work.mkdir(parents=True)
     for f in ("REQUEST.md", "CONTRACT.md"):
@@ -184,7 +189,16 @@ the code by an Opus judge, `sessions/` the builder's sessions.
         return sessions[-1]
 
     try:
+        if extra.get("prepare"):
+            rows, files, record = extra["prepare"](rows, calls, f"s2-{arm}-r{rep}")
+            asked = {i for r in rows for i in r["revealed"]}
+            for name, text in files.items():
+                (work / name).write_text(text)
+            folder.write("extra.json", record)
+            folder.write("rows.json", rows)
         last = session("build", prompt)
+        if extra.get("after") and last["session_id"]:
+            last = session("after", extra["after"], resume=last["session_id"])
         if kind == "while":
             for n in range(1, ASK_ROUNDS + 1):
                 qfile = work / "QUESTIONS.md"

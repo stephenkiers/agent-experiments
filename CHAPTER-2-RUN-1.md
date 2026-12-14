@@ -62,6 +62,45 @@ the frozen plan and should be read as such.
 4. **A sample of the marker's marks is marked again** by a different model, and the disagreements
    go to the owner. See `runs/ch2/REMARK.md`.
 
+## Closing the gap: four one-change tests
+
+The best asking arm matched 27.7 of 40. These four arms each test one idea for getting closer to
+40. They were added after the results above, with the owner's approval, and are run by
+`harness/ch2/close.py` under the same $75 cap.
+
+Each arm is the `one` build with exactly one thing changed. All four start from the same
+question-and-answer record (run `0005-s1-one-strict-r3`), the same builder model and the same
+checks. The `one` builds from that record (runs 0036 to 0038) matched 22, 22 and 21 of 40; that is
+the number each arm is compared with. Three builds per arm.
+
+| Arm | The one change |
+| --- | --- |
+| `std` | The builder also gets `agent-facing/ch2/STANDARDS.md`: the owner's standing engineering standards, not about this product. |
+| `draft` | Before building, a developer writes the plan as at most 60 plain numbered statements, including its own choices. The client reads it and corrects what is wrong. The corrections are added to the answers. |
+| `follow` | One more round of at most 15 questions, each following an earlier answer forward ("and then what happens?"). No new topics. |
+| `verify` | After the build, one more builder session goes through the answers one by one and fixes whatever the build does not do. |
+
+Things to keep in mind when reading the result:
+
+- The standards page was written by a separate session that read only the owner's public tooling
+  repository and never saw this experiment, its decisions or its checks. It is 349 words.
+- In `draft` the client may only correct a statement, or settle a case the statement itself names.
+  It may not add things the plan left out. So `draft` measures what a plan makes visible, not what
+  a client would volunteer.
+- `draft` and `follow` cost the client more time. `verify` costs one more builder session. Cost
+  and, for `follow`, the number of questions that surfaced nothing and the size of the code are
+  reported beside the score, as the measure of scope creep.
+- Three decisions in the `one` and panel builds were asked about and still failed their check
+  (S1, S3, E7). The failures look like detail the answers never carried, so `verify` may not
+  recover them.
+- Three builds per arm. A difference of one or two decisions is inside the noise seen between
+  builds of the same arm.
+
+Predictions (the assistant's, written before any of these builds ran; of 40, against 21.7):
+`std` 22 to 24, `verify` 22 to 24, `follow` 23 to 26, `draft` 26 to 29. Expected order: draft,
+follow, then std and verify about level. If `draft` recovers the decisions `std` recovers, the
+standards page is not needed as a separate step.
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in
