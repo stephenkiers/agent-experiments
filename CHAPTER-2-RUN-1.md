@@ -131,6 +131,22 @@ client corrected (A3); none of the three panel plans made any statement about th
 was nothing to correct. The draft plan only helps where the plan states the developer's own
 guesses about cases nobody asked about. Not yet tested: a plan told to list only those guesses.
 
+Two more arms, added with the owner's approval after the `paneldraft` result.
+
+`panelguess`: the `paneldraft` build with one change. The plan may not repeat anything the client
+said; it lists only the developer's own choices, each naming its situation. Prediction (written
+before the builds): 29 to 32 of 40, against 27.3 for `paneldraft`.
+
+`review`: the owner's idea of building fast and reviewing after. The builder builds from the
+request alone, as in `floor`. Five reviewers (the panel's five viewpoints, same model as the
+askers) each read the request, the contract and the code and list up to 11 things that should
+change. The client reads the points and says "Fine." or corrects them, under the same rules as the
+draft plan. The same builder then fixes. Compare with `floor` (10.7, no client time) and `panel`
+(27.7, 55 questions before building). The reviewers get the code in their prompt and have no file
+access. `extra.json` records what the build matched before the review. Prediction: 22 to 26 of
+40: better than one asker, short of the panel, because reviewers react to what is there and the
+missed decisions are mostly about what is not there.
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in

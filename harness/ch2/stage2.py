@@ -141,9 +141,12 @@ def outcomes(results, asked):
 def run(arm, rep, source=None, with_judge=True, extra=None):
     """extra (used by close.py) changes one thing about an `answers` build:
     {"what": text for the README, "prepare": fn(rows, calls, label) -> (rows, {file: text}, record),
-     "know": a sentence added to the builder's instructions, "after": a prompt for one more session}."""
+     "know": a sentence added to the builder's instructions, "after": a prompt for one more session,
+     "kind": what the builder knows at the start, when the arm's name does not say,
+     "between": fn(work, rows, calls, label) -> (rows, {file: text}, record, prompt) run after the
+     build; the prompt goes to the same builder as one more session}."""
     extra = extra or {}
-    kind = arm if arm in ("floor", "ceiling", "while") else "answers"
+    kind = extra.get("kind") or (arm if arm in ("floor", "ceiling", "while") else "answers")
     c.room(BUDGET if kind != "while" else BUDGET * 2)
     asked, rows = set(), []
     if kind == "answers":
@@ -199,6 +202,14 @@ the code by an Opus judge, `sessions/` the builder's sessions.
         last = session("build", prompt)
         if extra.get("after") and last["session_id"]:
             last = session("after", extra["after"], resume=last["session_id"])
+        if extra.get("between") and last["session_id"]:
+            rows, files, record, text = extra["between"](work, rows, calls, f"s2-{arm}-r{rep}")
+            asked = {i for r in rows for i in r["revealed"]}
+            for name, body in files.items():
+                (work / name).write_text(body)
+            folder.write("extra.json", record)
+            folder.write("rows.json", rows)
+            last = session("fix", text, resume=last["session_id"])
         if kind == "while":
             for n in range(1, ASK_ROUNDS + 1):
                 qfile = work / "QUESTIONS.md"
