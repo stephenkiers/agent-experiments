@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $47.27 of the $75 cap.
+Spent $63.47 of the $75 cap.
 
 - 01:59 started at commit 297359c902; first run number 0003; cap $75, spent $5.97
 - 02:00 done stage 1 one strict r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 17, "questions": 29, "cost_usd": 0.3652}
@@ -70,3 +70,17 @@ Spent $47.27 of the $75 cap.
 - 10:00 done stage 1 one55 lenient r2: {"complete": true, "surfaced_top20": 10, "surfaced_all": 25, "questions": 55, "cost_usd": 0.5772}
 - 10:00 done stage 1 one55 lenient r3: {"complete": true, "surfaced_top20": 12, "surfaced_all": 27, "questions": 55, "cost_usd": 0.5896}
 - 10:00 second part finished; spent $47.27. Summary in runs/ch2/SUMMARY.md
+- 10:21 closing-the-gap arms started at commit 59b84a916e; cap $75, spent $47.82
+- 10:28 done build std r1: {"complete": true, "matched_non_default": 25, "matched_default": 5, "questions": 36, "cost_usd": 1.2608}
+- 10:28 done build std r2: {"complete": true, "matched_non_default": 22, "matched_default": 5, "questions": 36, "cost_usd": 1.1999}
+- 10:29 done build std r3: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 36, "cost_usd": 1.343}
+- 10:37 done build draft r1: {"complete": true, "matched_non_default": 27, "matched_default": 5, "questions": 77, "cost_usd": 1.3152}
+- 10:37 done build draft r2: {"complete": true, "matched_non_default": 26, "matched_default": 5, "questions": 85, "cost_usd": 1.2412}
+- 10:37 done build draft r3: {"complete": true, "matched_non_default": 28, "matched_default": 5, "questions": 83, "cost_usd": 1.1799}
+- 10:43 done build follow r1: {"complete": true, "matched_non_default": 25, "matched_default": 5, "questions": 44, "cost_usd": 1.1128}
+- 10:43 done build follow r2: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 42, "cost_usd": 0.9982}
+- 10:43 done build follow r3: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 42, "cost_usd": 1.0285}
+- 10:49 done build verify r1: {"complete": true, "matched_non_default": 23, "matched_default": 5, "questions": 36, "cost_usd": 1.573}
+- 10:50 done build verify r2: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 36, "cost_usd": 1.7401}
+- 10:50 done build verify r3: {"complete": true, "matched_non_default": 24, "matched_default": 5, "questions": 36, "cost_usd": 1.6592}
+- 10:50 closing-the-gap arms finished; spent $63.47
