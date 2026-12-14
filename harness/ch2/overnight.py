@@ -17,6 +17,7 @@ notes = []
 
 
 def say(text):
+    text = text.replace(str(c.ROOT), "<repo>").replace(os.path.expanduser("~"), "~")  # no home paths in a public file
     line = f"{datetime.datetime.now():%H:%M} {text}"
     notes.append(line)
     print(line, flush=True)
