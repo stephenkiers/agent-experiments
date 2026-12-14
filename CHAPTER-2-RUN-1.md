@@ -272,6 +272,39 @@ per brief, not the owner's real review panel; the client is a model that sees th
 code quality is scored only by the blind judge, so "review only improves style" would rest on a
 1-to-5 judge and not on a measurement of style.
 
+## Two more arms on `panelguess`, and the order under a $100 cap
+
+Added with the owner's approval after the three-group reading above, with the cap raised to $100
+(spent so far: $80.43). Both are in `harness/ch2/more.py` and are one change from `panelguess`
+(29, 31, 31; mean 30.3):
+
+- `panelnames`: besides the plan, the developer sends the client every name and shape it is about
+  to invent that something else would depend on (settings, config keys, added endpoints, response
+  fields, the error body), up to 40 statements. The client confirms or corrects each under the
+  draft arm's rule. Aimed at the first group (S1, S3, E7, E6, C10, E2).
+- `panelfuture`: before the plan, one more round of at most 8 questions about the next two years:
+  what around the service will change and what must then be possible without a rebuild. Aimed at
+  the second group (S2, S4).
+
+Caveat written before the runs: both prompts were written after reading which decisions every arm
+still missed, so they are tuned to this product. A gain shows the mechanism can work here, not that
+it carries to another product.
+
+Predictions (the assistant's, written before the builds):
+
+| What | Prediction |
+|---|---|
+| `panelnames`, matched of 40 | 32 to 35 |
+| `panelnames`, gained against `panelguess` | S3 in all three; S1 and E7 in at least two; E6 or C10 in at most one |
+| `panelnames`, names sent and corrected | 30 to 40 sent, 4 to 8 corrected |
+| `panelfuture`, matched of 40 | 30 to 32: at most one of S2 and S4 revealed per build, and a revealed one built about half the time |
+
+Order of running under the cap: `panelnames`, `panelfuture`, then the after-the-build arms starting
+with `reviewclient`. $100 does not cover all fifteen builds (about $33 estimated against $19.57
+left), so `reviewfix` and `selfcheck` are expected to be skipped by the cap and need a further
+approval. Without them `reviewclient` can be compared with `panel` and `panelguess`, but the
+owner's three-way reading rule cannot be applied yet.
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in

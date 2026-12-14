@@ -89,7 +89,7 @@ def stage2(runs):
              "(arm - floor) / (ceiling - floor).", "",
              "| Arm | Builds | Started | Matched of 40 | Defaults of 5 | Share of floor-missed | Alignment | Asked, missed | Not asked, matched | Questions | Judge (mean of 4 scores) | Code lines | Cost |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-    order = ["floor", "one", "verify", "std", "follow", "draft", "one55", "checklist", "five", "panel", "paneldraft", "panelguess", "review", "selfcheck", "reviewfix", "reviewclient", "while", "ceiling"]
+    order = ["floor", "one", "verify", "std", "follow", "draft", "one55", "checklist", "five", "panel", "paneldraft", "panelguess", "review", "selfcheck", "reviewfix", "reviewclient", "panelnames", "panelfuture", "while", "ceiling"]
     for arm in sorted(by, key=order.index):
         rs = by[arm]
         s = share(rs)
