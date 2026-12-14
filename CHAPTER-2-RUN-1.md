@@ -122,6 +122,15 @@ Prediction (the assistant's, written before the builds): 30 to 33 of 40. The dra
 about 3 on one asker, mostly decisions nobody asks about (A3, C6, S3), and the panel does not
 have those either, so most of the gain should carry over.
 
+Result (runs 0069 to 0071): `paneldraft` matched 26, 28 and 28 of 40, against 27, 28 and 28 for
+`panel`. The gain did not stack and the prediction (30 to 33) was wrong. The client corrected 1,
+0 and 1 of about 50 statements and no new decision was revealed. Reading the plans shows why:
+with 55 answers to restate, the plan's statements were taken up by what the client had already
+said. The one-asker plan had written "Dropping out of a trip you aren't on is refused", which the
+client corrected (A3); none of the three panel plans made any statement about that case, so there
+was nothing to correct. The draft plan only helps where the plan states the developer's own
+guesses about cases nobody asked about. Not yet tested: a plan told to list only those guesses.
+
 ## Known limits of the checks
 
 - **Checks are not independent.** Each check was shown to fail when its own decision is reversed in
