@@ -106,3 +106,126 @@ Added by the assistant running the round, also before any run:
 8. `story` does not surface more of the seven rarely reached decisions than `panelboth_ask`: a story built from the panel's questions cannot mention what the panel never raised.
 
 Wrong predictions are kept.
+
+---
+
+## Results
+
+Run on 2026-12-15, after the text above was committed (`c75c3ca`). All 15 runs completed; none was
+re-run or dropped. Runs 0266 to 0280. Spend: $16.25 of the $40 cap (the costs below also count the
+stored panel calls each arm reused). Tables are printed by `harness/ch2/s1_report.py`.
+
+### Per run
+
+| Measure | Arm | r1 | r2 | r3 | r4 | r5 | Mean |
+|---|---|---|---|---|---|---|---|
+| Decisions surfaced (of 40) | `panelboth_ask` | 38 | 36 | 34 | 39 | 34 | 36.2 |
+| | `story` | 24 | 28 | 29 | 24 | 26 | 26.2 |
+| | `story_ask` | 25 | 28 | 31 | 25 | 30 | 27.8 |
+| Surfaced or confirmed (upper bound) | `panelboth_ask` | 38 | 37 | 34 | 39 | 35 | 36.6 |
+| | `story` | 38 | 39 | 39 | 36 | 38 | 38.0 |
+| | `story_ask` | 39 | 39 | 39 | 37 | 39 | 38.6 |
+| Words the client read | `panelboth_ask` | 4917 | 4553 | 5022 | 4908 | 4631 | 4806 |
+| | `story` | 4826 | 4733 | 4781 | 4975 | 5040 | 4871 |
+| | `story_ask` | 5077 | 5060 | 4870 | 5087 | 5403 | 5099 |
+| Words the client wrote | `panelboth_ask` | 1845 | 2042 | 1832 | 2082 | 1901 | 1940 |
+| | `story` | 1321 | 1234 | 1175 | 1080 | 1301 | 1222 |
+| | `story_ask` | 1431 | 1443 | 1255 | 1140 | 1541 | 1362 |
+| Cost ($) | `panelboth_ask` | 1.82 | 1.91 | 1.81 | 1.92 | 1.79 | 1.85 |
+| | `story` | 1.92 | 1.98 | 2.08 | 1.97 | 2.06 | 2.00 |
+| | `story_ask` | 2.22 | 2.28 | 2.35 | 2.25 | 2.38 | 2.30 |
+| Seconds (sum over calls) | `panelboth_ask` | 452 | 469 | 453 | 494 | 438 | 461 |
+| | `story` | 519 | 569 | 623 | 554 | 586 | 570 |
+| | `story_ask` | 552 | 604 | 648 | 583 | 621 | 602 |
+
+Paired differences in decisions surfaced: `story` minus `panelboth_ask` was -14, -8, -5, -15 and -8.
+`story_ask` minus `story` was +1, 0, +2, +1 and +4.
+
+### What happened
+
+**On the main number the story lost by 10 of 40** (26.2 against 36.2), in every repeat. That is far
+outside noise.
+
+**Nearly all of that loss is right guesses, which this number cannot see.** The marker credits a
+decision only when the client's reply states it. The story guessed many decisions correctly, the
+client said "Fine.", and nothing was credited. Counting those as well, the story reached 38.0
+against 36.6. That second number is an upper bound (a vague sentence on the right topic also earns
+"Fine."), and the 1.4 difference is inside noise. So the honest reading is a range: the story ends
+with somewhere between 26 and 38 of the 40 decisions right in the record, and the questions arm with
+36 to 37. This round cannot say where in that range the story sits. A build from the story records,
+scored by the hidden tests, would.
+
+The decisions the story almost never surfaced but questions always did (A3, E4, C1, C9: 0 of 5 runs
+against 5 of 5) are ones where the usual answer is what the client wants, so the story stated them
+correctly. The decisions the story surfaced more often are edge cases a question round seldom
+names (C3: 5 of 5 against 2 of 5).
+
+**The client read the same amount.** 4,871 words against 4,806. The item limits were the same in
+both arms by design, and a guess sentence is about as long as a question. The client wrote about a
+third less (1,222 against 1,940 words), because most replies were "Fine.".
+
+**The first proposal was corrected in 17 of its 39 sentences.** Round 1 of the story surfaced 16.2
+decisions; round 1 of the questions surfaced 25.2 from 36 questions.
+
+**The follow-up questions added 1.6** (27.8 against 26.2), inside noise, from 5.8 questions.
+
+### Split by kind (means; decisions surfaced)
+
+| Arm | Product behaviour (of 35) | Engineering (of 5) | Edge behaviour, "case" (of 17) | Plain (of 23) | Rarely reached by questions (of 7) |
+|---|---|---|---|---|---|
+| `panelboth_ask` | 31.4 | 4.8 | 14.2 | 22.0 | 4.8 |
+| `story` | 21.6 | 4.6 | 9.2 | 17.0 | 4.8 |
+| `story_ask` | 23.2 | 4.6 | 9.6 | 18.2 | 5.2 |
+
+Classified as set out before the run: engineering is the record's "Structural" table, edge behaviour
+is its "case" marking, and the seven rarely reached decisions were fixed from this morning's panel
+runs. The engineering decisions were surfaced equally by both arms. The whole gap is in product
+behaviour.
+
+### By round (means)
+
+| Arm | Round | Kind | Items | Corrected | Words read | Words written | New decisions |
+|---|---|---|---|---|---|---|---|
+| `panelboth_ask` | 1 | questions | 35.6 | | 1035 | 865 | 25.2 |
+| | 2 | questions | 15.0 | | 749 | 480 | 4.4 |
+| | 3 | questions, next two years | 8.0 | | 354 | 245 | 2.4 |
+| | 4 | guess plan | 59.2 | 4.0 | 1583 | 183 | 2.6 |
+| | 5 | names | 37.4 | 5.0 | 1085 | 168 | 1.6 |
+| `story` | 1 | first proposal | 39.4 | 16.8 | 1157 | 543 | 16.2 |
+| | 2 | next part | 15.0 | 4.8 | 603 | 179 | 4.6 |
+| | 3 | next part, next two years | 8.0 | 1.6 | 302 | 74 | 1.2 |
+| | 4 | rest of the walkthrough | 58.8 | 10.8 | 1780 | 326 | 3.2 |
+| | 5 | rest of how it is built | 37.2 | 2.4 | 1028 | 101 | 1.0 |
+| `story_ask` | 6 | questions | 5.8 | | 228 | 140 | 1.6 |
+
+### Predictions
+
+| # | Prediction | Result | Held? |
+|---|---|---|---|
+| 1 | `story` lands within 2 of `panelboth` on decisions surfaced | 26.2 against 36.2 | No on the main number. On surfaced or confirmed it is 38.0 against 36.6, within 2 |
+| 2 | `story` surfaces more of the "whole feature nobody raised" and edge-behaviour decisions and fewer of the engineering ones | Rarely reached 4.8 against 4.8; edge 9.2 against 14.2; engineering 4.6 against 4.8 | No, on all three parts |
+| 3 | The client reads fewer words in `story` | 4,871 against 4,806 | No: the same |
+| 4 | `story_ask` gains at most 2 over `story` | +1.6 (one repeat +4) | Yes |
+| 5 | `story` is more than 2 below `panelboth_ask` on the main number | -10.0 | Yes |
+| 6 | On surfaced or confirmed, `story` is within 2 of `panelboth_ask` | +1.4 | Yes |
+| 7 | The client writes fewer than half as many words in `story` | 63% as many | No |
+| 8 | `story` does not surface more of the seven rarely reached decisions | 4.8 against 4.8 | Yes |
+
+### Limits
+
+- The main number undercounts any arm that states guesses, and the second number overcounts. The
+  truth for `story` lies between 26 and 38 and this round does not place it.
+- The client was never asked "what is missing?", because the strict simulator gives nothing to that
+  question. A real reader of a story can answer it. This is the part of the owner's idea the bench
+  could not test.
+- The simulator read the proposal as numbered sentences and replied to each. Whether a person finds
+  a story easier to react to than questions is not something a simulator's word count measures.
+- The reading result follows from the design: both arms had the same item limits. A story arm with
+  fewer, shorter rounds was not run.
+- `story_ask` is the same five story runs with a round added, so its five results are not
+  independent of `story`'s.
+- One product, one writer prompt, five repeats, Sonnet writing. `panelboth_ask` and `story` share a
+  stored first round per repeat, so they are paired, and the baseline's first two rounds were run
+  four hours earlier the same day.
+- The baseline's 36.2 is a count from the asking record. It is not the 35.0 that `panelboth` builds
+  scored in round 4.

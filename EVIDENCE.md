@@ -285,3 +285,23 @@ are safe.
 How far to trust it: one product for the five-repeat part. The client and the marker are Opus,
 which may favour the Opus asker. The variety measures partly depend on the merge, done by the
 asking model. No build was made from these records.
+
+## Ninth round (`CHAPTER-2-RUN-9.md`): a story to react to, instead of questions
+
+15 asking-only runs on `signup`, five repeats per arm, paired on the same stored panel questions.
+The story arm sends no questions: the panel's questions become one writer's guesses, written as a
+walkthrough plus a short part on how it is built, and the client corrects sentence by sentence.
+
+- By the marker's count of decisions the client stated, the story surfaced 26.2 of 40 against 36.2
+  for the best question arm, lower in every repeat.
+- Most of that gap is right guesses, which earn "Fine." and no credit. Counting decisions a sentence
+  was about when the client said "Fine.", the story had 38.0 against 36.6. That count is an upper
+  bound. The story's true place is between 26 and 38 and was not measured.
+- The client read the same number of words (4,871 against 4,806) and wrote about a third fewer.
+- Engineering decisions surfaced equally (4.6 against 4.8 of 5). The gap is all in product behaviour.
+- One follow-up round of at most ten questions after the story added 1.6, inside noise.
+- Four of eight predictions missed in whole or part, among them three of the owner's four.
+
+How far to trust it: the simulator cannot answer "what is missing?" and replies sentence by
+sentence, so the part of the idea that depends on a person reading a story was not tested. No build
+was made from the story records, which is what would place the story inside its range.
