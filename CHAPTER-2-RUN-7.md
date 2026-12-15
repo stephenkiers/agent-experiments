@@ -40,6 +40,54 @@ Predictions:
 5. `guesswhy_names`: 33 to 36, mean within 1.5 of `panelnames` (34.7).
 6. At most a third of corrections cite the stated reason or assumption.
 
+### N1 results
+
+Six builds, all complete, $10.96. No run folder was held back.
+
+| Arm | Matched of 40 | Mean | Stored baseline |
+| --- | --- | --- | --- |
+| `guesswhy` | 30, 29, 28 | 29.0 | `panelguess` 29, 31, 31 = 30.3 |
+| `guesswhy_names` | 34, 34, 37 | 35.0 | `panelnames` 34, 36, 34 = 34.7 |
+
+| Arm | Guess statements | Guesses corrected | Words the client read (guesses) | Cost per build |
+| --- | --- | --- | --- | --- |
+| `guesswhy` | 60, 51, 60 | 4, 4, 1 | 2,628 / 2,731 / 2,840 | $1.79, $1.55, $1.53 |
+| `guesswhy_names` | 52, 53, 60 | 1, 2, 4 | 2,631 / 2,359 / 3,114 | $2.06, $1.85, $2.19 |
+
+The stored `panelguess` runs gave the client 1,237 to 1,453 words of guesses. In `guesswhy_names`
+the names step listed 37, 36, 37 names in 1,005 / 880 / 1,164 words, and the client corrected
+9, 6, 8 of them.
+
+Predictions against results:
+
+| # | Prediction | Result | Held? |
+| --- | --- | --- | --- |
+| 1 | `guesswhy` 30 to 33, within 2 of 30.3, no clear gain | 30, 29, 28; mean 29.0 | Partly: within 2 and no gain, but two runs under the range |
+| 2 | 3 to 6 guesses corrected per run | 4, 4, 1 | Two of three |
+| 3 | Client reads 2,400 to 3,200 words | 2,628 to 2,840 | Yes |
+| 4 | 45 to 60 statements | 51 to 60 | Yes |
+| 5 | `guesswhy_names` 33 to 36, within 1.5 of 34.7 | 34, 34, 37; mean 35.0 | Mean yes; one run above the range |
+| 6 | At most a third of corrections cite the reason or assumption | 3 of 16 on a strict count, 6 of 16 on a loose one | Yes on strict, no on loose |
+
+The count for prediction 6 was done by hand over all 16 corrected guesses in the six runs. Strict
+means the client's reply answers the stated assumption or reason and not only the action. Three do:
+the assumption that nobody needs a second reminder (the client named the organisers' alert), the
+assumption that a setting is always present (the client said every setting is optional), and the
+reason for not mailing people who cannot use a place (the client said a wasted email beats an empty
+seat). Three more give the client's own reason for a different action without addressing what the
+builder wrote. The other ten correct the action only.
+
+Reading:
+
+- Adding a reason and an assumption to each guess did not raise the score. It roughly doubled what
+  the client reads (about 2,700 words against about 1,350).
+- The client corrected about as many guesses as before, and mostly corrected what the builder would
+  do, not why. The reason and the assumption were seldom what the client reacted to.
+- The names step still supplies the gain (about +5), with or without reasons on the guesses.
+
+Limits: three builds per arm, one product, baselines from earlier days. An unchanged arm has moved
+2.0 between days, so the 1.3 drop for `guesswhy` is not evidence that reasons hurt.
+
 ## N5: fixed five against five chosen per request
 
 Question: is one fixed set of five generic one-line lenses as good as a set chosen for each request

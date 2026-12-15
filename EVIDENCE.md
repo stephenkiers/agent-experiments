@@ -223,3 +223,31 @@ re-run on the same day (30.8 of 40; the earlier-day figure was 28.8 with nothing
 
 How far to trust it: an unchanged arm moved 2.0 between days, which is the size of most effects in
 this round. Only the cut-down panels and the gap seat are clearly outside that. One product.
+
+## Sixth round (`CHAPTER-2-RUN-6.md`): Haiku builds from a written record
+
+Twelve builds on `signup`, three per arm, against stored Sonnet builds from the same records.
+
+- From the full record Haiku matched 39 of 40 every time (Sonnet 40). From the asked-for record it
+  matched 35.3 (Sonnet 34.7). The record limits the result, not the builder.
+- Haiku cost about a quarter less per build, took more than twice as long and wrote about a third
+  more code.
+- One Sonnet read-and-fix session after the Haiku build gained no decision in six of six pairs, and
+  made Haiku plus fix dearer than Sonnet alone.
+- Five of seven predictions missed.
+
+How far to trust it: three repeats, one small product, Sonnet baselines from an earlier day. It says
+nothing about Haiku on a large existing codebase.
+
+## Seventh round (`CHAPTER-2-RUN-7.md`), part 1: guesses with a reason and an assumption
+
+Six builds on `signup`. Each written guess also carried why, and the assumption it rests on.
+
+- Score did not rise: 29.0 against 30.3 without reasons; with the names step 35.0 against 34.7.
+- The client read about twice as many words of guesses (about 2,700 against about 1,350).
+- Of 16 corrected guesses, 3 answered the stated reason or assumption (6 on a loose count). The
+  client mostly corrected what the builder would do, not why.
+- The names step still supplies the gain (about +5).
+
+How far to trust it: three builds per arm, one product, baselines from earlier days. The 1.3 drop is
+inside the day-to-day movement of 2.0.
