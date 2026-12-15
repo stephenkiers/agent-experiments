@@ -9,7 +9,7 @@ import json, statistics, collections
 import common as c
 import stage1, summary
 
-ARMS = ["five", "one55", "panel", "panelchar", "panelbest", "panelpicked", "panelworst", "critic", "second", "two", "twox", "mix", "panelx", "secondx"]
+ARMS = ["five", "one55", "panel", "panelchar", "panelbest", "panelpicked", "panelworst", "critic", "second", "two", "twox", "mix", "panelx", "secondx", "lens2", "lens3", "lens7", "gapseat", "gapseat_odd", "futurelens", "futurelens_plus"]
 
 
 def runs():
@@ -31,6 +31,17 @@ def names(arm):
         return [f"asker {i} ({m})" for i, m in enumerate(stage1.MODELS[arm], 1)]
     if arm in ("critic", "second", "secondx"):
         return ["draft"] + [f"adder {i}" for i in range(1, 6)]
+    v = list(stage1.VIEWPOINTS)
+    if arm in ("lens2", "lens3"):
+        return v[:int(arm[-1])]
+    if arm == "lens7":
+        return v + list(stage1.EXTRA_VIEWPOINTS)
+    if arm in ("gapseat", "gapseat_odd"):
+        return v[:4] + ["gap seat"]
+    if arm == "futurelens":
+        return ["two years ahead" if k == "design for change" else k for k in v]
+    if arm == "futurelens_plus":
+        return v + ["two years ahead"]
     if arm == "five":
         return [f"asker {i}" for i in range(1, 6)]
     return list(stage1.VIEWPOINTS)

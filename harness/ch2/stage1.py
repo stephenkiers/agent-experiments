@@ -38,6 +38,30 @@ ARMS.update({
     "mix": "Two plain askers working apart, one Claude Sonnet and one Codex; lists merged.",
     "panelx": "As `panel`, with Codex as all five askers.",
     "secondx": "As `second`, but the five who add to the Sonnet draft are Codex."})
+ARMS.update({
+    "lens2": "As `panel` with only the first two viewpoints (product; security and privacy).",
+    "lens3": "As `panel` with only the first three viewpoints (adds operations).",
+    "lens7": "As `panel` with two more viewpoints (see EXTRA_VIEWPOINTS), seven askers.",
+    "gapseat": "Four viewpoints ask apart (all but the end user); their lists are merged; a fifth asker sees the "
+               "merged list and writes only what is missing; all five lists merged. Follow-ups: the four plus one plain asker.",
+    "gapseat_odd": "As `gapseat`, and the fifth asker is also told to come at it from an unusual angle.",
+    "futurelens": "As `panel`, with `design for change` replaced by a two-years-ahead viewpoint.",
+    "futurelens_plus": "As `panel`, with the two-years-ahead viewpoint added as a sixth asker."})
+EXTRA_VIEWPOINTS = {
+    "running and support": "the people who run and support it: what organisers and helpers need to see, fix and undo",
+    "unusual cases": "unusual cases: boundary, conflicting and out-of-order situations, and what should happen in each",
+}
+FUTURE = "the next two years: what must still be possible in two years without rebuilding it"
+GAP = """Other developers have already written the questions below for this client, each from their own
+viewpoint. Add the questions that are missing from the list. Do not repeat theirs.{odd}
+
+# The other developers' questions
+
+{draft}
+
+Write the missing questions, most important first, at most {limit}. Reply with only a JSON array of strings."""
+GAP_ODD = ("\nCome at it from an unusual angle: for example what it depends on outside itself, running it "
+           "over time, and data leaving the system.")
 MODELS = {"two": [ASKER] * 2, "twox": ["codex"] * 2, "mix": [ASKER, "codex"], "panelx": ["codex"] * 5,
           "secondx": ["codex"] * 5}  # asker i of the arm; arms not listed use ASKER throughout. Merging is always ASKER.
 
@@ -153,6 +177,17 @@ def views(arm):
         return [""] * 2
     if arm in ("five", "critic", "second", "secondx"):
         return [""] * 5
+    v = list(VIEWPOINTS.values())
+    if arm in ("lens2", "lens3"):
+        return [ONE_VIEW.format(v=x) for x in v[:int(arm[-1])]]
+    if arm == "lens7":
+        return [ONE_VIEW.format(v=x) for x in v + list(EXTRA_VIEWPOINTS.values())]
+    if arm in ("gapseat", "gapseat_odd"):
+        return [ONE_VIEW.format(v=x) for x in v[:4]] + [""]
+    if arm == "futurelens":
+        return [ONE_VIEW.format(v=FUTURE if k == "design for change" else x) for k, x in VIEWPOINTS.items()]
+    if arm == "futurelens_plus":
+        return [ONE_VIEW.format(v=x) for x in v + [FUTURE]]
     if arm in PERSONA_SETS:
         return [PERSONA_VIEW.format(p=(PERSONA_DIR / f"{n}.md").read_text().strip()) for n in PERSONA_SETS[arm]]
     if arm == "panelchar":
@@ -188,6 +223,19 @@ def round_of(arm, ask_text, limit, calls, label):
             if value is None and model_of(arm, i) == "codex":
                 raise Silent(f"Codex asker {i} gave no answer in {label}; the run is abandoned, not scored short-handed")
             lists.append(strings(value, limit))
+    elif arm in ("gapseat", "gapseat_odd") and label == "round1":  # four ask apart; a fifth sees their merged list
+        for i, view in enumerate(views(arm)[:4], 1):
+            value, recs = c.ask_json(base(view, limit) + "\n" + ask_text, ASKER, what=f"s1-{arm}-{label}-asker{i}")
+            calls += recs
+            lists.append(strings(value, limit))
+        text = "\n\n".join(f"Developer {i}:\n" + "\n".join(f"- {q}" for q in qs) for i, qs in enumerate(lists, 1))
+        value, recs = c.ask_json(MERGE.format(limit=limit, lists=text), ASKER, what=f"s1-{arm}-{label}-merge4")
+        calls += recs
+        draft = "\n".join(f"- {q}" for q in strings(value, limit))
+        value, recs = c.ask_json(base("", limit) + "\n" + GAP.format(odd=GAP_ODD if arm == "gapseat_odd" else "", draft=draft, limit=limit),
+                                 ASKER, what=f"s1-{arm}-{label}-gap")
+        calls += recs
+        lists.append(strings(value, limit))
     else:
         for i, view in enumerate(views(arm), 1):
             value, recs = c.ask_json(base(view.replace("{limit}", str(limit)), limit) + "\n" + ask_text, model_of(arm, i), what=f"s1-{arm}-{label}-asker{i}")
@@ -251,7 +299,7 @@ about and revealed (a decision revealed but not asked about is a leak). `summary
       "answerer_model": answerer.MODEL, "first": FIRST, "follow": FOLLOW,
       "prompts": {"base": BASE, "use_all": USE_ALL, "checklist": CHECKLIST, "one_view": ONE_VIEW, "first": FIRST_ASK,
                   "persona_view": PERSONA_VIEW, "persona_set": PERSONA_SETS.get(arm), "char_view": CHAR_VIEW,
-                  "characters": CHARACTERS if arm == "panelchar" else None, "add": ADD.get(arm), "asker_models": MODELS.get(arm),
+                  "characters": CHARACTERS if arm == "panelchar" else None, "add": ADD.get(arm), "extra_viewpoints": EXTRA_VIEWPOINTS, "future": FUTURE, "gap": GAP, "gap_odd": GAP_ODD, "asker_models": MODELS.get(arm),
                   "follow": FOLLOW_ASK, "merge": MERGE, "answerer_rules": answerer.RULES,
                   "answerer_broad": answerer.BROAD[mode], "marker": answerer.MARKER}})
     calls, rows, raw = [], [], {}
