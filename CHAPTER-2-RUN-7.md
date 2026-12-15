@@ -198,3 +198,13 @@ longer (about 35 words against about 27 on claims) and so are the client's answe
 against about 26). The bench did not change, so the cause is outside it: the model behind an alias,
 or the version of the tool that runs the models, which was not recorded. From this commit each run's
 manifest records that version (`cli_version`).
+
+## N7 not run as written, and why
+
+N7 asks whether one review pass recovers hidden checks "when the builder leaves real defects", using
+the Haiku builds of N6 as the imperfect builds. N6 found those builds are not imperfect enough:
+from the full record Haiku missed one decision of 40 (the same one each time), and from the
+asked-for record it missed only what the record did not hold. A review arm could recover at most
+one point per build, which is inside the noise. N7 needs builds with real defects first: a harder
+product, a large existing codebase, or defects planted on purpose. Deferred until one of those
+exists.
