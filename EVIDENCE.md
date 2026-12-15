@@ -190,3 +190,19 @@ Asking only, product one, five repeats per arm, decisions surfaced of 40.
 
 Reading: different lenses help, the character around a lens does not, and a hostile framing does not.
 One product and asking only; differences under about 2 are noise.
+
+## Fourth round (`CHAPTER-2-RUN-4.md`): a second model family as asker
+
+Incomplete: the Codex account hit its usage limit; 19 of 25 runs scored.
+
+| Arm | Mean surfaced of 40 | Repeats |
+|---|---|---|
+| two Sonnet askers | 21.2 | 5 |
+| two Codex askers | 16.0 | 4 |
+| one Sonnet, one Codex | 23.2 | 4 |
+| five viewpoints, all Codex | 23.3 | 3 |
+| Sonnet draft, five Codex adders | 21.3 | 3 |
+
+Reading: Codex alone asked worse than Sonnet here, yet a mixed pair beat a Sonnet pair by 2.0
+(inside the spread) because the two families overlapped less. Five Sonnet viewpoints (28.8) still
+beat every arm with Codex in it.
