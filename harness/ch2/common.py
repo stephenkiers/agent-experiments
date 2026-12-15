@@ -218,6 +218,14 @@ def locked():
         yield
 
 
+def cli_version():
+    """The model runner's version, so a later shift in results can be checked against it."""
+    try:
+        return subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
+    except Exception:
+        return "unknown"
+
+
 def frozen_commit():
     return sh("git", "rev-parse", "HEAD").stdout.strip()
 
@@ -233,7 +241,7 @@ class RunFolder:
             self.dir.mkdir()
             self.name = self.dir.name
             self.write("README.md", readme)
-            self.write("manifest.json", dict(manifest, run=self.name, frozen_commit=frozen_commit(),
+            self.write("manifest.json", dict(manifest, run=self.name, frozen_commit=frozen_commit(), cli_version=cli_version(),
                                              started=datetime.datetime.now().isoformat(timespec="seconds")))
             self.commit(f"ch2 run {self.name}: start")
 

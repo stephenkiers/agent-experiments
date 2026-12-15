@@ -191,3 +191,10 @@ An unexplained shift in the instrument:
 Limits: asking only, no builds. One router prompt and one router model; a better router might do
 better. Three same-day `panel` repeats on signup. The lens author had read which decisions earlier
 arms missed.
+
+What was checked about the shift, after the runs: the recorded prompts for `panel` are identical in
+the old and new runs on both products. Both sides changed in the new runs: the askers' questions are
+longer (about 35 words against about 27 on claims) and so are the client's answers (about 39 words
+against about 26). The bench did not change, so the cause is outside it: the model behind an alias,
+or the version of the tool that runs the models, which was not recorded. From this commit each run's
+manifest records that version (`cli_version`).
