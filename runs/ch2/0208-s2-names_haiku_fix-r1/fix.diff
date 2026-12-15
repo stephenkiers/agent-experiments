@@ -1,0 +1,130 @@
+diff --git a/club/app.py b/club/app.py
+index df84011..e8555b9 100644
+--- a/club/app.py
++++ b/club/app.py
+@@ -34,7 +34,7 @@ class App:
+         self.clock = Clock(self.data_dir / "now.txt")
+         self.config = Config(self.data_dir / "config.json")
+         self.store = Store(self.data_dir)
+-        self.mailer = Mailer(self.data_dir, env.get("MAIL_SENDER") or None)
++        self.mailer = Mailer(self.data_dir, env.get("MAIL_SENDER") or None, self.config.current)
+         self.worker = None
+ 
+     def start(self):
+diff --git a/club/auth.py b/club/auth.py
+index 03c2bb1..6a7c770 100644
+--- a/club/auth.py
++++ b/club/auth.py
+@@ -16,10 +16,6 @@ from .mail import club_contact_list, queue
+ from .people import find_by_email, get_member, parse_email
+ from .timeutil import fmt_utc, parse_utc
+ 
+-LINK_DAYS = 7
+-SESSION_DAYS = 90
+-LINKS_PER_HOUR = 3
+-
+ 
+ def _digest(secret):
+     """Tokens are stored only as a digest, so the state file cannot be used to log in."""
+@@ -43,7 +39,7 @@ def request_link(ctx, state, email_raw):
+     email = parse_email(email_raw)
+     _prune(state, ctx.now)
+     key = _digest(email)
+-    if sum(1 for r in state["login_requests"] if r["email"] == key) >= LINKS_PER_HOUR:
++    if sum(1 for r in state["login_requests"] if r["email"] == key) >= ctx.settings["login_links_per_hour"]:
+         return  # over the limit: say nothing, send nothing
+     # Counted whether or not the address is a member, so the limit can't be used to find members.
+     state["login_requests"].append({"email": key, "at": fmt_utc(ctx.now)})
+@@ -54,7 +50,7 @@ def request_link(ctx, state, email_raw):
+     token = secrets.token_urlsafe(32)
+     state["login_tokens"][_digest(token)] = {
+         "member_id": member["id"],
+-        "expires_at": fmt_utc(ctx.now + timedelta(days=LINK_DAYS)),
++        "expires_at": fmt_utc(ctx.now + timedelta(days=ctx.settings["login_link_days"])),
+     }
+     link = f"{ctx.settings['site_url']}/login?token={token}"
+     queue(
+@@ -80,7 +76,7 @@ def exchange_link(ctx, state, token):
+     session = secrets.token_urlsafe(32)
+     state["sessions"][_digest(session)] = {
+         "member_id": member["id"],
+-        "expires_at": fmt_utc(ctx.now + timedelta(days=SESSION_DAYS)),
++        "expires_at": fmt_utc(ctx.now + timedelta(days=ctx.settings["session_days"])),
+     }
+     return {"session": session, "member_id": member["id"], "organiser": member["organiser"]}
+ 
+diff --git a/club/config.py b/club/config.py
+index 2a04259..08faeb7 100644
+--- a/club/config.py
++++ b/club/config.py
+@@ -21,6 +21,10 @@ DEFAULTS = {
+     "reminder_hour": 9,  # ...at this hour (0-23) in club time
+     "timezone": "Europe/London",  # the club's timezone, for everything shown or sent
+     "club_contact": "",  # a shared address for mail not about one trip; "" for none
++    "login_link_days": 7,  # how long an emailed login link works
++    "session_days": 90,  # how long someone stays logged in
++    "login_links_per_hour": 3,  # most login links sent to one address in an hour
++    "mail_retry_hours": 24,  # how long a failed email is retried
+     "site_url": "https://club.example",  # where the links in emails point
+ }
+ 
+@@ -29,6 +33,10 @@ WHOLE_NUMBERS = {
+     "claim_hours": (1, None),
+     "reminder_days": (0, None),
+     "reminder_hour": (0, 23),
++    "login_link_days": (1, None),
++    "session_days": (1, None),
++    "login_links_per_hour": (1, None),
++    "mail_retry_hours": (1, None),
+ }
+ 
+ 
+diff --git a/club/mail.py b/club/mail.py
+index 088731b..74faa16 100644
+--- a/club/mail.py
++++ b/club/mail.py
+@@ -26,7 +26,6 @@ from .timeutil import fmt_utc, parse_utc
+ 
+ log = logging.getLogger("club")
+ 
+-RETRY_FOR = timedelta(hours=24)  # keep retrying a failed message for this long
+ MAIL_FIELDS = ("id", "kind", "to", "subject", "body", "reply_to", "created_at")
+ 
+ 
+@@ -112,7 +111,8 @@ def _backoff(attempts):
+ 
+ 
+ class Mailer:
+-    def __init__(self, data_dir, module_name=None):
++    def __init__(self, data_dir, module_name=None, settings=None):
++        self.settings = settings or (lambda: {"mail_retry_hours": 24})
+         self.data_dir = Path(data_dir)
+         self.module_name = module_name
+         self._module = None
+@@ -147,7 +147,7 @@ class Mailer:
+                 return
+             outcomes = {m["id"]: self._attempt(m) for m in pending + due}
+             with store.transaction() as state:
+-                _commit(state, now, pending, due, outcomes)
++                _commit(state, now, pending, due, outcomes, timedelta(hours=self.settings()["mail_retry_hours"]))
+ 
+     def _attempt(self, message):
+         """Send one message. Returns None on success, or a description of the error."""
+@@ -163,7 +163,7 @@ class Mailer:
+             return f"{type(exc).__name__}: {exc}"
+ 
+ 
+-def _commit(state, now, pending, due, outcomes):
++def _commit(state, now, pending, due, outcomes, retry_for):
+     """Record the results of one delivery pass in the saved state."""
+     pending_ids = {m["id"] for m in pending}
+     state["mail_queue"] = [m for m in state["mail_queue"] if m["id"] not in pending_ids]
+@@ -184,7 +184,7 @@ def _commit(state, now, pending, due, outcomes):
+         else:
+             record["attempts"] += 1
+             record["last_error"] = error
+-            if now - parse_utc(record["first_failed_at"]) >= RETRY_FOR:
++            if now - parse_utc(record["first_failed_at"]) >= retry_for:
+                 record["retrying"] = False
+             else:
+                 record["next_attempt_at"] = fmt_utc(now + _backoff(record["attempts"]))
