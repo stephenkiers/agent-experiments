@@ -266,3 +266,22 @@ inside the day-to-day movement of 2.0.
 How far to trust it: one router prompt and model. The `claims` panel scored about 8 higher than it
 did the day before with nothing changed, and the cause is not found, so only same-day comparisons
 are safe.
+
+## Eighth round (`CHAPTER-2-RUN-8.md`): Sonnet, Opus and Fable as the asker
+
+36 asking-only runs: 30 on `signup` (five repeats per arm) and 6 single runs on `claims`.
+
+- The five-lens panel beat one asker for every model: by 11.8 with Sonnet, 10.8 with Opus and 9.6
+  with Fable. The Sonnet panel (29.6) beat the best single asker (Opus, 23.2).
+- Opus asking surfaced more than Sonnet asking: +5.4 as one asker, +4.4 as a panel (34.0 against
+  29.6), at about 1.8 times the cost. Fable was not above Opus.
+- In the client's first 20 answers the Sonnet panel surfaced the most (19.8, against 16.4 and 15.8).
+- Stronger askers did not differ more from each other. They wrote longer lists that overlapped
+  more, and fewer decisions came from a question only one asker raised (5.8, 2.8, 1.0).
+- On `claims`, one run each: Opus level with Sonnet, Fable 4 to 5 lower. A stronger router picked
+  the same kind of lenses.
+- Five of nine predictions missed in whole or part.
+
+How far to trust it: one product for the five-repeat part. The client and the marker are Opus,
+which may favour the Opus asker. The variety measures partly depend on the merge, done by the
+asking model. No build was made from these records.
