@@ -24,12 +24,13 @@ import answerer, close, more, overnight as o, stage1
 import s1
 
 assert not c.SPEC, "S2 is written for the first product only"
-REPS = (1, 2, 3, 4, 5)
+REPS = tuple(int(x) for x in os.environ.get("S2_REPS", "1,2,3").split(","))  # three, for the cap: see the chapter file
 LIMITS = s1.LIMITS
 # per item; see the chapter file for where they come from
 RATES = {"dictated": {"extra": 0.39, "reason": 0.20, "blur": 0.32}, "typed": {"extra": 0.19, "reason": 0.06}}
-EST = {("list", "dictated"): 2.3, ("list", "typed"): 2.0, ("list", "abc"): 2.3, ("list", "abc_other"): 2.3,
-       ("story", "dictated"): 2.45, ("story", "typed"): 2.2, "acc": 0.2}
+# from the first run of each kind (dictated $3.22, abc $2.59, accuracy pass $0.30)
+EST = {("list", "dictated"): 3.3, ("list", "typed"): 2.4, ("list", "abc"): 2.7, ("list", "abc_other"): 2.7,
+       ("story", "dictated"): 3.6, ("story", "typed"): 2.5, "acc": 0.32}
 
 _R = answerer.RULES
 _i1, _i3, _i4, _i5, _it = (_R.index(s) for s in ("1. Answer what was asked", "3. If the note", "4. Open fishing",
@@ -586,7 +587,7 @@ def main():
     # by repeat, so that a cap stop leaves whole repeats
     core = sorted(jobs_for(CORE[:3]), key=lambda j: j[0].split()[-1]) + jobs_for(CORE[3:])
     o.many(acc + core, width=4)
-    for pairs in (CORE, CORE, SPARE):  # estimates are high: go round again with what was really spent
+    for pairs in (CORE, SPARE):  # go round again with what was really spent; the spare arms only if there is room
         left = jobs_for(pairs)
         if left:
             o.many(left, width=4)

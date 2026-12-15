@@ -132,3 +132,26 @@ From the agent that built the round, written before any run:
     values from blurred replies, so `dictated` has more "nothing" than `typed`.
 
 Differences under about 2 of 40 are noise at five repeats.
+
+### Change to the plan after the first three runs, before the rest (2026-12-15, 16:35)
+
+To check the runner, one accuracy pass, one `abc` run and one `dictated` run (repeat 1 of each) were
+made first. They are kept as repeat 1. Their results were seen before this note was written
+(`dictated` 40 of 40; `abc` 25 of 40 with 14 wrong), so everything below is decided with that knowledge.
+
+- **Cost was underestimated.** A `dictated` question-list run cost $3.22, an `abc` run $2.59 and an
+  accuracy pass $0.30, against estimates of $2.2 and $0.2. Five repeats of three styles no longer fit
+  under $40, with or without the story arm.
+- **Three repeats per arm instead of five**, repeats 1 to 3: question list × `dictated`, `typed`,
+  `abc`, and `story` × `dictated`, each against the matching three strict runs of this morning. This
+  keeps the story comparison (prediction 2), which five-repeat question-list arms would have pushed
+  out entirely. Estimated total about $37. `abc_other` and `story` × `typed` are dropped for the cap.
+  Three repeats is below this bench's rule of five. Differences under about 3 of 40 should be read
+  as noise here.
+- No prompt, rate or measure was changed after the first runs.
+- **Seen in the first `dictated` run, and a limit on reading it:** with an unasked decision added on
+  39% of about 150 items, the client volunteered about 60 decisions' worth in one run, and the only
+  place it can draw them from is the list of 40. So `dictated` reaching 40 of 40 is close to built
+  in by the per-item conversion. The owner's 77% was measured per reply to about 3 questions; a real
+  person answering 150 items would not add 60 new decisions, and what they add may not be on any
+  list. Predictions 1 and 2 are therefore tested only in this weak sense.
