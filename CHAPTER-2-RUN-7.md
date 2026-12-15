@@ -208,3 +208,28 @@ asked-for record it missed only what the record did not hold. A review arm could
 one point per build, which is inside the noise. N7 needs builds with real defects first: a harder
 product, a large existing codebase, or defects planted on purpose. Deferred until one of those
 exists.
+
+### The shift: what was ruled out, and what the bench now records
+
+Checked after the runs, from the stored session records on the machine:
+
+- **Tool version: ruled out for claims.** The version changed from 2.1.346 to 2.1.347 at about
+  13:00 on the first day. The low claims runs (15:53 that day) and the high ones (next morning) both
+  ran on 2.1.347.
+- **Model: no visible change.** Every stored session names the same two model ids on both days.
+- **Bench prompts and code: no change found** on the `panel` path between the low and high runs.
+- **Machine load: cannot change what a model writes**, only how long a run takes and whether it
+  times out. Every run in the comparison completed. Load was not recorded then; it is now.
+- **One lead, not confirmed:** the bench's model calls took their effort level from the owner's own
+  settings file, and that file was changed between the last low run and the first high one. What
+  changed in it is not known.
+
+So the cause is still not known. From this commit:
+
+- every model call passes its effort level itself (the values the settings gave on this day), so
+  the owner's settings can no longer move it;
+- each run's manifest records the tool version, the effort passed, the effort values in the
+  owner's settings, and the machine's load average when the run began;
+- each call record names the exact model id that answered.
+
+The rule stands: compare an arm only with a baseline run in the same round.

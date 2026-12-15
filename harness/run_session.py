@@ -45,6 +45,14 @@ def claude(cmd, cwd):
     return code, result, err, round(time.time() - start, 1)
 
 
+EFFORT = {"haiku": "low"}  # what the owner's settings gave each model when this was pinned (2026-12-15)
+
+
+def effort_for(model):
+    """Effort is passed on every call so a change to the owner's own settings cannot move results."""
+    return os.environ.get("BENCH_EFFORT") or EFFORT.get(model, "medium")
+
+
 def run_session(workdir, out, prompt, model="sonnet", resume=None, budget="3", label="session"):
     workdir = Path(workdir).resolve()
     if not (workdir / ".git").exists():
@@ -52,7 +60,7 @@ def run_session(workdir, out, prompt, model="sonnet", resume=None, budget="3", l
     cmd = ["claude", "-p", prompt, "--model", model, "--restricted", "--tools", TOOLS,
            "--settings", str(HERE / "sandbox-settings.json"), "--strict-mcp-config",
            "--disable-slash-commands", "--permission-prompts", "none",
-           "--max-budget-usd", str(budget), "--output-format", "json"]
+           "--max-budget-usd", str(budget), "--output-format", "json", "--effort", effort_for(model)]
     if resume:
         cmd += ["--resume", resume]
     code, result, err, wall = claude(cmd, workdir)

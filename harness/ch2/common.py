@@ -161,7 +161,7 @@ def ask(prompt, model, system=None, what="call", budget="2", tries=3):
     room(0.05)
     cmd = ["claude", "-p", prompt, "--model", model, "--restricted", "--tools", "",
            "--strict-mcp-config", "--disable-slash-commands", "--permission-prompts", "none",
-           "--max-budget-usd", str(budget), "--output-format", "json"]
+           "--max-budget-usd", str(budget), "--output-format", "json", "--effort", run_session.effort_for(model)]
     if system:
         cmd += ["--system-prompt", system]
     rec = {}
@@ -172,6 +172,7 @@ def ask(prompt, model, system=None, what="call", budget="2", tries=3):
         charge(what, result.get("total_cost_usd"))
         rec = {"what": what, "model": model, "exit_code": code, "wall_seconds": wall,
                "cost_usd": result.get("total_cost_usd") or 0, "usage": result.get("usage"),
+               "models": sorted(result.get("modelUsage") or {}),
                "text": result.get("result") or "", "stderr_tail": err[-500:] if code else ""}
         if rec["text"]:
             break
@@ -226,6 +227,20 @@ def cli_version():
         return "unknown"
 
 
+def environment():
+    """What could move results from outside the bench: the effort passed to each model, the effort
+    values in the owner's settings (not used once effort is passed, kept to show a change), and how
+    busy the machine was when the run began."""
+    try:
+        own = json.loads((Path.home() / ".claude" / "settings.json").read_text())
+        own = {"effortLevel": own.get("effortLevel"), "modelSettings": own.get("modelSettings")}
+    except Exception:
+        own = None
+    return {"effort_passed": dict(run_session.EFFORT, default="medium", override=os.environ.get("BENCH_EFFORT")),
+            "owner_settings_effort": own, "load_average": [round(x, 2) for x in os.getloadavg()],
+            "cpus": os.cpu_count()}
+
+
 def frozen_commit():
     return sh("git", "rev-parse", "HEAD").stdout.strip()
 
@@ -241,7 +256,7 @@ class RunFolder:
             self.dir.mkdir()
             self.name = self.dir.name
             self.write("README.md", readme)
-            self.write("manifest.json", dict(manifest, run=self.name, frozen_commit=frozen_commit(), cli_version=cli_version(),
+            self.write("manifest.json", dict(manifest, run=self.name, frozen_commit=frozen_commit(), cli_version=cli_version(), environment=environment(),
                                              started=datetime.datetime.now().isoformat(timespec="seconds")))
             self.commit(f"ch2 run {self.name}: start")
 

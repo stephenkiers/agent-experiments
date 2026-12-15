@@ -126,7 +126,7 @@ def judge(build, what):
             ".git", "__pycache__", "ANSWERS.md", "CASES.md", "QUESTIONS.md", "DECISIONS.md", "data", "outbox", "*.pyc"))
         cmd = ["claude", "-p", RUBRIC, "--model", JUDGE, "--restricted", "--tools", "Read,Glob,Grep",
                "--settings", str(c.SETTINGS), "--strict-mcp-config", "--disable-slash-commands",
-               "--permission-prompts", "none", "--max-budget-usd", "2", "--output-format", "json"]
+               "--permission-prompts", "none", "--max-budget-usd", "2", "--output-format", "json", "--effort", run_session.effort_for(JUDGE)]
         code, result, err, wall = run_session.claude(cmd, str(copy))
     result = result or {}
     c.charge(what, result.get("total_cost_usd"))
