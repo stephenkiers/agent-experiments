@@ -45,3 +45,27 @@ about 2 of 40 and no smaller. Asking only: no build is made from these records.
 4. The best single asker (expected Fable) stays at least 4 under the Sonnet panel.
 5. The gain from the panel shrinks as the model gets stronger (largest for Sonnet, smallest for Fable).
 6. Cost per run: `panel_fable` is at least twice `panel_sonnet`.
+
+## M2: one-off runs of the best and the worst panel arm with Opus and Fable
+
+Added on 2026-12-15 at the owner's request, while M1 was still running and before any M2 run.
+M1's partial scores had been seen when this was written.
+
+The owner's hypothesis: a stronger model is better at thinking, so as a panel it keeps to its lens
+better, the five lists differ more from each other, and the questions are better.
+
+**Runs.** Product `claims`, where round 7 had its widest gap: `panel` 34.4 (best) and `routed5`
+25.2 (worst). One run of each with Sonnet, Opus and Fable asking, all on the same day. One run per
+cell is a look for large movement (5 or more of 40), not a measurement.
+
+**Variety and keeping to the lens**, measured on the M1 and M2 panel runs with no new asking:
+the share of merged questions that only one of the five askers raised, and how many of the 40
+decisions were surfaced by exactly one asker's questions.
+
+### Predictions
+
+1. `panel` on claims: Opus and Fable land within 3 of Sonnet.
+2. `routed5` on claims: Opus and Fable each gain at least 4 over Sonnet, because a stronger router
+   picks lenses that cover the S group.
+3. Variety: the share of questions raised by only one asker is higher for Opus and Fable than for
+   Sonnet, by at least 5 percentage points.
