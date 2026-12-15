@@ -172,3 +172,21 @@ not changed. Its ceiling missed one decision (C3) in every build, not yet explai
 ## Not yet tested
 
 - Code quality given as executable checks, not as a page of prose.
+
+## Third round (`CHAPTER-2-RUN-3.md`): personas and hostile framing
+
+Asking only, product one, five repeats per arm, decisions surfaced of 40.
+
+| Arm | Mean |
+|---|---|
+| Five askers, one plain viewpoint each | 28.8 |
+| The same viewpoints as invented characters | 28.8 |
+| Five real reviewer personas, best fit | 29.4 |
+| Five real reviewer personas, the author's usual picks | 26.6 |
+| Five real reviewer personas, poor fit | 26.8 |
+| One draft, five told to find a careless coworker's misses | 24.2 |
+| One draft, five asked neutrally to add what is missing | 25.4 |
+| Five identical askers (round 1, three repeats) | 24.0 |
+
+Reading: different lenses help, the character around a lens does not, and a hostile framing does not.
+One product and asking only; differences under about 2 are noise.
