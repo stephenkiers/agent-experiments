@@ -1,0 +1,256 @@
+{
+  "title": "Chapter 2, next experiments: from bench findings to a workflow",
+  "written": "2026-12-14",
+  "status": "Proposed. Not frozen. Nothing here has been run.",
+  "purpose": "Each experiment answers one open question about how an agent workflow with a human in the middle should be built: who asks, what the human is shown, which model builds, when tests are written, whether review earns its cost, and whether splitting work helps. Each one names the workflow decision its result changes.",
+
+  "standing_rules": [
+    "Write predictions into the round's CHAPTER file before any run of that round, and keep wrong ones as written.",
+    "One change against one named baseline arm per experiment. Everything else stays fixed: client simulator, marker, merger, builder instructions, hidden checks.",
+    "Asking-only experiments use five repeats; build experiments use three, five if the expected gap is under 3 points.",
+    "Differences under about 2 points of 40 are noise at these repeat counts; say so in every reading.",
+    "Record cost, wall time and words the client had to read for every arm. Human attention is a measure, not an afterthought.",
+    "An experiment is dropped, with a written reason, if its precondition fails (for example the instrument cannot show a difference of the size it could make). It is not quietly skipped.",
+    "Keep the spending cap and the STATUS.md progress log as in earlier rounds. Codex usage is recorded but not counted toward the cap.",
+    "Any arm designed after looking at which decisions were missed is flagged as such in the write-up."
+  ],
+
+  "already_known": {
+    "fit_ceiling": "Sonnet handed the full written decisions builds 40 of 40 every time. Building is not the bottleneck; knowing what the person wants is.",
+    "lenses": "Five different one-line viewpoints (28.8) beat five identical askers (24.0) and one asker (about 21). Character prose adds nothing (28.8 plain, 28.8 characters). Best-fit real personas 29.4, the author's usual picks 26.6, poor fit 26.8.",
+    "draft_then_critique": "Worst shape tested (24.2 hostile, 25.4 neutral). Critics given the same draft write the same additions.",
+    "corrections_beat_questions": "panel 27.7, plus guesses list 30.3, plus names list 34.7 (best arm). On the second product the names step added 2.0 instead of 4.4.",
+    "tests_first": "Same developer writing examples as tests first: no fit gain (30.0 vs 30.3), about 400 more lines, lower judge score.",
+    "review_after_build": "Improves judged code quality (13-15 to 16 of 20), fit 27.7 to 29.0, doubles code, about 4x build cost. Review instead of asking: 17.3.",
+    "haiku_chapter1": "Haiku as a single agent with no written plan failed 8 of 59 tests; every wrong decision was one it never asked about. Haiku building from a complete written record has not been tested.",
+    "ticket_split_chapter1": "Single agent, plan-then-build and tickets all hit the ceiling on a well-specified app, so splitting showed nothing there."
+  },
+
+  "experiments": [
+    {
+      "id": "N0",
+      "name": "Finish round 4 (Codex askers)",
+      "question": "Does a second model family ask what Claude does not?",
+      "status_at_writing": "3 of 5 repeats done for every arm; results section of CHAPTER-2-RUN-4.md still 'To be added'.",
+      "action": "Run repeats 4 and 5, write results against the predictions already recorded.",
+      "workflow_decision": "Whether to seat a non-Claude asker in the plan stage.",
+      "priority": 1
+    },
+    {
+      "id": "N1",
+      "name": "Guesses with a recommendation and a reason",
+      "question": "Does the client correct more when each guess says what the developer recommends and why, compared with a bare list of guesses?",
+      "motivation": "The product owner prefers 'here is my recommendation and why' and finds it easiest to reply 'no, wrong because...' or 'you assumed X'. The tested guess prompt (harness/ch2/close.py GUESS) asks for bare statements with no reasons.",
+      "baseline": "panelguess",
+      "arms": [
+        {"id": "guesswhy", "change": "Each guess is written as: the situation, what I will do, why (one sentence), and the assumption it rests on."},
+        {"id": "guesswhy_names", "change": "guesswhy followed by the existing names step (compare with panelnames 34.7)."}
+      ],
+      "hypothesis": "Reasons expose the assumption under a guess, so the client corrects guesses whose surface looks fine but whose premise is wrong.",
+      "prediction_to_fill_before_running": true,
+      "measures": ["decisions matched of 40", "guesses corrected", "corrections that cite the stated reason or assumption", "words the client read"],
+      "needs_new_harness": "A new prompt variant in close.py; the simulated client's REVIEW prompt stays the same.",
+      "watch_for": "The simulated client may not behave like a person who argues with reasons; note this as a limit.",
+      "workflow_decision": "The format of the guesses card shown to the human.",
+      "priority": 2
+    },
+    {
+      "id": "N2",
+      "name": "How many lenses",
+      "question": "At a fixed budget of 55 questions, how does the number of distinct one-line viewpoints change what is surfaced?",
+      "motivation": "Owner proposes cutting to two or three askers. Five distinct lenses are measured; fewer are not.",
+      "baseline": "panel (five plain one-line viewpoints)",
+      "arms": [
+        {"id": "lens2", "change": "Two viewpoints, 55 questions total."},
+        {"id": "lens3", "change": "Three viewpoints."},
+        {"id": "lens7", "change": "Seven viewpoints."}
+      ],
+      "hypothesis": "Gains flatten after three to five lenses; two lenses lose about half the panel's gain over one asker.",
+      "measures": ["decisions surfaced of 40", "decisions surfaced by one lens alone", "cost", "wall time"],
+      "needs_new_harness": "None beyond lens lists in the panel runner. Which lenses are dropped must be fixed in advance (drop in a written order, not by results).",
+      "workflow_decision": "How many askers the plan stage seats.",
+      "priority": 3
+    },
+    {
+      "id": "N3",
+      "name": "One gap-finder seat",
+      "question": "Four independent lenses plus one seat that reads the merged list and asks only what nobody covered: does it beat five independent lenses?",
+      "motivation": "The real 'Contrarian Carl' role was 'everyone else has spoken; look for something different'. Round 3's critic arm differs: one draft, five critics. Here four askers are independent and only one seat reads the others.",
+      "baseline": "panel",
+      "arms": [
+        {"id": "gapseat", "change": "Four viewpoints ask independently; a fifth seat sees their merged questions and asks only about what is missing. Same total budget."},
+        {"id": "gapseat_odd", "change": "As gapseat, but the fifth seat is also told to come at it from an unusual angle (dependencies, operations, data leaving the system)."}
+      ],
+      "hypothesis": "A single after-the-fact seat finds a few uncovered decisions without the convergence seen when five critics share one draft.",
+      "measures": ["decisions surfaced", "decisions surfaced only by the fifth seat", "overlap of the fifth seat with the four"],
+      "workflow_decision": "Whether the contrarian role runs in parallel or after the others.",
+      "priority": 4
+    },
+    {
+      "id": "N4",
+      "name": "Future as a lens, not a round",
+      "question": "Does a 'next two years' viewpoint asking in parallel catch the whole missing features (export, swappable sign-in) as well as the separate future round did, at less cost?",
+      "motivation": "panelfuture won the export feature in all three builds but its total did not rise. The owner's earlier 'Scope Creep Steve' persona played this role.",
+      "baseline": "panelguess and panelfuture",
+      "arms": [
+        {"id": "futurelens", "change": "Replace one of the five viewpoints with 'what must still be possible in two years without rebuilding'."},
+        {"id": "futurelens_plus", "change": "Add it as a sixth viewpoint at the same total budget."}
+      ],
+      "measures": ["decisions surfaced", "S2 and S4 surfaced (the never-raised features)", "decisions lost from the dropped viewpoint"],
+      "workflow_decision": "Whether the future question is a seat or an optional extra round.",
+      "priority": 5
+    },
+    {
+      "id": "N5",
+      "name": "Fixed five against chosen per ticket",
+      "question": "Is a fixed set of five generic one-line lenses as good as a set chosen for each request from a library?",
+      "motivation": "Best-fit personas (29.4) were hand-picked for this product. The owner's usual picks (26.6) and a poor-fit set (26.8) did worse. Unknown whether a generic set or an automatic picker can match a hand-picked set.",
+      "arms": [
+        {"id": "fixed5", "change": "One generic set of five one-line lenses, written once, used for both products unchanged."},
+        {"id": "routed5", "change": "A router call picks five one-line lenses from a library of about 15 for each request."},
+        {"id": "best5", "change": "Experimenter's hand-picked plain lenses (the existing panel arm)."}
+      ],
+      "products": ["signup", "claims"],
+      "hypothesis": "routed5 within 1 point of best5; fixed5 about 2 points below on at least one product.",
+      "measures": ["decisions surfaced per product", "router agreement across repeats"],
+      "watch_for": "The library and fixed set must be written before any run and not tuned to the two products.",
+      "workflow_decision": "Whether to keep a lens library with routing or collapse to one fixed five.",
+      "priority": 6
+    },
+    {
+      "id": "N6",
+      "name": "Haiku builds from a complete record",
+      "question": "Once the decisions are written down, can Haiku build as well as Sonnet, faster and cheaper, perhaps with a Sonnet pass after?",
+      "motivation": "Chapter 1's Haiku failure was a single agent with no plan that did not ask. That does not show whether Haiku can build from a good record.",
+      "baselines": ["ceiling (Sonnet, full record, 40.0)", "panelnames (Sonnet, record from asking plus corrections, 34.7)"],
+      "arms": [
+        {"id": "ceiling_haiku", "change": "Haiku builds from the full decision record."},
+        {"id": "ceiling_haiku_fix", "change": "ceiling_haiku, then one Sonnet session that reads the record and the code and fixes what does not match. It sees no hidden checks."},
+        {"id": "names_haiku", "change": "Haiku builds from the panelnames record."},
+        {"id": "names_haiku_fix", "change": "names_haiku plus the Sonnet fix session."}
+      ],
+      "hypothesis": "Haiku loses 3 or more points from a full record, mostly in particular cases (C-type decisions); the Sonnet fix recovers most of it; total cost stays below Sonnet alone only if the fix session is short.",
+      "measures": ["decisions matched", "judge score", "cost", "wall time", "lines of code", "what the fix session changed"],
+      "workflow_decision": "Implement model: Sonnet alone, Haiku alone, or Haiku then Sonnet.",
+      "priority": 7
+    },
+    {
+      "id": "N7",
+      "name": "One review pass for correctness when the build is imperfect",
+      "question": "When the builder leaves real defects (weaker model or harder product), does one blind review plus fix recover hidden checks, and at what cost?",
+      "motivation": "In round 1 the builder was Sonnet and the remaining misses were intent, not bugs, so review could only improve quality. Review's value for correctness has not been measured on builds that contain bugs.",
+      "depends_on": ["N6"],
+      "arms": [
+        {"id": "haiku_review", "change": "ceiling_haiku, then one blind reviewer (no record, no checks) reports findings; the builder fixes them."},
+        {"id": "haiku_review_record", "change": "As haiku_review, but the reviewer also reads the decision record."}
+      ],
+      "compare_with": ["ceiling_haiku", "ceiling_haiku_fix"],
+      "hypothesis": "A reviewer that has the record recovers more checks than a blind one; a blind one mostly adds code-quality changes and lines.",
+      "measures": ["hidden checks recovered", "checks broken by the fix", "judge score", "lines added", "cost"],
+      "workflow_decision": "Whether review is given the plan record, and whether it earns its cost after a Sonnet build or only after a weaker one.",
+      "priority": 8
+    },
+    {
+      "id": "N8",
+      "name": "Change rounds for chapter 2 products (new instrument)",
+      "question": "Instrument work, not an experiment: give signup a fixed script of about eight small changes, each applied by one plain agent with no questions, scored after each against all hidden checks so far.",
+      "motivation": "Tests and regressions can only be measured when code is changed after it is built. Chapter 1 had this instrument; chapter 2 does not.",
+      "deliverables": ["agent-facing change texts", "hidden checks per change", "a reference build that passes every stage", "seeded-bug check that each new check fails when its behaviour is broken"],
+      "precondition_for": ["N9", "N12"],
+      "priority": 9
+    },
+    {
+      "id": "N9",
+      "name": "When to write tests, and whether they protect",
+      "question": "Do tests written after the build, as part of the work, reduce regressions across change rounds compared with no tests and with tests first, and how often do later changes edit or delete those tests?",
+      "motivation": "The owner wants tests for regression protection and clarity, and has a recurring problem of agents rewriting or deleting too many tests. Tests first gave no fit gain. Regression protection has not been measured.",
+      "depends_on": ["N8"],
+      "baseline": "panelnames record, Sonnet builder",
+      "arms": [
+        {"id": "notests", "change": "Builder told not to write tests."},
+        {"id": "testsafter", "change": "Builder writes the tests a careful developer would keep, after the code, as part of the same session."},
+        {"id": "testsfirst", "change": "As paneltests: examples written as tests before code."},
+        {"id": "testsafter_guarded", "change": "testsafter; in change rounds, agents may add tests but must not edit or delete an existing one without stating which behaviour changed."}
+      ],
+      "measures": [
+        "hidden checks still passing after each change round (regressions)",
+        "tests edited, weakened or deleted per change round",
+        "tests that failed during a change and caught a real regression before it was committed",
+        "tests that cannot fail: run each test file against seeded bugs in the behaviour it claims to cover (the owner's review history shows hollow tests are about a quarter of serious review findings)",
+        "lines of test code",
+        "judge score",
+        "cost per change round"
+      ],
+      "hypothesis": "testsafter cuts regressions compared with notests; testsfirst no better than testsafter; without a guard, agents weaken a meaningful share of tests in change rounds.",
+      "workflow_decision": "Test policy in the implement step and the rule for changing existing tests.",
+      "priority": 10
+    },
+    {
+      "id": "N10",
+      "name": "Consistency reviewer against existing decisions (North Star Nick)",
+      "question": "When a repository already carries written decisions, does a seat whose only job is consistency with them surface decisions or catch drift the other lenses miss?",
+      "motivation": "Backlog items L1 and L4 in LATER.md. Never run. The owner rates this role highly in practice.",
+      "needs_new_harness": "A second milestone on an existing build: the repository holds ADRs and a lexicon from milestone 1, and some milestone-2 hidden decisions follow from them rather than from the client.",
+      "arms": [
+        {"id": "m2_noadr", "change": "Milestone 2 planned by the panel; ADRs absent."},
+        {"id": "m2_adr", "change": "ADRs in the repository; no consistency seat."},
+        {"id": "m2_adr_nick", "change": "ADRs plus one consistency lens that reads them, as one of the five seats."}
+      ],
+      "measures": ["decisions matched, split into client-only and ADR-derivable", "ADR contradictions in the build", "names that drift from the lexicon"],
+      "workflow_decision": "Whether the plan stage always seats a consistency reader.",
+      "priority": 11
+    },
+    {
+      "id": "N11",
+      "name": "One ticket or four to five",
+      "question": "For a product too large for one session to build well, does splitting into four or five smaller tickets, each built by a fresh agent, beat one build from the same record?",
+      "precondition": "Needs a product where one Sonnet session built from the full record scores clearly below the ceiling. On signup and claims it scores 40 of 40, so a split cannot show anything there (the chapter 1 trap). Build a larger third product (about 100 or more decisions, several services or stages) and confirm the single-build ceiling first; drop the experiment in writing if that ceiling is near full.",
+      "arms": [
+        {"id": "big_one", "change": "One Sonnet session builds from the full record."},
+        {"id": "big_split_seq", "change": "The record is split into four or five tickets with an agreed interface; each is built by a fresh session, one after another, on the same repository."},
+        {"id": "big_split_plan", "change": "As big_split_seq, but asking and correction also happen per ticket instead of once up front."}
+      ],
+      "measures": ["decisions matched", "integration failures between tickets", "judge score", "cost", "wall time", "client words read"],
+      "workflow_decision": "Ticket size guidance and whether planning happens per epic or per ticket.",
+      "priority": 12
+    },
+    {
+      "id": "N12",
+      "name": "Whole recommended workflow against the current one",
+      "question": "End to end, with change rounds: does the stack the evidence points to beat a heavier persona-panel stack on fit, regressions, cost and client attention?",
+      "depends_on": ["N1", "N2", "N3", "N6", "N8", "N9"],
+      "arms": [
+        {"id": "lean", "change": "Five one-line lenses (with whatever N2 to N5 settle), guesses with reasons, names step, chosen implement model, tests after, one review pass, then change rounds."},
+        {"id": "heavy", "change": "Persona panel planning with a draft and critics, parallel small-model implement units, multi-reviewer panel review, then change rounds."}
+      ],
+      "measures": ["decisions matched", "regressions over change rounds", "judge score", "total cost", "wall time", "client words read and questions answered"],
+      "workflow_decision": "Whether to switch the default workflow.",
+      "priority": 13
+    },
+    {
+      "id": "N13",
+      "name": "A third product of a different shape",
+      "question": "Does the ordering of arms hold on a product not written from the same template?",
+      "motivation": "Both chapter 2 products are small HTTP services from one template. Every result so far may be specific to that shape.",
+      "arms": [{"id": "transfer", "change": "floor, panel, panelguess, panelnames, ceiling, and the winners of N1 to N6, on a product of a different kind (for example a command-line tool or a data pipeline)."}],
+      "priority": 14
+    },
+    {
+      "id": "N14",
+      "name": "A real person as the client (pilot)",
+      "question": "Does the simulated client behave like a real one on the arms that matter?",
+      "motivation": "Every client so far is a model told never to volunteer. Real people volunteer, forget and change their minds, and may correct guesses differently.",
+      "design": "The owner writes a decision record for a small new product they actually want, then plays the client (unseen record held by the experimenter) for two arms: one asker, and the best stack. Two builds each is enough for a pilot.",
+      "measures": ["decisions matched", "minutes of the owner's time", "what the owner volunteered unasked", "where the owner and the simulator would have answered differently"],
+      "priority": 15
+    }
+  ],
+
+  "order_notes": [
+    "N0 to N5 are asking-only: cheap (about $0.50 per run) and runnable now.",
+    "N6 and N7 reuse the existing build harness with a model swap and one extra session.",
+    "N8 is instrument work and gates N9 and N12.",
+    "N10 and N11 each need a new milestone or product; build the instrument, confirm it can show a difference, then run.",
+    "N14 costs owner time, not money; schedule it when N12 has a winner to test."
+  ]
+}
