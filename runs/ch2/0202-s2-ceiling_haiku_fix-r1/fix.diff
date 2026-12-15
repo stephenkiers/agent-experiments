@@ -1,0 +1,57 @@
+diff --git a/club/app.py b/club/app.py
+index b8916d8..fb2d92f 100644
+--- a/club/app.py
++++ b/club/app.py
+@@ -92,5 +92,7 @@ def _read_import(path):
+             return json.load(handle)
+     except json.JSONDecodeError as error:
+         raise ConfigError(f"The import file {path} is not valid JSON (line {error.lineno}).")
++    except UnicodeDecodeError:
++        raise ConfigError(f"The import file {path} is not valid text.")
+     except OSError as error:
+         raise ConfigError(f"The import file {path} could not be read: {error.strerror}.")
+diff --git a/club/service.py b/club/service.py
+index 723abc6..f0b7dbb 100644
+--- a/club/service.py
++++ b/club/service.py
+@@ -280,7 +280,7 @@ class Club:
+             if self._starts(trip) > now:
+                 before = len(trip["bookings"])
+                 trip["bookings"] = [b for b in trip["bookings"] if b["member_id"] != member["id"]]
+-                if len(trip["bookings"]) != before:
++                if len(trip["bookings"]) != before and not trip["cancelled"]:
+                     self._reconcile(trip, now)
+         self._log(actor, "member_removed", member["email"], None, now)
+         return {"ok": True}
+@@ -484,7 +484,7 @@ class Club:
+                 self._mail_member(trip, target, "booked", guest_line=self._guest_line(guest))
+             else:
+                 self._mail_member(trip, target, "waiting", position=self._position(trip, booking))
+-        elif guest:
++        elif guest and guest != booking["guest_name"]:
+             if booking["guest_name"]:
+                 raise ApiError(409, "You already have a guest booked on this trip.")
+             if booking["offer"]:
+@@ -526,11 +526,11 @@ class Club:
+             raise ApiError(409, NOT_AVAILABLE)
+         if booking["status"] == "going":
+             return {"status": "going"}
+-        if booking["offer"] is None:
+-            raise ApiError(409, "That place has not been offered to you, so you cannot take it yet.")
+         free = self._free_seats(trip)
+         if free < 1:
+             raise ApiError(409, NOT_AVAILABLE)
++        if booking["offer"] is None:
++            raise ApiError(409, "That place has not been offered to you, so you cannot take it yet.")
+ 
+         dropped = self._size(booking) > free
+         if dropped:
+@@ -596,6 +596,8 @@ class Club:
+ 
+     def _reconcile(self, trip, now):
+         """Move people up or offer places, as the rules say, for one trip."""
++        if now >= self._starts(trip):
++            return  # nobody joins a trip part-way
+         self._expire_offers(trip, now)
+         if now >= self._starts(trip) - timedelta(hours=self.config.late_window_hours):
+             self._offer_to_all(trip, now)
