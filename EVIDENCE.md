@@ -206,3 +206,19 @@ Incomplete: the Codex account hit its usage limit; 19 of 25 runs scored.
 Reading: Codex alone asked worse than Sonnet here, yet a mixed pair beat a Sonnet pair by 2.0
 (inside the spread) because the two families overlapped less. Five Sonnet viewpoints (28.8) still
 beat every arm with Codex in it.
+
+## Fifth round (`CHAPTER-2-RUN-5.md`): how many lenses, and a seat that looks for gaps
+
+Eight asking-only arms on `signup`, strict client, five repeats each, against a `panel` baseline
+re-run on the same day (30.8 of 40; the earlier-day figure was 28.8 with nothing changed).
+
+- Two lenses surfaced 21.0 and three surfaced 24.4. Cutting the panel below four loses 6 to 10
+  decisions.
+- Seven lenses surfaced 33.0 (+2.2) for 28% more cost and a third more reading for the client.
+- A fifth seat that reads the other four seats' questions and asks what they missed surfaced 33.8
+  (+3.0), the largest gain. A fifth seat with only an unusual viewpoint surfaced 31.6 (+0.8).
+- A two-years-ahead seat changed which decisions surfaced, not how many (30.0 swapped in, 32.2 added).
+- Seven of twelve predictions missed; the table is in the chapter file.
+
+How far to trust it: an unchanged arm moved 2.0 between days, which is the size of most effects in
+this round. Only the cut-down panels and the gap seat are clearly outside that. One product.
