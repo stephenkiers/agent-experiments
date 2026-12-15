@@ -146,6 +146,9 @@ def ask_codex(prompt, what, tries=3):
                "text": text, "stderr_tail": (err or "")[-500:] if code else ""}
         if rec["text"]:
             break
+        if "429" in (out or "") + (err or ""):  # Codex is rate limited: wait before the next try
+            rec["rate_limited"] = True
+            time.sleep(90)
     return rec["text"], rec
 
 

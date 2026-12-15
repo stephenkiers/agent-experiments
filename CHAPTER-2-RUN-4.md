@@ -51,6 +51,26 @@ with Codex's own read-only sandbox on as well.
 | `panelx` | within 2 of `panel` (28.8) | The viewpoints do the work, whichever model holds them. |
 | `secondx` | 26 to 27, about 1 above `second` | Codex adders should differ from the Sonnet draft more than Sonnet adders do, but five identical adders will still converge on each other. |
 
+## A false start, recorded
+
+The first start (runs 0131 to 0134) was stopped by the experimenter after a few minutes. Codex was
+answering "429 Too Many Requests" and its calls were hanging. Run 0131 (`two`, Claude only) finished
+and is kept as repeat 1 of `two`. Runs 0132 to 0134 never got an answer from Codex, have no results,
+and are not counted.
+
+Changes made before the second start, none of them to a prompt:
+
+- Codex's web search and shell are switched off. Asked what tools it had, Codex listed a web tool,
+  and this bench's answer key is in a public repository. No Codex answer had been received before
+  this change.
+- A run is abandoned, not scored, if any Codex asker gives no answer after three tries. A restart
+  of the runner fills such gaps.
+- A rate-limited Codex call waits 90 seconds before its next try. Two runs at a time, not three.
+
+Asked what it is given before a prompt, Codex reported no memories or project details: its own
+instructions, its tool definitions, and about 65 words on the machine (shell, date, timezone). That
+standing context is about 12,000 tokens; the experimenter's Codex settings did not change its size.
+
 ## Results
 
 To be added.

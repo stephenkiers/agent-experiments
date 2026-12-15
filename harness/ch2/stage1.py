@@ -169,6 +169,10 @@ def strings(value, limit):
     return out[:limit]
 
 
+class Silent(Exception):
+    pass
+
+
 def round_of(arm, ask_text, limit, calls, label):
     """One round: each asker writes a list; several lists are merged. Returns [{"q", "from"}]."""
     lists = []
@@ -181,11 +185,15 @@ def round_of(arm, ask_text, limit, calls, label):
             value, recs = c.ask_json(base("", limit) + "\n" + ADD[arm].format(draft=draft, limit=limit), model_of(arm, i),
                                      what=f"s1-{arm}-{label}-adder{i}")
             calls += recs
+            if value is None and model_of(arm, i) == "codex":
+                raise Silent(f"Codex asker {i} gave no answer in {label}; the run is abandoned, not scored short-handed")
             lists.append(strings(value, limit))
     else:
         for i, view in enumerate(views(arm), 1):
             value, recs = c.ask_json(base(view.replace("{limit}", str(limit)), limit) + "\n" + ask_text, model_of(arm, i), what=f"s1-{arm}-{label}-asker{i}")
             calls += recs
+            if value is None and model_of(arm, i) == "codex":
+                raise Silent(f"Codex asker {i} gave no answer in {label}; the run is abandoned, not scored short-handed")
             lists.append(strings(value, limit))
     if len(lists) == 1:
         return [{"q": q, "from": [1]} for q in lists[0]], lists
@@ -266,7 +274,7 @@ about and revealed (a decision revealed but not asked about is a leak). `summary
                 rows.append({"rank": len(rows) + 1, "round": rnd, "q": q["q"], "from": q["from"], "a": a, **m})
         summary = summarise(rows)
         ok = bool(rows) and summary["unanswered"] == 0
-    except c.CapReached as e:
+    except (c.CapReached, Silent) as e:
         summary, ok = {"stopped": str(e)}, False
     summary.update(arm=arm, answerer=mode, rep=rep, run=folder.name, complete=ok,
                    cost_usd=round(sum(r["cost_usd"] for r in calls), 4),
