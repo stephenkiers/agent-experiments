@@ -251,3 +251,18 @@ Six builds on `signup`. Each written guess also carried why, and the assumption 
 
 How far to trust it: three builds per arm, one product, baselines from earlier days. The 1.3 drop is
 inside the day-to-day movement of 2.0.
+
+## Seventh round, part 2: a fixed set of lenses against lenses chosen per request
+
+28 asking-only runs on both products, with `panel` re-run the same day.
+
+- Lenses chosen per request by a router surfaced fewer decisions than a fixed set: 28.8 against
+  32.3 on `signup` and 25.2 against 34.4 on `claims`. The router picked lenses that match the words
+  of the request and never picked the ones about running and changing the thing.
+- A generic fixed five matched the hand-picked panel on `claims` (34.2 against 34.4) and was 1.9
+  lower on `signup`.
+- Four of six predictions missed in whole or part.
+
+How far to trust it: one router prompt and model. The `claims` panel scored about 8 higher than it
+did the day before with nothing changed, and the cause is not found, so only same-day comparisons
+are safe.

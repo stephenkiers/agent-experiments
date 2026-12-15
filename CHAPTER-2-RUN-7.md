@@ -126,3 +126,68 @@ Predictions:
 5. The router picks at least four of the same five lenses in every repeat on one product, and its
    picks differ between the two products by at least one lens.
 6. The router picks at least three of the `panel` lenses every time.
+
+### N5 results
+
+All 28 asking runs completed. Spend: $25.40 of the $40 cap for both products. No run folder was
+held back. The router returned five valid names every time, so no pick was filled in by the runner.
+
+Decisions surfaced, of 40:
+
+| Arm | Signup | Mean | Claims | Mean |
+| --- | --- | --- | --- | --- |
+| `panel`, same day | 34, 30, 33 | 32.3 | 36, 33, 35, 32, 36 | 34.4 |
+| `fixed5` | 33, 33, 33, 26, 27 | 30.4 | 33, 34, 36, 35, 33 | 34.2 |
+| `routed5` | 27, 29, 28, 29, 31 | 28.8 | 24, 25, 27, 24, 26 | 25.2 |
+
+Cost per run was $0.84 to $0.99 and questions asked 52 to 54 in every arm.
+
+What the router picked (it chose from fifteen lenses, five of them the `panel` lenses):
+
+- Signup: `unusual cases`, `messages`, `time` and `roles and handover` in all five repeats; the fifth
+  was `security and privacy` three times and `data and records` twice.
+- Claims: `unusual cases`, `money and limits` and `roles and handover` in all five; `messages` in
+  four; `security and privacy` in three; `product` in two; `time` in one.
+- It never picked `operations`, `design for change` or `the end user`, and picked at most one
+  `panel` lens in any repeat.
+
+What `routed5` lost: mostly the S group. On claims it surfaced 0.6 of the S decisions per run
+against 4.2 for `panel`, and never surfaced A6, E5, S3, S4 or S5, which `panel` surfaced in four
+or five of five. On signup it never surfaced S1 or E5, which `panel` surfaced every time. The lenses
+that find these (`operations`, `design for change`) are the ones the router never chose.
+
+Predictions against results:
+
+| # | Prediction | Result | Held? |
+| --- | --- | --- | --- |
+| 1 | Signup `panel` 29 to 32 | 34, 30, 33 | No: two runs above |
+| 2 | Signup `fixed5` 1 to 3 below `panel` | 1.9 below | Yes, but the five runs split 33, 33, 33 and 26, 27 |
+| 3 | Signup `routed5` within 1.5 of `panel` | 3.5 below | No |
+| 4 | Claims `panel` 26 to 29; both others within 2 | `panel` 34.4; `fixed5` 0.2 below; `routed5` 9.2 below | No, except `fixed5` |
+| 5 | Router keeps four of five lenses per product, and differs between products | Signup four; claims three; differs | Two of three parts |
+| 6 | Router picks at least three `panel` lenses | 0 or 1 every time | No |
+
+Reading:
+
+- Choosing lenses per request was worse than a fixed set on both products, by 3.5 on signup and
+  9.2 on claims. The router chose lenses that match the words of the request (messages, time,
+  money) and dropped the ones about running and changing the thing, which is where the decisions
+  nobody mentions are.
+- A generic fixed five written without either product in mind matched the hand-picked panel on
+  claims (34.2 against 34.4) and was 1.9 lower on signup, inside the day-to-day movement.
+- So on this evidence a fixed, broad set is the safe choice, and a router needs at least a rule
+  that keeps the broad lenses in.
+
+An unexplained shift in the instrument:
+
+- Claims `panel` scored 28, 26, 26 the day before and 36, 33, 35, 32, 36 in this round, with no
+  change to the lens texts, the client simulator's code or the marking code. The client's answers
+  were about 45% longer (about 2,050 words against about 1,430), and the gain is in the E and C
+  groups. Signup `panel` has also risen over three days (28.2, then 30.8, then 32.3).
+- The models are called by alias, so a change behind the alias cannot be ruled out, and no cause
+  has been found. Until it is, compare only runs made in the same round. Every comparison in this
+  section is same-day. N1 above compares against stored baselines and is weaker for it.
+
+Limits: asking only, no builds. One router prompt and one router model; a better router might do
+better. Three same-day `panel` repeats on signup. The lens author had read which decisions earlier
+arms missed.
