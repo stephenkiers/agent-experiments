@@ -49,3 +49,57 @@ Sonnet reference: `ceiling` 40.0, about $1.12 and 380 seconds a build; `panelnam
 6. Haiku plus the fix session costs more than a Sonnet build alone.
 7. The judge scores Haiku builds at least 1 point lower in total (of 20) than Sonnet builds
    (Sonnet `ceiling` builds scored 14 to 15).
+
+## Results
+
+All twelve runs completed (0199 to 0210). Spend: $10.29 of the $40 cap. Every Haiku build session ran
+on Haiku and every fix session on Sonnet (checked in each session record).
+
+| Arm | Matched of 40 | Mean | Build cost | Build seconds | Lines of code | Judge (of 20) |
+|---|---|---|---|---|---|---|
+| `ceiling` (Sonnet, earlier day) | 40, 40, 40 | 40.0 | $0.90 | 380 | 1830 | 14.7 |
+| `ceiling_haiku` | 39, 39, 39 | 39.0 | $0.74 | 829 | 2453 | 14.0 |
+| `ceiling_haiku_fix` | 39, 39, 39 | 39.0 | +$0.38 | +115 | 2455 | 15.0 |
+| `panelnames` (Sonnet, earlier day) | 34, 36, 34 | 34.7 | $0.96 | 397 | 1833 | 14.7 |
+| `names_haiku` | 35, 37, 34 | 35.3 | $0.67 | 1021 | 2496 | 14.0 |
+| `names_haiku_fix` | 35, 37, 34 | 35.3 | +$0.67 | +224 | 2497 | 14.3 |
+
+Build cost and seconds are the builder's session only (no judge, no asking). The fix rows show what
+the fix session added on top of the Haiku build.
+
+What was missed:
+
+- `ceiling_haiku` missed S2 in all three builds and nothing else. With `AUTH=header` set, a login
+  link was still sent; the record says link requests are refused. No Sonnet `ceiling` build missed it.
+- `names_haiku` missed the same decisions the Sonnet builds from the same record missed (S2 and S4
+  in every build, then C2, C3, C13, E6, S3 by record). Repeat by repeat against the Sonnet build
+  from the same record: 35 against 34, 37 against 36, 34 against 34.
+- The fix session gained no decision and lost none in all six pairs. It changed 0 to 21 lines; two
+  of the six changed nothing. It did not find the S2 miss in any of the three `ceiling` builds.
+
+## Predictions against results
+
+1. `ceiling_haiku` 35 to 38, misses mostly C and E: **missed.** 39 every time; the one miss is S2.
+2. `names_haiku` 30 to 33: **missed.** 35.3, level with Sonnet.
+3. `ceiling_haiku_fix` recovers at least half the gap: **missed.** It recovered none of the 1 point.
+4. `names_haiku_fix` adds 0 to 2: **held** (0).
+5. Haiku build under $0.55 and under 300 seconds: **missed both.** It cost $0.67 to $0.74 (about a
+   fifth to a third less than Sonnet) and took more than twice as long.
+6. Haiku plus the fix costs more than Sonnet alone: **held** ($1.12 against $0.90; $1.34 against $0.96).
+7. Judge at least 1 point lower: **missed narrowly.** 14.0 against 14.7.
+
+## Reading
+
+- From a written record, Haiku built as close to what the client wanted as Sonnet did: 1 point
+  lower from the full record (inside the noise, but the same decision three times, so probably a
+  real blind spot), and level from the asked-for record.
+- What limits the result is the record, not the builder. Both models missed the decisions the
+  `names` record did not hold.
+- Haiku was cheaper per build by about a quarter, not by half, and slower: it took many more turns
+  (34 to 94 against 6 to 11) and wrote about a third more code.
+- One Sonnet read-and-fix session with no checks to run found nothing that changed a score. It
+  made Haiku plus fix dearer than Sonnet alone.
+- The hypothesis (Haiku loses 3 or more, mostly C-type; the fix recovers most) is not supported.
+
+Limits as stated above: three repeats, one product, Sonnet baselines from an earlier day, and a
+product small enough for one session. This says nothing about Haiku on a large existing codebase.
