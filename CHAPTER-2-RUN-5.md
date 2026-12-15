@@ -48,6 +48,18 @@ Reference points: one asker 20.3, two plain askers 21.2, five plain askers 24.0,
 6. `futurelens`: total within 1.5 of `panel`. S4 surfaced in at least 3 of 5 runs, S2 in at least 2.
 7. `futurelens_plus`: total within 1.5 of `panel`. S4 in at least 3 of 5 runs, S2 in at least 2.
 
+## A check added after the first results (flagged)
+
+Every round 5 arm was compared with five `panel` runs from round 3, made on an earlier day. In the
+round 5 runs the same unchanged askers surfaced more than they did in those runs (the `design for
+change` asker: 9.2 decisions a run in `panel`, 12.6 to 15.0 in the round 5 arms that kept it). So the
+baseline may have moved between days. Before reading any result, five fresh `panel` repeats (6 to 10)
+are run with nothing changed (`lens_baseline.py`). This check was decided after seeing the round 5
+numbers, so it is not blind.
+
+Prediction, written before the check: the fresh `panel` runs average 30 to 32, above the old 28.8,
+and most of the apparent gain of the round 5 arms shrinks.
+
 ## Results
 
 To be added.

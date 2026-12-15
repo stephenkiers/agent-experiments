@@ -1,30 +1,41 @@
 # Overnight run: status
 
-Spent $79.24 of the $120 cap.
+Spent $108.33 of the $120 cap.
 
-- 22:43 round 4 (Codex askers) started at commit 685e3aaf03; cap $120, spent $70.19
-- 22:48 done stage 1 twox strict r1: {"complete": true, "surfaced_top20": 14, "surfaced_all": 18, "questions": 42, "cost_usd": 0.3896}
-- 22:48 done stage 1 mix strict r1: {"complete": true, "surfaced_top20": 15, "surfaced_all": 25, "questions": 53, "cost_usd": 0.5669}
-- 22:55 done stage 1 panelx strict r1: {"complete": true, "surfaced_top20": 12, "surfaced_all": 25, "questions": 55, "cost_usd": 0.5149}
-- 22:56 done stage 1 secondx strict r1: {"complete": true, "surfaced_top20": 11, "surfaced_all": 21, "questions": 47, "cost_usd": 0.4634}
-- 22:57 done stage 1 two strict r2: {"complete": true, "surfaced_top20": 14, "surfaced_all": 23, "questions": 41, "cost_usd": 0.5253}
-- 22:58 done stage 1 twox strict r2: {"complete": true, "surfaced_top20": 10, "surfaced_all": 14, "questions": 37, "cost_usd": 0.3554}
-- 23:00 done stage 1 mix strict r2: {"complete": true, "surfaced_top20": 15, "surfaced_all": 23, "questions": 47, "cost_usd": 0.5161}
-- 23:06 done stage 1 panelx strict r2: {"complete": true, "surfaced_top20": 11, "surfaced_all": 20, "questions": 55, "cost_usd": 0.519}
-- 23:07 done stage 1 secondx strict r2: {"complete": true, "surfaced_top20": 12, "surfaced_all": 20, "questions": 44, "cost_usd": 0.4485}
-- 23:08 done stage 1 two strict r3: {"complete": true, "surfaced_top20": 12, "surfaced_all": 20, "questions": 40, "cost_usd": 0.5174}
-- 23:10 done stage 1 twox strict r3: {"complete": true, "surfaced_top20": 13, "surfaced_all": 16, "questions": 34, "cost_usd": 0.3585}
-- 23:11 done stage 1 mix strict r3: {"complete": true, "surfaced_top20": 15, "surfaced_all": 25, "questions": 52, "cost_usd": 0.5493}
-- 23:18 done stage 1 panelx strict r3: {"complete": true, "surfaced_top20": 12, "surfaced_all": 25, "questions": 53, "cost_usd": 0.5494}
-- 23:18 done stage 1 secondx strict r3: {"complete": true, "surfaced_top20": 16, "surfaced_all": 23, "questions": 46, "cost_usd": 0.4793}
-- 23:20 done stage 1 two strict r4: {"complete": true, "surfaced_top20": 15, "surfaced_all": 19, "questions": 28, "cost_usd": 0.4266}
-- 23:21 done stage 1 twox strict r4: {"complete": true, "surfaced_top20": 11, "surfaced_all": 16, "questions": 42, "cost_usd": 0.3756}
-- 23:23 done stage 1 mix strict r4: {"complete": true, "surfaced_top20": 12, "surfaced_all": 20, "questions": 41, "cost_usd": 0.4222}
-- 23:30 done stage 1 panelx strict r4: {"complete": false, "cost_usd": 0.3384, "stopped": "Codex asker 5 gave no answer in round2; the run is abandoned, not scored short-handed"}
-- 23:30 done stage 1 secondx strict r4: {"complete": false, "cost_usd": 0.3034, "stopped": "Codex asker 2 gave no answer in round2; the run is abandoned, not scored short-handed"}
-- 23:32 done stage 1 two strict r5: {"complete": true, "surfaced_top20": 14, "surfaced_all": 22, "questions": 32, "cost_usd": 0.4156}
-- 23:32 done stage 1 twox strict r5: {"complete": false, "cost_usd": 0, "stopped": "Codex asker 1 gave no answer in round1; the run is abandoned, not scored short-handed"}
-- 23:33 done stage 1 mix strict r5: {"complete": false, "cost_usd": 0.008, "stopped": "Codex asker 2 gave no answer in round1; the run is abandoned, not scored short-handed"}
-- 23:33 done stage 1 panelx strict r5: {"complete": false, "cost_usd": 0, "stopped": "Codex asker 1 gave no answer in round1; the run is abandoned, not scored short-handed"}
-- 23:33 done stage 1 secondx strict r5: {"complete": false, "cost_usd": 0.0103, "stopped": "Codex asker 1 gave no answer in round1; the run is abandoned, not scored short-handed"}
-- 23:33 round 4 finished; spent $79.24
+- 23:42 round 5 (lens count, gap seat, future lens) started at commit b59fdfcba0; cap $120, spent $79.24
+- 23:44 done stage 1 lens2 strict r1: {"complete": true, "surfaced_top20": 17, "surfaced_all": 21, "questions": 43, "cost_usd": 0.5508}
+- 23:45 done stage 1 lens3 strict r1: {"complete": true, "surfaced_top20": 17, "surfaced_all": 24, "questions": 43, "cost_usd": 0.5968}
+- 23:47 done stage 1 lens7 strict r1: {"complete": true, "surfaced_top20": 15, "surfaced_all": 31, "questions": 55, "cost_usd": 1.0379}
+- 23:47 done stage 1 gapseat strict r1: {"complete": true, "surfaced_top20": 22, "surfaced_all": 33, "questions": 53, "cost_usd": 0.9381}
+- 23:50 done stage 1 gapseat_odd strict r1: {"complete": true, "surfaced_top20": 19, "surfaced_all": 32, "questions": 53, "cost_usd": 1.0083}
+- 23:50 done stage 1 futurelens strict r1: {"complete": true, "surfaced_top20": 22, "surfaced_all": 30, "questions": 45, "cost_usd": 0.7771}
+- 23:51 done stage 1 futurelens_plus strict r1: {"complete": true, "surfaced_top20": 16, "surfaced_all": 33, "questions": 53, "cost_usd": 0.9105}
+- 23:51 done stage 1 lens2 strict r2: {"complete": true, "surfaced_top20": 16, "surfaced_all": 22, "questions": 39, "cost_usd": 0.5079}
+- 23:51 done stage 1 lens3 strict r2: {"complete": true, "surfaced_top20": 19, "surfaced_all": 26, "questions": 46, "cost_usd": 0.6319}
+- 23:55 done stage 1 lens7 strict r2: {"complete": true, "surfaced_top20": 17, "surfaced_all": 35, "questions": 54, "cost_usd": 1.118}
+- 23:55 done stage 1 gapseat strict r2: {"complete": true, "surfaced_top20": 19, "surfaced_all": 35, "questions": 54, "cost_usd": 1.0164}
+- 23:56 done stage 1 gapseat_odd strict r2: {"complete": true, "surfaced_top20": 20, "surfaced_all": 33, "questions": 53, "cost_usd": 0.9775}
+- 23:56 done stage 1 futurelens strict r2: {"complete": true, "surfaced_top20": 18, "surfaced_all": 31, "questions": 55, "cost_usd": 0.84}
+- 00:02 done stage 1 futurelens_plus strict r2: {"complete": true, "surfaced_top20": 16, "surfaced_all": 32, "questions": 55, "cost_usd": 1.1812}
+- 00:02 done stage 1 lens2 strict r3: {"complete": true, "surfaced_top20": 16, "surfaced_all": 20, "questions": 27, "cost_usd": 0.2937}
+- 00:02 done stage 1 lens3 strict r3: {"complete": true, "surfaced_top20": 17, "surfaced_all": 21, "questions": 32, "cost_usd": 0.4717}
+- 00:02 done stage 1 lens7 strict r3: {"complete": true, "surfaced_top20": 19, "surfaced_all": 35, "questions": 52, "cost_usd": 1.0154}
+- 00:02 done stage 1 gapseat strict r3: {"complete": true, "surfaced_top20": 19, "surfaced_all": 36, "questions": 53, "cost_usd": 0.981}
+- 00:02 done stage 1 gapseat_odd strict r3: {"complete": true, "surfaced_top20": 20, "surfaced_all": 33, "questions": 55, "cost_usd": 0.9084}
+- 00:05 done stage 1 futurelens strict r3: {"complete": true, "surfaced_top20": 16, "surfaced_all": 27, "questions": 55, "cost_usd": 0.8106}
+- 00:06 done stage 1 futurelens_plus strict r3: {"complete": true, "surfaced_top20": 19, "surfaced_all": 34, "questions": 54, "cost_usd": 0.9291}
+- 00:06 done stage 1 lens2 strict r4: {"complete": true, "surfaced_top20": 18, "surfaced_all": 21, "questions": 37, "cost_usd": 0.5099}
+- 00:06 done stage 1 lens3 strict r4: {"complete": true, "surfaced_top20": 16, "surfaced_all": 27, "questions": 47, "cost_usd": 0.6429}
+- 00:09 done stage 1 lens7 strict r4: {"complete": true, "surfaced_top20": 18, "surfaced_all": 32, "questions": 55, "cost_usd": 1.0107}
+- 00:09 done stage 1 gapseat strict r4: {"complete": true, "surfaced_top20": 19, "surfaced_all": 31, "questions": 54, "cost_usd": 0.9245}
+- 00:09 done stage 1 gapseat_odd strict r4: {"complete": true, "surfaced_top20": 21, "surfaced_all": 31, "questions": 49, "cost_usd": 0.8672}
+- 00:10 done stage 1 futurelens strict r4: {"complete": true, "surfaced_top20": 18, "surfaced_all": 32, "questions": 51, "cost_usd": 0.8419}
+- 00:14 done stage 1 futurelens_plus strict r4: {"complete": true, "surfaced_top20": 16, "surfaced_all": 30, "questions": 55, "cost_usd": 0.9831}
+- 00:14 done stage 1 lens2 strict r5: {"complete": true, "surfaced_top20": 15, "surfaced_all": 21, "questions": 36, "cost_usd": 0.4795}
+- 00:14 done stage 1 lens3 strict r5: {"complete": true, "surfaced_top20": 15, "surfaced_all": 24, "questions": 44, "cost_usd": 0.5977}
+- 00:16 done stage 1 lens7 strict r5: {"complete": true, "surfaced_top20": 20, "surfaced_all": 32, "questions": 54, "cost_usd": 1.0364}
+- 00:16 done stage 1 gapseat strict r5: {"complete": true, "surfaced_top20": 20, "surfaced_all": 34, "questions": 54, "cost_usd": 1.0157}
+- 00:17 done stage 1 gapseat_odd strict r5: {"complete": true, "surfaced_top20": 20, "surfaced_all": 29, "questions": 52, "cost_usd": 0.9456}
+- 00:18 done stage 1 futurelens strict r5: {"complete": true, "surfaced_top20": 19, "surfaced_all": 30, "questions": 54, "cost_usd": 0.8434}
+- 00:20 done stage 1 futurelens_plus strict r5: {"complete": true, "surfaced_top20": 16, "surfaced_all": 32, "questions": 55, "cost_usd": 0.8844}
+- 00:20 round 5 finished; spent $108.33
