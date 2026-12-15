@@ -32,6 +32,20 @@ ARMS = {"one": "One asker.", "one55": "One asker, told to use every question it 
                   "must find what it missed; all six lists merged. Follow-ups as `five`.",
         "second": "As `critic`, but the five are told neutrally that another developer wrote the draft "
                   "and are asked to add what is missing."}
+ARMS.update({
+    "two": "Two plain askers working apart, both Claude Sonnet; lists merged.",
+    "twox": "Two plain askers working apart, both Codex; lists merged.",
+    "mix": "Two plain askers working apart, one Claude Sonnet and one Codex; lists merged.",
+    "panelx": "As `panel`, with Codex as all five askers.",
+    "secondx": "As `second`, but the five who add to the Sonnet draft are Codex."})
+MODELS = {"two": [ASKER] * 2, "twox": ["codex"] * 2, "mix": [ASKER, "codex"], "panelx": ["codex"] * 5,
+          "secondx": ["codex"] * 5}  # asker i of the arm; arms not listed use ASKER throughout. Merging is always ASKER.
+
+
+def model_of(arm, i):
+    return MODELS[arm][i - 1] if arm in MODELS else ASKER
+
+
 PERSONA_DIR = c.ROOT / "harness" / "ch2" / "personas"
 PERSONA_SETS = {
     "panelpicked": ["uncle-bob", "contrarian-carl", "danielle-designer", "tara-typesafe", "know-it-all-nigel"],
@@ -81,6 +95,7 @@ that are missing from the list. Do not repeat theirs.
 
 Write the missing questions, most important first, at most {limit}. Reply with only a JSON array of strings.""",
 }
+ADD["secondx"] = ADD["second"]
 
 BASE = """You are a software developer. A client has sent the request below and you will build it.
 Before you build, you may put questions to the client. The client is a busy volunteer: they will
@@ -134,7 +149,9 @@ def views(arm):
         return [USE_ALL]
     if arm == "checklist":
         return [CHECKLIST]
-    if arm in ("five", "critic", "second"):
+    if arm in ("two", "twox", "mix"):
+        return [""] * 2
+    if arm in ("five", "critic", "second", "secondx"):
         return [""] * 5
     if arm in PERSONA_SETS:
         return [PERSONA_VIEW.format(p=(PERSONA_DIR / f"{n}.md").read_text().strip()) for n in PERSONA_SETS[arm]]
@@ -161,13 +178,13 @@ def round_of(arm, ask_text, limit, calls, label):
         lists.append(strings(value, limit))
         draft = "\n".join(f"- {q}" for q in lists[0])
         for i in range(1, 6):
-            value, recs = c.ask_json(base("", limit) + "\n" + ADD[arm].format(draft=draft, limit=limit), ASKER,
+            value, recs = c.ask_json(base("", limit) + "\n" + ADD[arm].format(draft=draft, limit=limit), model_of(arm, i),
                                      what=f"s1-{arm}-{label}-adder{i}")
             calls += recs
             lists.append(strings(value, limit))
     else:
         for i, view in enumerate(views(arm), 1):
-            value, recs = c.ask_json(base(view.replace("{limit}", str(limit)), limit) + "\n" + ask_text, ASKER, what=f"s1-{arm}-{label}-asker{i}")
+            value, recs = c.ask_json(base(view.replace("{limit}", str(limit)), limit) + "\n" + ask_text, model_of(arm, i), what=f"s1-{arm}-{label}-asker{i}")
             calls += recs
             lists.append(strings(value, limit))
     if len(lists) == 1:
@@ -226,7 +243,7 @@ about and revealed (a decision revealed but not asked about is a leak). `summary
       "answerer_model": answerer.MODEL, "first": FIRST, "follow": FOLLOW,
       "prompts": {"base": BASE, "use_all": USE_ALL, "checklist": CHECKLIST, "one_view": ONE_VIEW, "first": FIRST_ASK,
                   "persona_view": PERSONA_VIEW, "persona_set": PERSONA_SETS.get(arm), "char_view": CHAR_VIEW,
-                  "characters": CHARACTERS if arm == "panelchar" else None, "add": ADD.get(arm),
+                  "characters": CHARACTERS if arm == "panelchar" else None, "add": ADD.get(arm), "asker_models": MODELS.get(arm),
                   "follow": FOLLOW_ASK, "merge": MERGE, "answerer_rules": answerer.RULES,
                   "answerer_broad": answerer.BROAD[mode], "marker": answerer.MARKER}})
     calls, rows, raw = [], [], {}

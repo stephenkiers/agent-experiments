@@ -9,7 +9,7 @@ import json, statistics, collections
 import common as c
 import stage1, summary
 
-ARMS = ["five", "one55", "panel", "panelchar", "panelbest", "panelpicked", "panelworst", "critic", "second"]
+ARMS = ["five", "one55", "panel", "panelchar", "panelbest", "panelpicked", "panelworst", "critic", "second", "two", "twox", "mix", "panelx", "secondx"]
 
 
 def runs():
@@ -27,7 +27,9 @@ def runs():
 def names(arm):
     if arm in stage1.PERSONA_SETS:
         return stage1.PERSONA_SETS[arm]
-    if arm in ("critic", "second"):
+    if arm in ("two", "twox", "mix"):
+        return [f"asker {i} ({m})" for i, m in enumerate(stage1.MODELS[arm], 1)]
+    if arm in ("critic", "second", "secondx"):
         return ["draft"] + [f"adder {i}" for i in range(1, 6)]
     if arm == "five":
         return [f"asker {i}" for i in range(1, 6)]

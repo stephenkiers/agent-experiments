@@ -92,8 +92,62 @@ def quick(cmd, cwd):
     return code, result, err, round(time.time() - start, 1)
 
 
+CODEX_BOX = """(version 1)
+(allow default)
+(deny file-read* file-write* (subpath "{home}") (subpath "/Volumes"))
+(allow file-read-metadata (literal "{home}"))
+(allow file-read* (subpath "{home}/.codex") (subpath "{home}/.nvm"))
+(allow file-write* (subpath "{home}/.codex"))
+"""
+
+
+def ask_codex(prompt, what, tries=3):
+    """One Codex call in an empty folder. A macOS sandbox profile hides the home folder (all but
+    Codex's own settings and the Node install it runs on) and other volumes, and Codex's own
+    read-only sandbox is on as well. No cost is reported, so none is charged: it is billed to the
+    Codex account. The model is the one in the Codex settings unless BENCH_CODEX_MODEL is set."""
+    home = os.path.expanduser("~")
+    rec = {}
+    for _ in range(tries):
+        with tempfile.TemporaryDirectory() as empty:
+            last = os.path.join(empty, "last.txt")
+            cmd = ["sandbox-exec", "-p", CODEX_BOX.format(home=home), "codex", "exec", "-s", "read-only",
+                   "--skip-git-repo-check", "--ephemeral", "--ignore-rules", "--json", "-o", last]
+            if os.environ.get("BENCH_CODEX_MODEL"):
+                cmd += ["-m", os.environ["BENCH_CODEX_MODEL"]]
+            start = time.time()
+            proc = subprocess.Popen(cmd + ["-"], cwd=empty, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, start_new_session=True)
+            try:
+                out, err = proc.communicate(prompt, timeout=ASK_TIMEOUT * 2)
+                code = proc.returncode
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                out, err = proc.communicate()
+                code, err = -9, (err or "") + "\ntimed out"
+            text = open(last).read() if os.path.exists(last) else ""
+        events = []
+        for line in (out or "").splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                pass
+        kinds = [e.get("item", {}).get("type") for e in events if e.get("type") == "item.completed"]
+        usage = next((e.get("usage") for e in reversed(events) if e.get("type") == "turn.completed"), None)
+        charge(what, 0)
+        rec = {"what": what, "model": "codex:" + (os.environ.get("BENCH_CODEX_MODEL") or "settings default"),
+               "exit_code": code, "wall_seconds": round(time.time() - start, 1), "cost_usd": 0, "usage": usage,
+               "commands_tried": sum(1 for k in kinds if k not in ("agent_message", "reasoning")),
+               "text": text, "stderr_tail": (err or "")[-500:] if code else ""}
+        if rec["text"]:
+            break
+    return rec["text"], rec
+
+
 def ask(prompt, model, system=None, what="call", budget="2", tries=3):
     """One model call with no tools, in an empty folder. Returns (text, record)."""
+    if model == "codex":
+        return ask_codex(prompt if not system else system + "\n\n" + prompt, what, tries)
     room(0.05)
     cmd = ["claude", "-p", prompt, "--model", model, "--restricted", "--tools", "",
            "--strict-mcp-config", "--disable-slash-commands", "--permission-prompts", "none",
