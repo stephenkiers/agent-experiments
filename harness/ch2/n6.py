@@ -48,7 +48,10 @@ def build(record, rep):
         return stage2.run(arm, rep, extra=extra)
     extra = {"prepare": stored(rep), "what": "One change from the `panelnames` builds: the builder is Haiku. "
              f"The record is the one run `{NAMES_RUNS[rep]}` built from, not asked again."}
-    return stage2.run(arm, rep, NAMES_RUNS[rep], extra=extra)
+    # stage2 first copies the stage 1 transcript the stored build started from; `prepare` then
+    # replaces it with that build's full record
+    source = json.loads((c.RUNS / NAMES_RUNS[rep] / "manifest.json").read_text())["source_run"]
+    return stage2.run(arm, rep, source, extra=extra)
 
 
 def fix(record, rep, first):
