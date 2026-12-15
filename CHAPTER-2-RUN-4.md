@@ -73,19 +73,21 @@ standing context is about 12,000 tokens; the experimenter's Codex settings did n
 
 ## Results
 
-Runs 0131 and 0135 to 0158. The round is incomplete: the Codex account reached its usage limit
-during repeat 4. Six runs were abandoned with no score (repeat 4 of `panelx` and `secondx`, repeat 5
-of all four Codex arms). Rerunning `cross_run.py` fills those gaps. Claude cost of the round: about $10.
+Runs 0131, 0135 to 0158 and 0211 to 0216. The Codex account reached its usage limit during repeat
+4, and six runs were abandoned with no score (repeat 4 of `panelx` and `secondx`, repeat 5 of all
+four Codex arms). They were rerun the next day after the limit reset (0211 to 0216), with nothing
+changed. All 25 runs are now scored. Claude cost of the round: about $13.
 
 | Arm | Askers | Repeats | Surfaced of 40, each repeat | Mean | Range |
 |---|---|---|---|---|---|
 | `two` | two Sonnet | 5 | 22, 23, 20, 19, 22 | 21.2 | 19 to 23 |
-| `twox` | two Codex | 4 | 18, 14, 16, 16 | 16.0 | 14 to 18 |
-| `mix` | one Sonnet, one Codex | 4 | 25, 23, 25, 20 | 23.2 | 20 to 25 |
-| `panelx` | five viewpoints, all Codex | 3 | 25, 20, 25 | 23.3 | 20 to 25 |
-| `secondx` | Sonnet draft, five Codex adders | 3 | 21, 20, 23 | 21.3 | 20 to 23 |
+| `twox` | two Codex | 5 | 18, 14, 16, 16, 16 | 16.0 | 14 to 18 |
+| `mix` | one Sonnet, one Codex | 5 | 25, 23, 25, 20, 20 | 22.6 | 20 to 25 |
+| `panelx` | five viewpoints, all Codex | 5 | 25, 20, 25, 29, 29 | 25.6 | 20 to 29 |
+| `secondx` | Sonnet draft, five Codex adders | 5 | 21, 20, 23, 23, 21 | 21.6 | 20 to 23 |
 
-For reference, from round 3: `panel` (five viewpoints, all Sonnet) 28.8; `second` (Sonnet draft,
+For reference, from round 3: `panel` (five viewpoints, all Sonnet) 28.8
+(30.8 in five later repeats, see round 5); `second` (Sonnet draft,
 five Sonnet adders) 25.4; one Sonnet asker 20.3.
 
 What each asker surfaced in round 1, mean per run. "Alone" means no other asker in the run surfaced it.
@@ -94,13 +96,13 @@ What each asker surfaced in round 1, mean per run. "Alone" means no other asker 
 |---|---|---|---|
 | `two` | Sonnet 1 | 16.2 | 1.8 |
 | `two` | Sonnet 2 | 16.4 | 2.0 |
-| `twox` | Codex 1 | 12.8 | 0.5 |
-| `twox` | Codex 2 | 14.5 | 2.2 |
-| `mix` | Sonnet | 17.5 | 6.2 |
-| `mix` | Codex | 14.0 | 2.8 |
+| `twox` | Codex 1 | 13.0 | 0.4 |
+| `twox` | Codex 2 | 14.6 | 2.0 |
+| `mix` | Sonnet | 17.0 | 6.2 |
+| `mix` | Codex | 13.6 | 2.8 |
 
-In `secondx` the Sonnet draft surfaced 12.3 decisions alone per run; the five Codex adders together
-surfaced about 1.3 alone.
+In `secondx` the Sonnet draft surfaced 11.6 decisions alone per run; the five Codex adders together
+surfaced about 1.6 alone.
 
 ## Predictions against results
 
@@ -108,24 +110,30 @@ surfaced about 1.3 alone.
 |---|---|---|
 | `two` 21 to 23 | 21.2 | yes |
 | `twox` within 2 of `two` | 16.0, which is 5.2 lower | no |
-| `mix` 1 to 2 above the better same-family pair | 23.2, which is 2.0 above `two` | yes, narrowly |
-| `panelx` within 2 of 28.8 | 23.3 | no |
-| `secondx` 26 to 27 | 21.3 | no |
+| `mix` 1 to 2 above the better same-family pair | 22.6, which is 1.4 above `two` | yes, inside the spread |
+| `panelx` within 2 of 28.8 | 25.6 | no |
+| `secondx` 26 to 27 | 21.6 | no |
 
 ## Readings
 
 - On this task Codex, as set up here, is a weaker asker than Sonnet: two Codex askers surfaced 16.0
-  against 21.2 for two Sonnet askers, and five Codex viewpoints 23.3 against 28.8 for five Sonnet.
-- Mixing still helped. One Sonnet plus one Codex (23.2) beat two Sonnet (21.2), though the Codex
-  asker alone is weaker. The two families overlap less: in `mix` the two askers surfaced 9.0
+  against 21.2 for two Sonnet askers, and five Codex viewpoints 25.6 against 28.8 for five Sonnet.
+- Mixing may have helped a little. One Sonnet plus one Codex (22.6) came out above two Sonnet
+  (21.2), though the Codex asker alone is weaker; with all five repeats the gap fell from 2.0 to
+  1.4, which is noise by this bench's own rule. The two families overlap less: in `mix` the two askers surfaced 9.0
   decisions alone between them, against 3.8 in `two`.
 - The gain is small next to changing the lens. Five Sonnet viewpoints (28.8) beat every arm here.
+- Viewpoints helped Codex as they helped Sonnet: five Codex viewpoints (25.6) against two plain
+  Codex askers (16.0). The last two `panelx` repeats, run a day later, both scored 29.
 - Codex adders on a Sonnet draft added almost nothing, the same pattern as Sonnet adders in round 3.
 
 ## Cautions
 
-- Three to five repeats, ranges of 4 to 5: the 2.0 gap between `mix` and `two` is inside the spread.
-  The 5-point gaps are not.
+- Five repeats, ranges of 4 to 9: the 1.4 gap between `mix` and `two` is inside the spread. The
+  5-point gaps are not.
+- Six of the 25 runs were made a day later than the rest. Round 5 found the Sonnet `panel` baseline
+  moved by 2.0 between days, so the late `panelx` repeats (29, 29 against 25, 20, 25) may partly
+  be that.
 - "Codex" here means the account's default model at high reasoning, with web and shell off, and a
   prompt written for and tuned on Claude. A different Codex model or prompt may do better.
 - The merger, client simulator and marker are all Claude. A Claude merger may favour Claude-style

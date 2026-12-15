@@ -193,18 +193,19 @@ One product and asking only; differences under about 2 are noise.
 
 ## Fourth round (`CHAPTER-2-RUN-4.md`): a second model family as asker
 
-Incomplete: the Codex account hit its usage limit; 19 of 25 runs scored.
+All 25 runs scored; six were rerun a day later after the Codex account's usage limit reset.
 
 | Arm | Mean surfaced of 40 | Repeats |
 |---|---|---|
 | two Sonnet askers | 21.2 | 5 |
-| two Codex askers | 16.0 | 4 |
-| one Sonnet, one Codex | 23.2 | 4 |
-| five viewpoints, all Codex | 23.3 | 3 |
-| Sonnet draft, five Codex adders | 21.3 | 3 |
+| two Codex askers | 16.0 | 5 |
+| one Sonnet, one Codex | 22.6 | 5 |
+| five viewpoints, all Codex | 25.6 | 5 |
+| Sonnet draft, five Codex adders | 21.6 | 5 |
 
-Reading: Codex alone asked worse than Sonnet here, yet a mixed pair beat a Sonnet pair by 2.0
-(inside the spread) because the two families overlapped less. Five Sonnet viewpoints (28.8) still
+Reading: Codex alone asked worse than Sonnet here, and a mixed pair came out 1.4 above a Sonnet pair,
+which is inside the noise, though the two families did overlap less. Viewpoints helped Codex too
+(25.6 against 16.0 for two plain Codex askers). Five Sonnet viewpoints (28.8) still
 beat every arm with Codex in it.
 
 ## Fifth round (`CHAPTER-2-RUN-5.md`): how many lenses, and a seat that looks for gaps

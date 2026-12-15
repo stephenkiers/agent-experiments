@@ -1,11 +1,12 @@
 # Overnight run: status
 
-Spent $4.10 of the $40 cap.
+Spent $2.85 of the $40 cap.
 
-- 00:21 round 5 baseline check started at commit c981efdfd8; cap $40, spent $0.00
-- 00:25 done stage 1 panel strict r6: {"complete": true, "surfaced_top20": 18, "surfaced_all": 32, "questions": 49, "cost_usd": 0.8194}
-- 00:25 done stage 1 panel strict r7: {"complete": true, "surfaced_top20": 16, "surfaced_all": 30, "questions": 50, "cost_usd": 0.8112}
-- 00:25 done stage 1 panel strict r8: {"complete": true, "surfaced_top20": 18, "surfaced_all": 30, "questions": 48, "cost_usd": 0.774}
-- 00:25 done stage 1 panel strict r9: {"complete": true, "surfaced_top20": 16, "surfaced_all": 32, "questions": 52, "cost_usd": 0.8419}
-- 00:29 done stage 1 panel strict r10: {"complete": true, "surfaced_top20": 17, "surfaced_all": 30, "questions": 51, "cost_usd": 0.8527}
-- 00:29 round 5 baseline check finished; spent $4.10
+- 03:41 round 4 (Codex askers) started at commit 3b045d0d99; cap $40, spent $0.00
+- 03:48 done stage 1 panelx strict r4: {"complete": true, "surfaced_top20": 19, "surfaced_all": 29, "questions": 52, "cost_usd": 0.627}
+- 03:48 done stage 1 secondx strict r4: {"complete": true, "surfaced_top20": 13, "surfaced_all": 23, "questions": 42, "cost_usd": 0.4647}
+- 03:50 done stage 1 twox strict r5: {"complete": true, "surfaced_top20": 10, "surfaced_all": 16, "questions": 36, "cost_usd": 0.3515}
+- 03:50 done stage 1 mix strict r5: {"complete": true, "surfaced_top20": 13, "surfaced_all": 20, "questions": 38, "cost_usd": 0.4221}
+- 03:58 done stage 1 panelx strict r5: {"complete": true, "surfaced_top20": 14, "surfaced_all": 29, "questions": 55, "cost_usd": 0.5555}
+- 03:58 done stage 1 secondx strict r5: {"complete": true, "surfaced_top20": 12, "surfaced_all": 21, "questions": 41, "cost_usd": 0.431}
+- 03:58 round 4 finished; spent $2.85
