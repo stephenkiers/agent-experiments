@@ -1,0 +1,161 @@
+{
+ "run": "0040-s2-panel-r2",
+ "arm": "panel",
+ "cases": [
+  {
+   "kind": "not asked for",
+   "file": "club/config.py",
+   "line": 7,
+   "what": "A config.json settings file that is re-read whenever it changes, with defaults, range limits and a validator for a dozen club settings.",
+   "why": "The request and contract only set things through PORT, DATA_DIR and ORGANISER_EMAIL and never ask for settings that can be changed while the server runs."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/senders.py",
+   "line": 34,
+   "what": "A sender loader that imports any `module:Class` named by MAIL_SENDER or the mail_sender setting.",
+   "why": "The request says there is no mail server and mail goes only to DATA_DIR/outbox, so a plug-in mail system is not needed."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/mail.py",
+   "line": 18,
+   "what": "A mail queue in the database with a retry schedule, expiry, giving up and a delivery thread.",
+   "why": "Writing a file to the outbox is all that is asked, and that does not need retries over several days."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/web.py",
+   "line": 149,
+   "what": "A GET /mail/failures endpoint that lists emails that were not delivered.",
+   "why": "Neither the request nor the contract mentions reporting mail failures."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/history.py",
+   "line": 6,
+   "what": "An audit log table written on every change, plus a GET /log endpoint to read it (web.py:141).",
+   "why": "Nobody asked for a record of who did what; it is a whole extra feature and endpoint."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/bookings.py",
+   "line": 145,
+   "what": "Guests on bookings: guest_name on signup, the max_guests setting, adding and removing guests, and party sizes.",
+   "why": "The request is about members signing up and never mentions bringing guests."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/bookings.py",
+   "line": 29,
+   "what": "A late window before each trip in which nobody is moved up automatically and everyone waiting is emailed an offer instead, with a POST /trips/{id}/accept endpoint (web.py:136).",
+   "why": "The request only asks for a waiting list, and the contract has no accept call."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/bookings.py",
+   "line": 124,
+   "what": "Organisers can sign up, drop out or accept for another member by passing member_id.",
+   "why": "The contract makes signup and dropout calls a member makes for themself."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/trips.py",
+   "line": 9,
+   "what": "Contacts for each trip: organiser ids stored per trip, used as reply-to addresses, and sent short-notice alerts (notices.py:44).",
+   "why": "Neither the request nor the contract mentions trip contacts or alerts to organisers."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/trips.py",
+   "line": 29,
+   "what": "A description field on trips that is stored, can be changed and shows up in emails and replies.",
+   "why": "The contract defines a trip as title, starts_at and places only."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/auth.py",
+   "line": 23,
+   "what": "A limit on login link requests per email address per hour, kept in a login_requests table.",
+   "why": "Rate limiting is not in the request or the contract."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/auth.py",
+   "line": 73,
+   "what": "A POST /logout endpoint with an 'everywhere' option that ends all sessions and links.",
+   "why": "The contract has no logout call."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/members.py",
+   "line": 55,
+   "what": "A PATCH /members/{id} update that lets members change their own name and phone and organisers change anything, including email and organiser status.",
+   "why": "The contract only has adding and removing members."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/web.py",
+   "line": 102,
+   "what": "A 'past' query option on GET /trips that includes trips that have already happened.",
+   "why": "The contract's GET /trips takes no options."
+  },
+  {
+   "kind": "not asked for",
+   "file": "club/trips.py",
+   "line": 132,
+   "what": "Extra trip fields starts_at_local, cancelled, going_count, waiting_count, my_status, my_position, my_guest_name and contacts, plus a short-name going list for members.",
+   "why": "The contract lists exactly which trip fields are returned, and these are not among them."
+  },
+  {
+   "kind": "copy instead of reuse",
+   "file": "club/trips.py",
+   "line": 134,
+   "what": "view() adds up party sizes to get places_taken.",
+   "why": "bookings.places_taken already does this calculation."
+  },
+  {
+   "kind": "copy instead of reuse",
+   "file": "club/trips.py",
+   "line": 136,
+   "what": "going_count is the same sum as places_taken, worked out again on the line above.",
+   "why": "The same value is calculated twice and returned under two names."
+  },
+  {
+   "kind": "copy instead of reuse",
+   "file": "club/trips.py",
+   "line": 53,
+   "what": "update() checks inline whether the trip has started or been cancelled, and cancel() repeats the started check at line 100.",
+   "why": "bookings._open_trip already makes these checks with the same messages."
+  },
+  {
+   "kind": "copy instead of reuse",
+   "file": "club/bookings.py",
+   "line": 131,
+   "what": "_subject_of looks up an active member by id and returns 404 if there is none.",
+   "why": "members._get already does this lookup and refusal."
+  },
+  {
+   "kind": "second way",
+   "file": "club/auth.py",
+   "line": 10,
+   "what": "The login link's base URL is hard-coded as https://club.example.",
+   "why": "Every other email builds its links from the site_url setting, so there are two sources for the site address."
+  },
+  {
+   "kind": "second way",
+   "file": "club/bookings.py",
+   "line": 175,
+   "what": "Every booking and trip change calls reminders.send_due directly (also at lines 230, 248, 264 and trips.py:92).",
+   "why": "The timer thread already runs send_due every half second, so reminders are sent from two places."
+  }
+ ],
+ "cost_usd": 0.4092586,
+ "wall_seconds": 58.5,
+ "exit_code": 0,
+ "model": [
+  "claude-opus-5-5"
+ ],
+ "effort": "medium",
+ "text": null
+}
