@@ -101,10 +101,14 @@ CODEX_BOX = """(version 1)
 """
 
 
+CODEX_OFF = ["shell_tool", "apps", "browser_use", "computer_use", "plugins", "sleep_tool", "tool_suggest"]
+
+
 def ask_codex(prompt, what, tries=3):
     """One Codex call in an empty folder. A macOS sandbox profile hides the home folder (all but
     Codex's own settings and the Node install it runs on) and other volumes, and Codex's own
-    read-only sandbox is on as well. No cost is reported, so none is charged: it is billed to the
+    read-only sandbox is on as well. Its web search, shell and the features in CODEX_OFF are switched
+    off: the answer key of this bench is in a public repository. No cost is reported, so none is charged: it is billed to the
     Codex account. The model is the one in the Codex settings unless BENCH_CODEX_MODEL is set."""
     home = os.path.expanduser("~")
     rec = {}
@@ -112,14 +116,15 @@ def ask_codex(prompt, what, tries=3):
         with tempfile.TemporaryDirectory() as empty:
             last = os.path.join(empty, "last.txt")
             cmd = ["sandbox-exec", "-p", CODEX_BOX.format(home=home), "codex", "exec", "-s", "read-only",
-                   "--skip-git-repo-check", "--ephemeral", "--ignore-rules", "--json", "-o", last]
+                   "--skip-git-repo-check", "--ephemeral", "--ignore-rules", "--json", "-o", last,
+                   "-c", 'web_search="disabled"'] + [x for f in CODEX_OFF for x in ("--disable", f)]
             if os.environ.get("BENCH_CODEX_MODEL"):
                 cmd += ["-m", os.environ["BENCH_CODEX_MODEL"]]
             start = time.time()
             proc = subprocess.Popen(cmd + ["-"], cwd=empty, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, start_new_session=True)
             try:
-                out, err = proc.communicate(prompt, timeout=ASK_TIMEOUT * 2)
+                out, err = proc.communicate(prompt, timeout=ASK_TIMEOUT)
                 code = proc.returncode
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
