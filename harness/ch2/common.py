@@ -14,7 +14,8 @@ PROMPTS = ROOT / "harness" / "ch2" / "prompts"
 RUNS = ROOT / "runs" / ("ch2" if PRODUCT == "signup" else f"ch2-{PRODUCT}")
 PRIVATE = ROOT / "private"
 LEDGER = Path(os.environ.get("BENCH_LEDGER", PRIVATE / "ch2-spend.jsonl"))
-CAP = float(os.environ.get("BENCH_CAP", "75"))
+EXP = os.environ.get("BENCH_EXP", "")  # experiment id, e.g. N5: the cap then counts that experiment's spend only
+CAP = float(os.environ.get("BENCH_CAP", "40" if EXP else "75"))
 SETTINGS = ROOT / "harness" / "sandbox-settings.json"
 
 NON_DEFAULT = ([f"F{i}" for i in range(1, 8)] + [f"A{i}" for i in range(1, 8)]
@@ -50,7 +51,8 @@ class CapReached(Exception):
 def spent():
     if not LEDGER.exists():
         return 0.0
-    return sum(json.loads(x).get("usd", 0) for x in LEDGER.read_text().splitlines() if x.strip())
+    rows = [json.loads(x) for x in LEDGER.read_text().splitlines() if x.strip()]
+    return sum(r.get("usd", 0) for r in rows if not EXP or r.get("exp") == EXP)
 
 
 def charge(what, usd):
@@ -58,7 +60,7 @@ def charge(what, usd):
     with open(LEDGER, "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.write(json.dumps({"at": datetime.datetime.now().isoformat(timespec="seconds"),
-                            "what": what, "usd": round(usd or 0, 4)}) + "\n")
+                            "what": what, "usd": round(usd or 0, 4), **({"exp": EXP} if EXP else {})}) + "\n")
 
 
 def room(estimate=0.0):
