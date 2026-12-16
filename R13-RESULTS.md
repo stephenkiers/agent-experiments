@@ -63,3 +63,44 @@ only 4 of 7. sonnet-rerun did not close the gap. **Opus stays the builder for de
 - One run per arm per ticket. The grader is Opus, so it may favour Opus-style code.
 - The R13 arms ran on a quieter machine than the R12 arms.
 - Wave 3 was not run with the R13 arms, because the decision rule can no longer pass.
+
+## After the decision: wave 3 and integration
+
+These are observations from one run, not an experiment. Nothing was compared.
+
+**Wave 3, Opus only.** Both tickets were built by Opus from the integrated wave-2 branch, at the same
+time.
+
+| Ticket | Plan size | Builder report | Wall time | $ | Lines added |
+|---|---|---|---|---|---|
+| 3a (a new plan stage) | 5 commits | DONE | 26 min | 5.80 | 1141 |
+| 3b (a report and an export) | 3 commits | DONE | 22 min | 4.81 | 1100 |
+
+Both minimum checks passed. Neither branch was graded. Both reports listed their deviations from the
+plan, and each deviation was a reasonable call.
+
+**Merging seven branches built in parallel.** The five wave-2 winners and the two wave-3 builds
+were merged into one branch. The full check passed on the first run each time. It was run one
+at a time.
+
+- **Conflicts in a shared doc file were routine.** Each ticket added a section to the same user
+  guide. Keeping every section, in order, settled them by hand in a few minutes.
+- **Two tickets changed one function in opposite ways, and each locked in its own behaviour with a
+  test.** One ticket made escalating a pinned model ID fall back to the plain alias, as its docs said.
+  The other kept the ID unchanged. Both branches passed their own checks. Git showed it only as a
+  text conflict. Choosing one meant changing the other ticket's test.
+- **A ticket that reads another ticket's output guessed the data format, and got it wrong.** The
+  report ticket (3b) reads counts that the plan-stage ticket (3a) stores. They were built at the same
+  time, so 3b guessed the key names and coded fallbacks. None of them matched. Every check passed,
+  including the full check after the merge. The report would have shown two of its three plan
+  counts as blank on every flow, and the third would have been wrong. Only someone reading both
+  diffs together caught it. The fix was three keys and one test that passes the stage's real stored
+  data to the report's reader.
+
+The plans for tickets built in parallel should fix any data format one ticket writes and another
+reads, or the two should be built one after the other. A review of the merged branch against all
+the plans is the backstop: the checks cannot see this kind of miss.
+
+**Worktree disk use.** Each worktree took about 54 MB. Removing each one once its report and
+re-run check were in, and keeping the branch, kept the total under about 1.2 GB.
+

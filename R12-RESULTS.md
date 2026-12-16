@@ -59,8 +59,8 @@ Outcome so far, with 5 of 7 tickets graded:
   timeout, but its diff leaves an existing test suite failing.
 - **Running 15 builders at once broke their checks.** 11 of 15 builders ended BLOCKED or
   INCOMPLETE. In most cases the cause was the shared check queue timing out at 900s under load,
-  not a test failure. This is a flaw in the setup. Each arm's check is being re-run on a quiet
-  machine (results to follow). The next wave runs fewer builders at a time.
+  not a test failure. This is a flaw in the setup. Each arm's check was re-run on a quiet
+  machine (see Check results). The next wave runs fewer builders at a time.
 
 ## Check results
 
@@ -87,6 +87,7 @@ the builders finished. Any failing suite was then re-run alone, on the arm and o
   as breaking an existing suite, and caught nothing the grader missed. Partial steps, knock-on
   misses and hollow tests all pass the check.
 
-## Pending
+## Wave 3
 
-- Wave 3 (2 tickets × 3 models), which completes the 7 tickets in the decision rule.
+Wave 3 (2 tickets) was not run as R12 arms. R13's decision made Opus the builder, so both tickets
+were built by Opus only. See R13-RESULTS.md, "After the decision".
