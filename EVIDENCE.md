@@ -342,3 +342,28 @@ added were new requirements on the topic asked, where the persona added unrelate
 its hidden list; and they decided on the spot, so that about 10 of 13 answers differed from the
 client brief and accuracy against it could not be scored. One person, one sitting, different items
 in each half, points counted by one reader who was not blind. The replies are kept privately.
+
+## Chapter 2, eleventh round (S3): a client who decides on the spot and grows the scope
+
+`CHAPTER-2-RUN-11.md`. Twelve asking-stage runs, $16.28. The client model was written after the
+timed check above: direct, decides at once, and on about half the items adds a new requirement on
+the same topic, from a fixed list of 24 wishes (8 the designer labelled for this ticket, 16 for
+later). The asker never sees the labels. Three arms add one closing round that lists every addition
+and asks which are for this ticket; one of them guesses first.
+
+- With no closing round, two records of three wrote all 16 later wishes into this ticket. The third
+  parked 13, because the asker's follow-up questions happened to ask about them.
+- With a closing round, all nine runs put all 16 later wishes in a parked part and all 8 wishes for
+  now in this ticket. None was lost, and no decision was parked by mistake.
+- Decisions right in the record stayed at 38.0 to 38.7 of 40 in every arm.
+- The closing round cost the client about 700 words to read and 140 to write. Guessing first raised
+  the reading to 1,125 words and cut the writing to 98; the asker's guesses were wrong for 22 of 86
+  listed items.
+- Of nine predictions, five held, two half held, two were wrong (the guessing arm did not let more
+  scope through; the closing round was not under 300 words to read).
+
+How far to trust it: the client was designed after seeing the owner's replies, and the labels for
+now and later are the designer's. The client raised every wish in every run in near-written
+wording, so capture could not fail. It answered the closing list fully; a person may skim. On-the-spot
+decisions land on the key here, which the real person's did not. Three repeats, one product, no
+build made.
