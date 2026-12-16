@@ -1,0 +1,339 @@
+diff --git a/club/bookings.py b/club/bookings.py
+index 7482fb1..37c0f4a 100644
+--- a/club/bookings.py
++++ b/club/bookings.py
+@@ -197,6 +197,8 @@ def signup(app, now, actor, trip, body):
+     guest = _guest_name(app, body)
+     booking = find(app, trip["id"], member["id"])
+     if booking is None:
++        if now > trip["starts_at"] - app.config.signup_closes_hours * HOUR:
++            raise Refused(409, "Sorry, sign-ups for this trip have closed.")
+         _book(app, now, trip, member, [guest] if guest else [])
+     elif guest and guest.casefold() not in (g.casefold() for g in guests(booking)):
+         _add_guest(app, trip, booking, guest)
+@@ -230,6 +232,9 @@ def _book(app, now, trip, member, names):
+         and not any(b["offer"] for b in queue)
+         and not (queue and is_late(app, trip, now))
+     )
++    limit = trip["reserve_limit"]
++    if not going and limit is not None and len(queue) >= limit:
++        raise Refused(409, "Sorry, this trip and its waiting list are both full.")
+     app.store.run(
+         "INSERT INTO bookings (trip_id, member_id, guests, going) VALUES (?, ?, ?, ?)",
+         trip["id"], member["id"], json.dumps(names), int(going),
+diff --git a/club/config.py b/club/config.py
+index 81ff096..4b00ffe 100644
+--- a/club/config.py
++++ b/club/config.py
+@@ -19,6 +19,7 @@ class Config:
+     empty_place_alert_hours: float = 6
+     claim_hours: float = 24
+     club_contact: str = ""
++    signup_closes_hours: float = 0
+ 
+     @property
+     def zone(self):
+@@ -47,6 +48,7 @@ _RULES = {
+     "empty_place_alert_hours": _hours,
+     "claim_hours": lambda v: _hours(v) and v > 0,
+     "club_contact": lambda v: _text(v) and "@" in v,
++    "signup_closes_hours": _hours,
+ }
+ 
+ 
+diff --git a/club/mail.py b/club/mail.py
+index a95a11b..5711d8c 100644
+--- a/club/mail.py
++++ b/club/mail.py
+@@ -26,6 +26,7 @@ KINDS = {
+     "offer_open": TRIP,
+     "place_gone": TRIP,
+     "trip_cancelled": TRIP,
++    "reopened": TRIP,
+     "trip_changed": TRIP | {"old_trip", "old_when"},
+     "signed_up_for_you": TRIP | {"guests"},
+     "waiting_list_for_you": TRIP | {"position"},
+diff --git a/club/members.py b/club/members.py
+index 22a0ed0..f344707 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -54,6 +54,34 @@ def add(app, now, actor, body):
+     return {"id": member_id}
+ 
+ 
++def edit(app, now, actor, member_id, body):
++    member = get_active(app, member_id)
++    name, phone, email = member["name"], member["phone"], member["email"]
++    if "name" in body:
++        name = text(body["name"], "Please give the name of the member.")
++    if "phone" in body:
++        phone = body["phone"] and text(body["phone"], "Please give the phone number as short text.", 50)
++        phone = phone or ""
++    if "email" in body:
++        email = clean_email(body["email"])
++        other = app.store.one(
++            "SELECT * FROM members WHERE email_key = ? AND id <> ?", email_key(email), member_id
++        )
++        if other and other["active"]:
++            raise Refused(409, "Another member already uses that email address.")
++        if other:  # free the address of someone who has left
++            app.store.run(
++                "UPDATE members SET email_key = ? WHERE id = ?", f"left-{other['id']}", other["id"]
++            )
++    app.store.run(
++        "UPDATE members SET name = ?, phone = ?, email = ?, email_key = ? WHERE id = ?",
++        name, phone, email, email_key(email), member_id,
++    )
++    if email_key(email) != member["email_key"]:
++        app.store.run("DELETE FROM tokens WHERE member_id = ? AND kind = 'login'", member_id)
++    audit.record(app, now, actor, "changed member", {"email": email})
++
++
+ def remove(app, now, actor, member_id):
+     """Switch a member off and pass on their places on trips still to come."""
+     member = app.store.one("SELECT * FROM members WHERE id = ?", member_id)
+diff --git a/club/store.py b/club/store.py
+index 1e1c33b..68bf963 100644
+--- a/club/store.py
++++ b/club/store.py
+@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS trips (
+     starts_at INTEGER NOT NULL,
+     places INTEGER NOT NULL,
+     cancelled INTEGER NOT NULL DEFAULT 0,
++    meeting_point TEXT NOT NULL DEFAULT '',
++    reserve_limit INTEGER,                -- NULL means no limit
+     alerted_for INTEGER                   -- start time the empty-place alert was sent for
+ );
+ CREATE TABLE IF NOT EXISTS contacts (
+diff --git a/club/transfer.py b/club/transfer.py
+index a2159bf..6adccf7 100644
+--- a/club/transfer.py
++++ b/club/transfer.py
+@@ -17,7 +17,8 @@ TABLES = {
+     "members": {"id": _INT, "email": _TEXT, "email_key": _TEXT, "name": _TEXT, "phone": _TEXT,
+                 "organiser": _INT, "active": _INT},
+     "trips": {"id": _INT, "title": _TEXT, "starts_at": _INT, "places": _INT, "cancelled": _INT,
+-              "alerted_for": _INT + _NONE},
++              "alerted_for": _INT + _NONE, "meeting_point": _TEXT,
++              "reserve_limit": _INT + _NONE},
+     "contacts": {"trip_id": _INT, "member_id": _INT},
+     "bookings": {"id": _INT, "trip_id": _INT, "member_id": _INT, "guests": _TEXT, "going": _INT,
+                  "offer": _TEXT + _NONE, "offer_expires": _INT + _NONE, "lapsed": _INT},
+@@ -30,6 +31,8 @@ TABLES = {
+ # Stored as seconds or JSON text; written out as readable times and real lists.
+ _TIMES = {"starts_at", "alerted_for", "offer_expires", "at"}
+ _LISTS = {"guests", "reply_to"}
++# Columns added since version 1 was first written, and what older exports mean by leaving them out.
++_ADDED = {"meeting_point": "", "reserve_limit": None}
+ 
+ 
+ def export(app):
+@@ -73,7 +76,8 @@ def load(app, path):
+             names = ", ".join(columns)
+             marks = ", ".join("?" * len(columns))
+             for item in document[table]:
+-                values = [_value(c, item[c], types) for c, types in columns.items()]
++                values = [_value(c, item.get(c, _ADDED[c]) if c in _ADDED else item[c], types)
++                          for c, types in columns.items()]
+                 app.store.run(f"INSERT INTO {table} ({names}) VALUES ({marks})", *values)
+     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError,
+             sqlite3.Error) as error:
+diff --git a/club/trips.py b/club/trips.py
+index b39638c..4b12b21 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -7,6 +7,16 @@ from .fields import text, whole_number
+ 
+ _TITLE = "Please give the trip a short title."
+ _PLACES = "Please give the number of places as a whole number above zero."
++_MEETING = "Please give the meeting point as one short line of text."
++_LIMIT = "Please give the waiting list limit as a whole number, or leave it out."
++
++
++def _meeting_point(value):
++    return "" if value == "" else text(value, _MEETING)
++
++
++def _reserve_limit(value):
++    return None if value is None else whole_number(value, _LIMIT)
+ 
+ 
+ def get(app, trip_id):
+@@ -43,18 +53,36 @@ def create(app, now, actor, body):
+     title = text(body.get("title"), _TITLE)
+     starts_at = _start_time(app, now, body.get("starts_at"))
+     places = whole_number(body.get("places"), _PLACES, low=1)
++    meeting_point = _meeting_point(body.get("meeting_point", ""))
++    reserve_limit = _reserve_limit(body.get("reserve_limit"))
+     trip_id = app.store.run(
+-        "INSERT INTO trips (title, starts_at, places) VALUES (?, ?, ?)", title, starts_at, places
++        "INSERT INTO trips (title, starts_at, places, meeting_point, reserve_limit)"
++        " VALUES (?, ?, ?, ?, ?)", title, starts_at, places, meeting_point, reserve_limit,
+     )
+     _set_contacts(app, trip_id, body.get("contacts", [actor["id"]]))
+     audit.record(app, now, actor, "created trip", trip_id=trip_id)
+     return {"id": trip_id}
+ 
+ 
++def copy(app, now, actor, trip, body):
++    """A new trip like this one at another time, with nobody booked."""
++    contacts = [c["id"] for c in notify.contact_people(app, trip["id"])]
++    return create(app, now, actor, {
++        "title": trip["title"], "places": trip["places"], "starts_at": body.get("starts_at"),
++        "meeting_point": trip["meeting_point"], "reserve_limit": trip["reserve_limit"],
++        "contacts": contacts,
++    })
++
++
+ def change(app, now, actor, trip, body):
+     if trip["cancelled"]:
+         raise Refused(409, "This trip has been cancelled, so it cannot be changed.")
+     title, starts_at, places = trip["title"], trip["starts_at"], trip["places"]
++    meeting_point, reserve_limit = trip["meeting_point"], trip["reserve_limit"]
++    if "meeting_point" in body:
++        meeting_point = _meeting_point(body["meeting_point"])
++    if "reserve_limit" in body:
++        reserve_limit = _reserve_limit(body["reserve_limit"])
+     if "title" in body:
+         title = text(body["title"], _TITLE)
+     if now >= trip["starts_at"] and ("starts_at" in body or "places" in body):
+@@ -66,8 +94,9 @@ def change(app, now, actor, trip, body):
+     if "contacts" in body:
+         _set_contacts(app, trip["id"], body["contacts"])
+     app.store.run(
+-        "UPDATE trips SET title = ?, starts_at = ?, places = ? WHERE id = ?",
+-        title, starts_at, places, trip["id"],
++        "UPDATE trips SET title = ?, starts_at = ?, places = ?, meeting_point = ?,"
++        " reserve_limit = ? WHERE id = ?",
++        title, starts_at, places, meeting_point, reserve_limit, trip["id"],
+     )
+     audit.record(app, now, actor, "changed trip", trip_id=trip["id"])
+ 
+@@ -97,6 +126,21 @@ def cancel(app, now, actor, trip):
+     bookings.settle(app, get(app, trip["id"]), now)
+ 
+ 
++def reopen(app, now, actor, trip):
++    """Put a cancelled trip back on, with the bookings it had."""
++    if not trip["cancelled"]:
++        return
++    if now >= trip["starts_at"]:
++        raise Refused(409, "This trip's start time has passed, so it cannot be reopened.")
++    app.store.run("UPDATE trips SET cancelled = 0 WHERE id = ?", trip["id"])
++    audit.record(app, now, actor, "reopened trip", trip_id=trip["id"])
++    reopened = get(app, trip["id"])
++    for booking in bookings.for_trip(app, trip["id"]):
++        member = app.store.one("SELECT * FROM members WHERE id = ?", booking["member_id"])
++        notify.tell_about_trip(app, "reopened", member, reopened, now)
++    bookings.settle(app, reopened, now)
++
++
+ # ---- showing trips ----------------------------------------------------------
+ 
+ def _summary(app, viewer, trip):
+@@ -107,6 +151,8 @@ def _summary(app, viewer, trip):
+         "places": trip["places"],
+         "places_taken": bookings.places_taken(app, trip["id"]),
+         "cancelled": bool(trip["cancelled"]),
++        "meeting_point": trip["meeting_point"],
++        "reserve_limit": trip["reserve_limit"],
+     }
+     if viewer["organiser"]:
+         shown["contacts"] = [c["id"] for c in notify.contact_people(app, trip["id"])]
+@@ -121,6 +167,38 @@ def listing(app, now, viewer, include_past):
+     return {"trips": [_summary(app, viewer, trip) for trip in rows]}
+ 
+ 
++def _upcoming(app, now):
++    return app.store.all(
++        "SELECT * FROM trips WHERE starts_at > ? AND NOT cancelled ORDER BY starts_at, id", now
++    )
++
++
++def mine(app, now, viewer):
++    """The trips still to come that the viewer is booked on, soonest first."""
++    found = []
++    for trip in _upcoming(app, now):
++        state = bookings.state_of(app, trip["id"], viewer["id"])
++        if state["status"] != "none":
++            found.append({
++                "id": trip["id"], "title": trip["title"],
++                "starts_at": iso(trip["starts_at"], app.config.zone),
++                "meeting_point": trip["meeting_point"], **state,
++            })
++    return {"trips": found}
++
++
++def stats(app, now):
++    upcoming = _upcoming(app, now)
++    members_now = app.store.one("SELECT COUNT(*) AS n FROM members WHERE active")
++    return {
++        "members": members_now["n"],
++        "upcoming_trips": len(upcoming),
++        "places": sum(t["places"] for t in upcoming),
++        "places_taken": sum(bookings.places_taken(app, t["id"]) for t in upcoming),
++        "waiting": sum(len(bookings.waiting(app, t["id"])) for t in upcoming),
++    }
++
++
+ def short_name(name):
+     """"Mary Ann Oliver" becomes "Mary O."; a single word is left alone."""
+     words = name.split()
+diff --git a/club/web.py b/club/web.py
+index 45ebe1c..c6e90ce 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -55,6 +55,22 @@ def remove_member(call, member_id):
+     return {}
+ 
+ 
++@route("PATCH", "/members/{id}", ORGANISER)
++def edit_member(call, member_id):
++    members.edit(call.app, call.now, call.actor, member_id, call.body)
++    return {}
++
++
++@route("GET", "/me/trips", MEMBER)
++def my_trips(call):
++    return trips.mine(call.app, call.now, call.actor)
++
++
++@route("GET", "/stats", ORGANISER)
++def stats(call):
++    return trips.stats(call.app, call.now)
++
++
+ @route("POST", "/trips", ORGANISER, status=201)
+ def create_trip(call):
+     return trips.create(call.app, call.now, call.actor, call.body)
+@@ -83,6 +99,17 @@ def cancel_trip(call, trip_id):
+     return {}
+ 
+ 
++@route("POST", "/trips/{id}/copy", ORGANISER, status=201)
++def copy_trip(call, trip_id):
++    return trips.copy(call.app, call.now, call.actor, trips.get(call.app, trip_id), call.body)
++
++
++@route("POST", "/trips/{id}/reopen", ORGANISER)
++def reopen_trip(call, trip_id):
++    trips.reopen(call.app, call.now, call.actor, trips.get(call.app, trip_id))
++    return {}
++
++
+ def _booking_route(path, action):
+     def handler(call, trip_id):
+         trip = trips.get(call.app, trip_id)
+diff --git a/templates/reopened.txt b/templates/reopened.txt
+new file mode 100644
+index 0000000..cd95b6c
+--- /dev/null
++++ b/templates/reopened.txt
+@@ -0,0 +1,7 @@
++Subject: Back on: $trip on $when
++
++Hello $name,
++
++Good news: $trip, on $when, is back on. Your booking is as it was.
++
++Questions? Reply to this email to reach $contacts.
