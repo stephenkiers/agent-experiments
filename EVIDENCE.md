@@ -367,3 +367,23 @@ now and later are the designer's. The client raised every wish in every run in n
 wording, so capture could not fail. It answered the closing list fully; a person may skim. On-the-spot
 decisions land on the key here, which the real person's did not. Three repeats, one product, no
 build made.
+
+## Chapter 2, twelfth round (S4): letter picks with an "other" escape
+
+`CHAPTER-2-RUN-12.md`. Four asking-stage runs, $9.46. The tenth round's letter-only client, plus
+the right to write "other" and up to 15 words on a seeded 37% of items, a rate built from the
+owner's own forms (first option taken 73% of the time, free text 10%).
+
+- Wrong values in the record fell from 12.0 per run to 2.7 (2, 3, 3). A same-day letter-only run
+  had 12.
+- True values rose from 20.0 to 25.3 of 40. Mixed values rose from 1.0 to 4.0: some wrong values
+  became half right.
+- The client used "other" on 9.6% of items and wrote 313 words a run, against 150 for letters only
+  and 885 for short typed replies, which had about 36 true and none wrong.
+- Most of the wrong values left were on decisions where the escape was closed on every item.
+- Of six predictions, four held, one half held, and the runner's own (that wrong values would not
+  halve) was wrong.
+
+How far to trust it: the 37% is a convention, not a measurement of when the owner types. The
+client always uses the escape when allowed and needed; a person may not. Three repeats and one
+same-day baseline run, one product, no build made.
