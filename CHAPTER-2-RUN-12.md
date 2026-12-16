@@ -120,11 +120,12 @@ What it did not do:
   run; A4 in all three, A2 in two). Wrong plus mixed is 6.7 against 13.0.
 - **It is still well short of answering in words.** S2's free-text styles had about 36 of 40 true
   and 0 wrong; `typed` wrote 885 words a run. `abc_other` at 313 words gets 25.3 true.
-- **The wrong values left are mostly on items where the escape was closed.** Of the 8 wrong values
-  across the three runs, 5 were on decisions none of whose items had the tag or that no item asked
-  about (A2 and D6 in 0313, E2 and F5 in 0314, A5 and C2 in 0315, less E3 which had one tagged
-  item); the client had to pick a letter.
-- "Other" was used in every round, about half of the uses on the guess-plan statements (rounds 4
+- **The wrong values left are mostly where the escape was closed.** Of the 8 wrong values across
+  the three runs, 6 were on decisions that no item asked about or whose items all lacked the tag
+  (A2 and D6 in 0313, E2 and F5 in 0314, A5 and C2 in 0315), so the client had to pick a letter.
+  The other two (E6 in 0314, E3 in 0315) were wrong although "other" was used on an item about
+  them.
+- "Other" was used in every round; 26 of the 41 uses were on the guess-plan statements (rounds 4
   and 5), where `abc` takes option A.
 
 The same-day `abc` run (17 true, 12 wrong, 22 surfaced) is a little below the day-old three (19 to

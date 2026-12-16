@@ -380,7 +380,8 @@ owner's own forms (first option taken 73% of the time, free text 10%).
   became half right.
 - The client used "other" on 9.6% of items and wrote 313 words a run, against 150 for letters only
   and 885 for short typed replies, which had about 36 true and none wrong.
-- Most of the wrong values left were on decisions where the escape was closed on every item.
+- Six of the eight wrong values left were on decisions where the escape was closed on every item
+  or that no item asked about.
 - Of six predictions, four held, one half held, and the runner's own (that wrong values would not
   halve) was wrong.
 
