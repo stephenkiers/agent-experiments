@@ -62,7 +62,31 @@ Outcome so far, with 5 of 7 tickets graded:
   not a test failure. This is a flaw in the setup. Each arm's check is being re-run on a quiet
   machine (results to follow). The next wave runs fewer builders at a time.
 
+## Check results
+
+Each arm's minimum check (lint, typecheck, the test suites its change touches) was re-run after
+the builders finished. Any failing suite was then re-run alone, on the arm and on the base.
+
+| Ticket | Opus | Sonnet | Haiku |
+|---|---|---|---|
+| 2a | pass | pass | pass |
+| 2b | pass | **fail** | pass |
+| 2c | pass | pass | pass |
+| 2d | pass | pass | pass |
+| 2e | pass | pass | pass |
+
+- **One real failure.** 2b Sonnet fails 3 assertions in an existing suite (a resumable stop is
+  recorded as a failed expert). The suite passes on the base. The blind grader had flagged this
+  from the diff alone.
+- **Checks run side by side fail from load, not code.** With 2 checks at once, every 2a–2d
+  build failed. Run alone, 2a Opus passed. Run one at a time while other builders were running,
+  5 more failures appeared: one 900s suite timeout and four timing or process-kill tests. All of
+  them passed when the suite was re-run alone. On a busy machine, a red check is not evidence
+  until it is reproduced alone.
+- **The check adds little beyond the grader here.** It confirmed the one defect the grader rated
+  as breaking an existing suite, and caught nothing the grader missed. Partial steps, knock-on
+  misses and hollow tests all pass the check.
+
 ## Pending
 
-- Re-run minimum checks for all 15 arms.
 - Wave 3 (2 tickets × 3 models), which completes the 7 tickets in the decision rule.
