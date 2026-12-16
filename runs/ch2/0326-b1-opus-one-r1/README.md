@@ -1,0 +1,8 @@
+# B1: builder model against ticket size, `opus` builder, `one`, repeat 1
+
+What the builder knew: the request, the contract and the stored record of the client's answers from
+`runs/ch2/0090-s2-panelboth-r1` (its `ANSWERS.md`). No questions allowed.
+One session built the whole service.
+`build/` is the code as built (its history is in `build-history.txt`), `scores.json` the result of
+every hidden check, `sessions/` the builder's sessions, `judge.json` (when present) a blind read of the
+code by an Opus judge.
