@@ -28,6 +28,7 @@ tested and how far it can be trusted.
 | `harness/` | Scripts that score a build and check the tests themselves. |
 | `runs/NNNN-<name>/` | One folder per run: what it tested, how it was configured, what happened, and its records. |
 | `analysis/` | Scripts and tables that compare runs. Always regenerated from the run folders. |
+| `experiments/pipeline-vs-single-agent/` | Outside the bench: a multi-stage pipeline against one unattended agent on real tickets, with every pair, cost, judge verdict and confounder. |
 
 ## How a run is recorded
 
