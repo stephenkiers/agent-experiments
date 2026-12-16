@@ -130,12 +130,15 @@ code by an Opus judge.
                 prompt = ONE if size == "one" else FIVE.format(i=i, ticket=ticket)
                 rec = run_session.run_session(work, out, prompt, model, None, f"{budget:.2f}", label)
                 r = rec["result"] or {}
-                c.charge(f"{name}-{label}", r.get("total_cost_usd"))
+                # a session killed at the time limit reports no cost: charge its whole limit, an upper bound
+                killed = r.get("total_cost_usd") is None
+                cost = budget if killed else r["total_cost_usd"]
+                c.charge(f"{name}-{label}" + (" (killed; limit charged)" if killed else ""), cost)
             finally:
                 with lock:
                     held.pop(key, None)
             sessions.append({"label": label, "exit_code": rec["exit_code"], "wall_seconds": rec["wall_seconds"],
-                             "cost_usd": r.get("total_cost_usd") or 0, "turns": r.get("num_turns"),
+                             "cost_usd": cost, "cost_is_upper_bound": killed, "turns": r.get("num_turns"),
                              "subtype": r.get("subtype"), "build_change": rec["build_change"]})
         scores = stage2.score(work)
         results = scores.get("results", {})
