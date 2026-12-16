@@ -172,8 +172,8 @@ after every change bought nothing that could be measured. It cost 38% more.
   trees ended 8 lines longer than the `plain` ones, which is inside the spread between builds.
 - **The judge saw no difference and no erosion:** 15, 15, 14 in each arm against 14 at the start.
 - **Tests more than doubled in both arms** (308 lines to 628–790) without being asked for.
-- A tidy session cost about $0.08 and took about 13 seconds per change; the rest of the extra
-  cost was the build sessions themselves costing more in the `tidy` arm's trees.
+- A tidy session cost about $0.08 and took about 13 seconds per change. The 24 of them account
+  for the whole difference in cost between the arms.
 
 ### Predictions
 
