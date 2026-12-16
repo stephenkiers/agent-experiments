@@ -121,3 +121,18 @@ base are too few to show either.
   check C10 forbids any key containing "wait" in a member's view of a trip. The ticket says so
   only by giving the field name.
 - The judge's scores on one tree move by about a point between reads.
+
+## Interrupted, and what changes (written 2026-12-16 before the remaining runs)
+
+Repeat 1 of both arms finished (runs 0317 and 0318). Repeat 2 (runs 0319 and 0320) was stopped by
+hand part-way, at the owner's request, to free the machine for other work; `plain` had reached
+change 4 and `tidy` change 3. Those two runs are kept as stopped and are not scored.
+
+Two departures from the plan above, both decided after seeing repeat 1 and flagged as such:
+
+- **Repeat numbers.** The stopped repeat is redone as repeat 3, so the stopped folders keep their
+  label.
+- **One more repeat than planned.** A `plain` sequence cost $1.38 and a `tidy` one $2.07, about a
+  fifth of what the $8 line allowed for, so a further pair (repeat 4) runs as well if the $35 stop
+  still covers it. That gives three complete pairs where the plan said one or two. The arms,
+  prompts, tickets, checks and predictions are unchanged.
