@@ -388,3 +388,21 @@ owner's own forms (first option taken 73% of the time, free text 10%).
 How far to trust it: the 37% is a convention, not a measurement of when the owner types. The
 client always uses the escape when allowed and needed; a person may not. Three repeats and one
 same-day baseline run, one product, no build made.
+
+## Outside the bench: pipeline against single agent on real tickets
+
+`experiments/pipeline-vs-single-agent/`. Not a bench run: real tickets in real repositories, built
+for real, December 11 to 16. A multi-stage pipeline (flow3: plan panel, build, review rounds, merge
+gate) against one unattended Opus agent building from a written plan, with a headless Haiku
+pipeline as a third arm on four tickets. Seven tickets, judged blind by Opus.
+
+- On the 3 small, fully specified tickets the single agent won every pair (6 of 6 verdicts) at 10%
+  to 27% of the next-cheapest arm's cost.
+- On the 4 medium tickets the pipeline won every pair (6 of 7 verdicts), at 13 to 29 times the single
+  agent's cost. Only the pipeline received the owner's answers to its questions.
+- The Haiku pipeline won nothing.
+
+How far to trust it: one build per arm, seven tickets, two repositories, one owner, Opus judges for an
+Opus arm. On mediums the arms had different inputs, so the round cannot say whether the process or
+the owner's answers won. Owner minutes were not timed.
+
