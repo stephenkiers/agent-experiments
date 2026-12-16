@@ -305,3 +305,30 @@ walkthrough plus a short part on how it is built, and the client corrects senten
 How far to trust it: the simulator cannot answer "what is missing?" and replies sentence by
 sentence, so the part of the idea that depends on a person reading a story was not tested. No build
 was made from the story records, which is what would place the story inside its range.
+
+## Tenth round (`CHAPTER-2-RUN-10.md`): how the client replies
+
+14 asking-only runs on `signup` plus an accuracy pass over 6 of the ninth round's runs. Three
+repeats per arm, below the usual five, for the cap. The client simulator knows the same decisions
+in every arm and replies in one of four styles: `strict` (as before), `dictated` (long, thinking
+aloud, adds unasked decisions and blurs answers), `typed` (short), `abc` (one lettered option per
+question, nothing else). The rates for `dictated` and `typed` come from a private count of 139 of
+the owner's real replies. A new marker pass counts, for each of 40 decisions, whether the final
+record states the true value, a wrong one or nothing.
+
+- Letter-only replies were the only style that made the record wrong: 12 wrong values per run
+  against none for any reply in words, and 20 of 40 decisions right against 36. The client took the
+  asker's own guess 87% of the time.
+- Replies in words gave no wrong values in 17 runs, whatever their length. Simulated mis-heard words
+  did no harm.
+- `typed` and `dictated` surfaced 38.3 and 39.7 against 36.0 for `strict`. The gain is from decisions
+  the client adds unasked, and its size is partly built into how the personas were made.
+- `typed` got nearly all of it for 885 words written against 5,138 for `dictated`.
+- By true values in the record, the ninth round's story was already at 38.0 of 40 under `strict`.
+  The reply style moved the count of decisions the client stated (27 to 39) but hardly the record.
+- Of twelve predictions, five held, four half held, three missed.
+
+How far to trust it: the `dictated` and `typed` clients are models of the owner, not the owner, and
+they add far more per run than a person would, only from the list of 40. Three repeats, one
+product. The lettered arm had no free-text escape; the arm that allows a short "other" was not run.
+A check with the owner answering by dictation is prepared and has not been run. No build was made.

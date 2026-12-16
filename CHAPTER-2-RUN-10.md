@@ -155,3 +155,159 @@ made first. They are kept as repeat 1. Their results were seen before this note 
   in by the per-item conversion. The owner's 77% was measured per reply to about 3 questions; a real
   person answering 150 items would not add 60 new decisions, and what they add may not be on any
   list. Predictions 1 and 2 are therefore tested only in this weak sense.
+
+## Results (2026-12-15)
+
+20 run folders: 14 new asking runs and 6 accuracy passes over this morning's strict runs. Spend
+$37.22 of the $40 cap. Tables are printed by `harness/ch2/s2_report.py` from the run folders.
+
+What ran against the plan above:
+
+- Question list × `dictated`, `typed`, `abc`: three repeats each (repeats 1 to 3).
+- `story` × `dictated`: three repeats.
+- `story` × `typed`: **two repeats only.** The note above dropped this arm. When the four planned
+  arms had finished, the runner's spare pass found room under the cap for two runs and made them;
+  the third was skipped for the cap. Read it as two runs.
+- `abc_other`: **not run** (cap). The second half of prediction 3 is untested.
+- `strict`: not re-run. Repeats 1 to 3 of this morning's S1 arms, with the new accuracy pass added.
+- The commissioning session set a line of $36 for dropping arms. The spare pass used the $40 cap
+  instead, so the round ended $1.22 over that line.
+
+### Per run
+
+T / W / M / N = decisions the final record states with the true value / a wrong value / both in
+different places / not at all, of 40, by the accuracy pass.
+
+Question list:
+
+| Style | Repeat | Surfaced | T | W | M | N | Words read | Words written | Cost |
+|---|---|---|---|---|---|---|---|---|---|
+| `strict` | 1 | 38 | 38 | 0 | 0 | 2 | 4,917 | 1,845 | $2.07 |
+| `strict` | 2 | 36 | 36 | 0 | 0 | 4 | 4,553 | 2,042 | $2.16 |
+| `strict` | 3 | 34 | 34 | 0 | 0 | 6 | 5,022 | 1,832 | $2.05 |
+| `dictated` | 1 | 40 | 40 | 0 | 0 | 0 | 4,993 | 5,090 | $3.22 |
+| `dictated` | 2 | 39 | 40 | 0 | 0 | 0 | 4,796 | 5,364 | $3.13 |
+| `dictated` | 3 | 40 | 40 | 0 | 0 | 0 | 5,217 | 4,959 | $3.05 |
+| `typed` | 1 | 38 | 39 | 0 | 1 | 0 | 4,410 | 921 | $2.19 |
+| `typed` | 2 | 40 | 40 | 0 | 0 | 0 | 5,422 | 965 | $2.30 |
+| `typed` | 3 | 37 | 38 | 0 | 1 | 1 | 4,381 | 770 | $2.05 |
+| `abc` | 1 | 25 | 21 | 14 | 0 | 5 | 13,184 | 152 | $2.59 |
+| `abc` | 2 | 26 | 20 | 10 | 2 | 8 | 10,903 | 144 | $2.28 |
+| `abc` | 3 | 27 | 19 | 12 | 1 | 8 | 12,718 | 154 | $2.34 |
+
+Story:
+
+| Style | Repeat | Surfaced | T | W | M | N | Words read | Words written | Cost |
+|---|---|---|---|---|---|---|---|---|---|
+| `strict` | 1 | 24 | 38 | 0 | 1 | 1 | 4,826 | 1,321 | $2.18 |
+| `strict` | 2 | 28 | 39 | 0 | 0 | 1 | 4,733 | 1,234 | $2.24 |
+| `strict` | 3 | 29 | 37 | 0 | 1 | 2 | 4,781 | 1,175 | $2.37 |
+| `dictated` | 1 | 39 | 39 | 0 | 0 | 1 | 4,504 | 3,494 | $2.91 |
+| `dictated` | 2 | 39 | 39 | 0 | 0 | 1 | 4,751 | 4,619 | $3.01 |
+| `dictated` | 3 | 40 | 40 | 0 | 0 | 0 | 4,843 | 4,444 | $3.31 |
+| `typed` | 1 | 35 | 39 | 0 | 0 | 1 | 4,421 | 537 | $2.30 |
+| `typed` | 2 | 39 | 40 | 0 | 0 | 0 | 4,897 | 618 | $2.45 |
+
+Strict cost is the morning run plus the accuracy pass (about $0.26).
+
+### Means
+
+| Format | Style | Repeats | Surfaced | True | Wrong | Mixed | Nothing | Words read | Words written | Cost | Seconds |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| list | `strict` | 3 | 36.0 | 36.0 | 0.0 | 0.0 | 4.0 | 4,831 | 1,906 | $2.09 | 479 |
+| list | `dictated` | 3 | 39.7 | 40.0 | 0.0 | 0.0 | 0.0 | 5,002 | 5,138 | $3.13 | 891 |
+| list | `typed` | 3 | 38.3 | 39.0 | 0.0 | 0.7 | 0.3 | 4,738 | 885 | $2.18 | 564 |
+| list | `abc` | 3 | 26.0 | 20.0 | 12.0 | 1.0 | 7.0 | 12,268 | 150 | $2.40 | 567 |
+| story | `strict` | 3 | 27.0 | 38.0 | 0.0 | 0.7 | 1.3 | 4,780 | 1,243 | $2.26 | 605 |
+| story | `dictated` | 3 | 39.3 | 39.3 | 0.0 | 0.0 | 0.7 | 4,699 | 4,186 | $3.08 | 913 |
+| story | `typed` | 2 | 37.0 | 39.5 | 0.0 | 0.0 | 0.5 | 4,659 | 578 | $2.37 | 695 |
+
+| Format | Style | Product surfaced | Engineering surfaced (of 5) | Engineering true | Follow-up items | of them about something volunteered | Decisions first seen volunteered | Items tagged extra / reason / blur |
+|---|---|---|---|---|---|---|---|---|
+| list | `strict` | 31.3 | 4.7 | 4.7 | 23.0 | 1.3 | 3.0 | none |
+| list | `dictated` | 34.7 | 5.0 | 5.0 | 22.7 | 11.7 | 18.7 | 60 / 30 / 49 |
+| list | `typed` | 33.3 | 5.0 | 5.0 | 23.0 | 8.3 | 11.0 | 25 / 11 / 0 |
+| list | `abc` | 22.7 | 3.3 | 1.7 | 23.0 | 0.3 | 0.7 | none |
+| story | `strict` | 22.0 | 5.0 | 5.0 | 23.0 | 2.3 | 4.3 | none |
+| story | `dictated` | 34.3 | 5.0 | 5.0 | 23.0 | 12.0 | 21.7 | 65 / 31 / 48 |
+| story | `typed` | 32.0 | 5.0 | 5.0 | 23.0 | 8.0 | 11.5 | 28 / 7 / 0 |
+
+`abc` picks, mean per run: A (the asker's own guess) 130, B 14, C 5, D 0.
+
+By round, mean new decisions (question list): `strict` 24.3, 4.0, 2.0, 3.3, 2.3; `dictated` 28.7,
+7.7, 1.0, 2.3, 0.0; `typed` 29.3, 5.3, 0.3, 3.0, 0.3; `abc` 20.7, 2.3, 2.0, 0.7, 0.3.
+
+### What happened
+
+1. **Letter-only replies were the one style that made the record wrong.** `abc` put 12 wrong values
+   into the record per run (14, 10, 12) against none for every other style, and stated 20 decisions
+   correctly against 36 for `strict`. The client picked the asker's own guess 87% of the time; when
+   the true decision was not among the options, "closest" still wrote a wrong value down as agreed.
+   Engineering decisions suffered most: 1.7 of 5 true. The client also read two and a half times as
+   many words (12,268), because every question carries its options, and wrote 150.
+2. **Any reply in words produced no wrong values.** `strict`, `typed` and `dictated` recorded none in
+   17 runs; `typed` had a decision stated two ways in 2 of 5 runs. The 1-in-40 mis-heard words in
+   `dictated` did no measurable harm. That rate was not measured from the owner.
+3. **Volunteering is what moved the count, and how far it moved is partly built in.** `typed` adds an
+   unasked decision on 19% of items and `dictated` on 39%; they surfaced 38.3 and 39.7 against 36.0
+   on the question list. 11 and 19 decisions per run were first seen as something the client added
+   unasked, against 3 under `strict`. Both personas can only add decisions from the list of 40 and
+   do so far more often per run than a person would (see the note before the runs), so the size of
+   the gain is not evidence about a real client. The direction is: a client who adds things is not
+   costing the asker anything it can measure here, and blurred replies (a third of `dictated` items)
+   did not lose decisions, because the same decision usually came back on another item.
+4. **`typed` got almost all of the gain for a sixth of the words.** 885 words written against 5,138
+   for `dictated` and 1,906 for `strict`; 38.3 against 39.7 surfaced, inside noise at three repeats.
+   `dictated` cost about $1 more per run than `typed` and took about 60% longer, all of it the client and the
+   marker reading longer replies.
+5. **On the story, the style changes the marker's count but hardly the record.** By decisions the
+   client stated, the story went from 27.0 under `strict` to 39.3 under `dictated` and 37.0 under
+   `typed` (2 runs). By the accuracy pass, the strict story record already stated 38.0 of 40
+   correctly, because an accepted sentence is a stated value. The real change is from 38.0 to 39.3,
+   inside noise. This also places the S1 story inside the range round 9 left open (26 to 38): by
+   this reader it is at the top, 38.0 true against 36.0 for the question list on the same repeats.
+6. **Askers did build on what was volunteered.** About half of the 23 follow-up items under
+   `dictated` (11.7) and a third under `typed` (8.3) were about a decision the client had added
+   unasked, against 1.3 under `strict`. Whether those follow-ups found anything is not separable
+   here: rounds 2 and 3 added 8.7 new decisions under `dictated`, 5.6 under `typed`, 6.0 under
+   `strict`.
+
+### Predictions
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | `dictated` at least 3 more than `strict` on the list | Held, weakly: 39.7 against 36.0 (+2, +3, +6 by repeat). Close to built in; see finding 3. |
+| 2 | `dictated` gains more on the story than on the list | Held on the count it was stated in (+12.3 against +3.7). Reversed on true values in the record (+1.3 against +4.0). |
+| 3 | `abc` at least 4 wrong per run; `abc_other` halves it | First half held (14, 10, 12). Second half untested: `abc_other` not run. |
+| 4 | `typed` within 2 of `strict` on the list | Missed, narrowly: 38.3 against 36.0 (+2.3), inside noise at three repeats. |
+| 5 | `dictated` has more wrong values than `typed` | Missed: none in either. `typed` had 2 mixed values, `dictated` none. |
+| 6 | `dictated` within 2 of `strict` on the list | Missed: +3.7. |
+| 7 | `strict` at most 1 wrong per run | Held: 0. |
+| 8 | `abc` at least 4 fewer surfaced than `strict`, but true count within 3 | First half held (26.0 against 36.0). Second half missed badly: 20.0 true against 36.0. Accepted guesses were often wrong. |
+| 9 | `dictated` writes at least 3 times `strict`'s words; `abc` under a tenth | Missed on the list (2.7 times), held on the story (3.4 times). `abc` held (8%). |
+| 10 | At least twice the follow-ups on volunteered decisions under `dictated`; at least 5 decisions per run first seen volunteered | Held: 11.7 against 1.3; 18 to 20 per run. |
+| 11 | `typed` wrong values no more than `strict` plus 1 | Held: 0 and 0. |
+| 12 | Mis-hearing at most 2 wrong per `dictated` run; `dictated` has more "nothing" than `typed` | First half held (0). Second half missed: 0.0 against 0.3 on the list. Blurring lost nothing. |
+
+Of the commissioning session's five: two held (one of them only on one of two counts), one half
+held and half untested, two missed. Of the builder's seven: three held, three half held, one missed.
+
+### Limits
+
+- **`dictated` and `typed` are models of the owner built from measured rates, not the owner.** The
+  per-item conversion makes them volunteer far more per run than the measured replies did, and only
+  from the list of 40. A real client adds wishes that are on no list, which this bench cannot score.
+  The real-human check is prepared and has not been run.
+- Three repeats per arm (two for `story` × `typed`), below this bench's rule of five. One product.
+- `abc` was run without a free-text escape and with the asker writing the options. `abc_other` was
+  not run, so nothing here says how much a short "other" repairs.
+- The accuracy pass is a new instrument with one Opus reader and no second reader. It agrees with
+  the marker where they overlap (strict question list: 36.0 and 36.0).
+- The client and both markers are Opus reading Opus. Wrong values that a person would notice in the
+  record, or would have corrected, are not modelled.
+- The step 1 profile was coded by hand by one reader, from one project's sessions; the mis-heard
+  rate and how the owner replies to statements were not measured.
+- `typed` answers every item cleanly, which the owner's typed replies do not (38% left something
+  open). The strict follow-up rounds were written in the morning; all compared runs share the same
+  stored first-round panel calls.
+- No build was made from any of these records.
