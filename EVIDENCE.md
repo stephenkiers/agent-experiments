@@ -332,3 +332,13 @@ How far to trust it: the `dictated` and `typed` clients are models of the owner,
 they add far more per run than a person would, only from the list of 40. Three repeats, one
 product. The lettered arm had no free-text escape; the arm that allows a short "other" was not run.
 A check with the owner answering by dictation is prepared and has not been run. No build was made.
+
+**A real person, timed (same day, after the runs).** The owner answered 18 items from two of these
+runs, half typed and half dictated, with the clock running. Typed: 16 points in 8.1 minutes and 214
+words (2.0 a minute). Dictated: 25 points in 6.0 minutes and 765 words (4.2 a minute). More than
+half the points in either style were not asked for. The person differed from the `dictated` persona
+in three ways: they answered every question directly where the persona blurred 3 of 8; what they
+added were new requirements on the topic asked, where the persona added unrelated decisions from
+its hidden list; and they decided on the spot, so that about 10 of 13 answers differed from the
+client brief and accuracy against it could not be scored. One person, one sitting, different items
+in each half, points counted by one reader who was not blind. The replies are kept privately.

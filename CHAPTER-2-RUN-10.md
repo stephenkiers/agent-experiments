@@ -311,3 +311,60 @@ held and half untested, two missed. Of the builder's seven: three held, three ha
   open). The strict follow-up rounds were written in the morning; all compared runs share the same
   stored first-round panel calls.
 - No build was made from any of these records.
+
+## A real person, timed (added 2026-12-15, after the results above)
+
+The check with the owner that the limits above call "prepared and not run" was run the same day, in
+one sitting. The owner answered 18 items taken from two of the runs above (questions from a
+question-list run, sentences from a story run) in four rounds: two typed, two dictated. The session
+took wall-clock times with the system clock. The replies themselves are kept privately; only the
+counts are here. No model call, no spend.
+
+A "point" is one separate decision or requirement stated in a reply. "Added" means the item did not
+ask for it. Points were counted by hand by one reader who knew which round was which.
+
+| Round | Style | Items | Seconds | Words | Points | Added | Points per minute |
+|---|---|---|---|---|---|---|---|
+| 1 | typed | 4 | 162 | 66 | 8 | 3 | 3.0 |
+| 2 | dictated | 4 | 145 | 365 | 13 | 7 | 5.4 |
+| 3 | dictated | 5 | 216 | 400 | 12 | 7 | 3.3 |
+| 4 | typed | 5 | 326 | 148 | 8 | 5 | 1.5 |
+
+| Style | Items | Minutes | Words | Points | Added | Points per minute |
+|---|---|---|---|---|---|---|
+| typed | 9 | 8.1 | 214 | 16 | 8 | 2.0 |
+| dictated | 9 | 6.0 | 765 | 25 | 14 | 4.2 |
+
+Dictating gave about twice the points per minute of typing (4.2 against 2.0), in about 3.6 times
+the words. More than half the points in either style were not asked for (14 of 25 dictated, 8 of 16
+typed).
+
+### Three ways the `dictated` persona differed from the person
+
+The persona's replies to the same items were written before the owner's and compared after.
+
+1. **The person answers directly.** The owner answered every question put. The persona blurred 3 of
+   its 8 questions, as its measured rate told it to. The rate was counted from replies in working
+   sessions, where leaving something open often meant "go on", not from replies to a direct
+   question.
+2. **The person's additions extend the topic asked.** What the owner added were new requirements on
+   the subject of the item: settings per person, invitations, tracking, opt-ins, flexible roles,
+   filters. The persona's additions were unrelated decisions from its hidden list of 40. So the
+   persona's gain in "surfaced" above is not what a person's additions look like: a person grows
+   the scope, the persona leaks the answer key.
+3. **The person decides on the spot.** The owner was given the client brief but answered with their
+   own product judgment. Of 13 items that touched a decision in the brief, about 10 got an answer
+   that differed from it. Accuracy against the brief therefore cannot be scored for the person, and
+   a simulated client that "holds 40 settled decisions" is not how this person works.
+
+### Limits of this check
+
+- One person, one sitting, 18 items. The typed and dictated halves hold different items, so the
+  per-minute difference mixes style with item.
+- The owner normally dictates. The typed replies here were longer than the owner's usual typed
+  replies (median 6 words in the private count), most likely because the owner knew it was measured.
+- Point counts are one reader's, not blind to style. Seconds are wall clock and include reading the
+  items. The brief had been open for a short while before the first round started.
+- Nothing was built from these replies, and nothing here says which style gives a better product.
+
+The next experiment (`CHAPTER-2-RUN-11.md`) changes the simulated client to match points 1 to 3.
