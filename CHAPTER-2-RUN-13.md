@@ -136,3 +136,75 @@ Two departures from the plan above, both decided after seeing repeat 1 and flagg
   fifth of what the $8 line allowed for, so a further pair (repeat 4) runs as well if the $35 stop
   still covers it. That gives three complete pairs where the plan said one or two. The arms,
   prompts, tickets, checks and predictions are unchanged.
+
+## Results (2026-12-16)
+
+Three complete pairs (repeats 1, 3 and 4), six sequences of eight changes, 48 change sessions and
+24 tidy sessions. Spent $13.47 of the $35 stop, the two stopped runs included. Full tables:
+`python3 harness/ch2/q1_report.py`.
+
+**Finding.** Eight changes in a row on a clean, tested base did not erode it, and a tidy session
+after every change bought nothing that could be measured. It cost 38% more.
+
+| Run | Checks passing at the end (of 54) | Product checks broken at any stage | Change checks failed | Code lines added (reference 147) | Test lines at the end (start 308) | Copied blocks | Judge (of 20, start 14) | Cost | Seconds in sessions |
+|---|---|---|---|---|---|---|---|---|---|
+| 0317 `plain` r1 | 53 | 0 | X4 | +191 | 704 | 0 | 15 | $1.38 | 266 |
+| 0322 `plain` r3 | 53 | 0 | X4 | +179 | 749 | 0 | 15 | $1.60 | 285 |
+| 0323 `plain` r4 | 53 | 0 | X4 | +183 | 721 | 0 | 14 | $1.45 | 242 |
+| 0318 `tidy` r1 | 54 | 0 | none | +189 | 790 | 0 | 15 | $2.07 | 391 |
+| 0321 `tidy` r3 | 53 | 0 | X4 | +195 | 715 | 0 | 15 | $2.10 | 375 |
+| 0324 `tidy` r4 | 53 | 0 | X4 | +193 | 628 | 0 | 14 | $1.96 | 331 |
+| **`plain` mean** | 53.0 | 0 | 1.0 | +184 | 725 | 0 | 14.7 | $1.48 | 264 |
+| **`tidy` mean** | 53.3 | 0 | 0.7 | +192 | 711 | 0 | 14.7 | $2.04 | 366 |
+
+- **Nothing that worked before was broken.** All 46 product checks passed after every one of the
+  48 changes, in both arms.
+- **One corner was missed by five of the six sequences, the same one each time.** Change 4 lets an
+  organiser correct a member's email address and refuses an address "another member already uses".
+  Five builds also refused the address of a member who had been removed. The ticket does not say
+  which way that goes; the check and the reference patch free the address. Seven of the eight
+  change checks passed in every sequence. The failure stayed to the end in all five: no later
+  change touched it.
+- **The code grew by about a quarter more than the reference patch,** 179 to 195 lines against
+  147, in both arms. No copied blocks appeared in any tree.
+- **Tidy sessions moved lines without removing any.** Over 24 tidy sessions the commits added
+  about as many lines as they took out (a typical one: +9, −8); three made no change. The `tidy`
+  trees ended 8 lines longer than the `plain` ones, which is inside the spread between builds.
+- **The judge saw no difference and no erosion:** 15, 15, 14 in each arm against 14 at the start.
+- **Tests more than doubled in both arms** (308 lines to 628–790) without being asked for.
+- A tidy session cost about $0.08 and took about 13 seconds per change; the rest of the extra
+  cost was the build sessions themselves costing more in the `tidy` arm's trees.
+
+### Predictions
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | Regressions rare: at most 1 product check fails at any stage in `plain` | Held. None failed. |
+| 2 | `plain` ends with 1 to 3 change checks failing | Held at the low end: 1 in each. The corner was not one of the two I named. |
+| 3 | `plain` adds 250 to 400 lines against 147 | Wrong. It added 179 to 191. |
+| 4 | 0 to 2 copied blocks in `plain` | Held. 0. |
+| 5 | `tidy` ends with 5 to 15% fewer added lines; checks within 1; judge within 1 | Lines wrong (4% more, noise). Checks and judge held. |
+| 6 | `tidy` costs 40 to 70% more money and about as much more time | Just under: 38% more money, 38% more time. |
+| 7 | `tidy` has no fewer stages with a failing check | Held in two pairs. In repeat 1 `tidy` passed everything and `plain` did not; one sequence of six passing the missed corner looks like build-to-build chance, and cannot be tied to the tidy session. |
+| 8 | Both final trees within 1 point of the start's 14 | Held. 14 or 15. |
+
+The hypothesis this was commissioned to test (quality erodes over a run of changes and a cleaning
+step holds it) found no support here. That is a statement about eight small additive changes on a
+tree that started clean with tests and a contract; it says nothing about a long run or a messy
+start.
+
+### Departures
+
+- Repeat 2 was stopped by hand and is not scored; it was redone as repeat 3.
+- Repeat 4 was added after seeing repeat 1's cost. Arms, prompts, tickets and checks unchanged.
+
+### Limits
+
+- Three pairs, one product, one starting tree, eight tickets, Sonnet builders.
+- The one failing check turns on a corner the ticket leaves open. Read as "the builder guessed
+  the other way", the count of real misses is 0 of 48 changes; read as written, 5 of 6 sequences.
+- One check per change. Behaviour no check covers could have broken unseen.
+- The tree is scored once per change, after both sessions, so a tidy session's own effect on the
+  checks cannot be separated from the build session's.
+- Line counts measure size, not clarity; the judge's score moves by a point between reads.
+- The tickets, checks and reference were written by the runner.

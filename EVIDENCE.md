@@ -388,3 +388,22 @@ owner's own forms (first option taken 73% of the time, free text 10%).
 How far to trust it: the 37% is a convention, not a measurement of when the owner types. The
 client always uses the escape when allowed and needed; a person may not. Three repeats and one
 same-day baseline run, one product, no build made.
+
+## Chapter 2, thirteenth round (Q1): eight changes in a row, with and without a tidy step
+
+`CHAPTER-2-RUN-13.md`. Six sequences of eight change tickets on one finished, tested tree (three
+`plain`, three with a tidy session after every change), $13.47 including two stopped runs.
+
+- No product check that passed at the start failed after any of the 48 changes, in either arm.
+- Seven of eight change checks passed in every sequence. Five of six sequences missed the same
+  corner, one the ticket leaves open (whether a removed member's email address is free again).
+- Code grew by 179 to 195 lines against a 147-line reference patch. No copied blocks. The blind
+  judge gave 14 or 15 of 20 to every final tree, against 14 at the start.
+- The tidy step cost 38% more money and time. Its trees were not shorter (8 lines longer, noise),
+  not scored higher, and not measurably more correct.
+- Of eight predictions, five held, one was wrong (growth was about half what was predicted), one
+  was half wrong (tidy did not shrink the code) and one missed by two points (38% against 40%).
+
+How far to trust it: eight small additive changes on a tree that began clean, with tests and a
+contract. It does not show what happens over a long run or from a messy start. Three pairs, one
+product, Sonnet builders, one check per change, all written by the runner.
