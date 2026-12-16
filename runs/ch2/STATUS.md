@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $16.28 of the $40 cap.
+Spent $9.46 of the $10 cap.
 
 - 10:23 M1 (opus asking) started at commit f280f45a36; cap $40, spent $0.03
 - 10:25 done stage 1 one_opus strict r1: {"complete": true, "surfaced_top20": 16, "surfaced_all": 22, "questions": 39, "cost_usd": 0.4755}
@@ -68,3 +68,9 @@ Spent $16.28 of the $40 cap.
 - 19:14 done story_park_ask r2: {"complete": true, "cost_usd": 2.2346}
 - 19:14 done story_park_ask r3: {"complete": true, "cost_usd": 2.2878}
 - 19:14 S3 finished; spent $16.28
+- 00:25 S4 (letter picks with an 'other' escape, asking only) started at commit 6f66ada7dc; cap $10, spent $0.00
+- 00:34 done abc_other r1: {"complete": true, "surfaced_top20": 19, "surfaced_all": 31, "questions": 143, "cost_usd": 2.63}
+- 00:34 done abc_other r2: {"complete": true, "surfaced_top20": 19, "surfaced_all": 28, "questions": 146, "cost_usd": 2.3753}
+- 00:34 done abc_other r3: {"complete": true, "surfaced_top20": 15, "surfaced_all": 30, "questions": 138, "cost_usd": 2.594}
+- 00:41 done abc r1 (same-day anchor): {"complete": true, "surfaced_top20": 15, "surfaced_all": 22, "questions": 146, "cost_usd": 2.2723}
+- 00:41 S4 finished; spent $9.46
