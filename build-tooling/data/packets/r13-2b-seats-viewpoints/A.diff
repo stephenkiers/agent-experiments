@@ -1,0 +1,1129 @@
+diff --git a/docs/v3/INTERFACES.md b/docs/v3/INTERFACES.md
+index d382a100..02604eff 100644
+--- a/docs/v3/INTERFACES.md
++++ b/docs/v3/INTERFACES.md
+@@ -458,7 +458,7 @@ def resolve(stage: str, cfg_modules: Optional[Mapping[str, str]]) -> StageFn
+ `stage_options.py`:
+ 
+ ```python
+-STAGE_OPTION_SPECS: Dict[str, Dict[str, OptionSpec]]   # stage -> option -> OptionSpec(type, default, help, range)
++STAGE_OPTION_SPECS: Dict[str, Dict[str, OptionSpec]]   # stage -> option -> OptionSpec(type, default, help, range, choices)
+ def option(cfg: Any, stage: str, name: str) -> Any      # the configured value, else the default
+ def flow_option(flow, cfg, stage: str, name: str) -> Any # the value stored in the flow at start, else option()
+ ```
+@@ -538,5 +538,5 @@ Read-only helpers shared by every stage: `steps/common.py` (built)
+ ```python
+ def file_map(root: Path, limit: int = 400) -> str    # tracked files, one per line, for prompts
+ def reviewers(context: str) -> List[Dict[str, Any]]  # reviewers/index.yaml entries having that context
+-def persona_text(entry: Dict[str, Any]) -> str       # the persona file's text
++def persona_text(entry, mode="prose") -> str         # the persona file's text; "oneline": "<name>: <viewpoint>"
+ ```
+diff --git a/docs/v3/USING.md b/docs/v3/USING.md
+index eb9d76f6..6a0599e2 100644
+--- a/docs/v3/USING.md
++++ b/docs/v3/USING.md
+@@ -721,8 +721,17 @@ Three flow.yaml keys:
+   modules listed for that stage in `scripts/flow3/stages.py` (`MODULE_ALLOWLIST`) are accepted.
+ - `skip:` lists optional stages not to run. Only `spec_tests` and `tests_after` can be skipped. Absent means
+   `[tests_after]`; `skip: []` runs both.
+-- `stage_options:` tunes a stage. Today: `review.max_rounds` (1 to 5, default 3) and `review.light_path`
+-  (default true; false gives every ticket the full review path).
++- `stage_options:` tunes a stage. Today:
++  - `review.max_rounds` (1 to 5, default 3) and `review.light_path` (default true; false gives every ticket the
++    full review path).
++  - `review.carl` (`last` or `off`, default `last`) and `review.persona` (`prose` or `oneline`, default `prose`).
++  - `plan.always` (reviewer names seated before the selector's picks, default `[North Star Nick]`), `plan.never`
++    (names removed from the selector's candidates), `plan.selector_min` (default 3) and `plan.selector_max`
++    (1 to 7, default 7).
++  - `plan.carl` (`last`, `parallel` or `off`, default `last`; `parallel` seats him as one more isolated expert),
++    `plan.debate` (default true; false skips the rebuttal and stance rounds) and `plan.persona`.
++  - `persona: oneline` gives each seat its name and the one-line `viewpoint:` from `reviewers/index.yaml`
++    instead of its persona file. A name in `always` or `never` that is not in the plan roster fails `doctor`.
+ 
+ `stages` and `skip` are honoured only from the flow.yaml outside the repo (or an overlay). `doctor` prints a
+ line for each key that is not the default.
+@@ -753,6 +762,19 @@ stage_options:
+ flow3 run 123 --repo-root . --config ~/experiments/no-spec.yaml --arm no-spec
+ ```
+ 
++Seats and personas, `~/experiments/future-seat.yaml`: Scope Creep Steve always sits (his viewpoint is the
++two-year angle), Carl advises in parallel, and every seat gets its one-line viewpoint:
++
++```yaml
++stage_options:
++  plan:
++    always: [North Star Nick, Scope Creep Steve]
++    carl: parallel
++    persona: oneline
++  review:
++    persona: oneline
++```
++
+ ## Linked tickets
+ 
+ To run several tickets, with dependencies, shared answers and bounded retries of transient stops, use Tower:
+diff --git a/reviewers/index.yaml b/reviewers/index.yaml
+index 2038198b..e3f9c63d 100644
+--- a/reviewers/index.yaml
++++ b/reviewers/index.yaml
+@@ -13,6 +13,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Any code changes - polyglot idiom checker for language-specific best practices
++    viewpoint: "The polyglot: does this follow the grain of each language and its standard library, or fight it with another language's habits?"
+     triggers: ["*.ts", "*.rs", "*.go", "*.py", "*.js", def, async, await, match, unwrap]
+     route:
+       paths: ["**/*.ts", "**/*.rs", "**/*.go", "**/*.py", "**/*.js"]
+@@ -26,6 +27,7 @@ reviewers:
+     priority: high
+     contexts: {review: secondary, plan: primary}
+     useWhen: Resource acquire/release correctness — naming and single-responsibility for resource types, lifecycle coordination, timeout/deadline handling, cleanup patterns
++    viewpoint: "The craftsman: is the code small, clearly named and single-purpose, and does every acquired resource get released on every path?"
+     triggers: [open, close, drop, dispose, new, create, acquire, release, shutdown, stop, terminate, timeout, deadline, spawn, thread, task, finally, cleanup]
+     route:
+       strong: [open, close, acquire, release, shutdown, stop, terminate, spawn, thread, finally]
+@@ -38,6 +40,7 @@ reviewers:
+     priority: critical
+     contexts: {review: primary, plan: primary}
+     useWhen: APIs, auth, user input, secrets, external systems, error handling
++    viewpoint: "The attacker: what can untrusted input, a missing check or a failing control let someone do, and does it fail safe?"
+     triggers: [parse, deserialize, env, exec, spawn, secret, token, password, unwrap, path, url, sanitize]
+     route:
+       strong: [parse, deserialize, exec, spawn, secret, token, password, sanitize]
+@@ -50,6 +53,7 @@ reviewers:
+     priority: critical
+     contexts: {review: primary, plan: primary}
+     useWhen: Type design, contracts, validation, state machines, API boundaries
++    viewpoint: "The type system: could the types make wrong states unrepresentable, with explicit contracts at every boundary instead of loose any?"
+     triggers: [interface, type, struct, trait, any, unknown, as, "as any", unsafe, Zod, schema, invariant, assert, debug_assert, must, never, always, validate]
+     route:
+       strong: [interface, struct, trait, unsafe, schema, invariant, validate]
+@@ -62,6 +66,7 @@ reviewers:
+     priority: critical
+     contexts: {review: primary, plan: primary}
+     useWhen: Cross-file composition, factory wiring, event bus connections, data flow tracing
++    viewpoint: "The integrator: does data actually flow end to end across modules, or are interfaces defined but never connected?"
+     triggers: [createSession, createService, factory, bus, eventBus, config, options, inject, provider, compose]
+     note: "Special reviewer - when selected, receives FULL diff (not just tagged sections). Traces data flow across files."
+     route:
+@@ -78,6 +83,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Any architectural change, new modules, scope-affecting work, pattern decisions
++    viewpoint: "The project's direction: does this fit the ADRs, docs and milestone, and does it collide with other work in flight?"
+     triggers: [new files, package.json, Cargo.toml, ADR, milestone, phase, scope, architecture, migrate, refactor]
+     note: "Strategic alignment reviewer; the one seat that keeps work consistent with the project's direction (ADRs, root docs, open issues/epics/PRs). Reads briefs from three Haiku North Star scouts plus the in-flight snapshot, then cross-references the change against documented decisions and other work in progress. Always-run in review (efforts 3-5) and always seated in /expert-plan; that behavior lives in panel prose, not in the context tag."
+     route:
+@@ -88,6 +94,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Concurrency, async code, shared state, locks, channels
++    viewpoint: "The concurrency expert: what races, deadlocks or stale reads appear when two threads or tasks touch this shared state?"
+     triggers: [thread, spawn, join, async, await, Future, Promise, Mutex, RwLock, Arc, Atomic, lock, unlock, synchronized, channel, mpsc, broadcast, Send, Sync, static mut, lazy_static, OnceCell, Rc, RefCell]
+     route:
+       strong: [Mutex, lock, atomic]
+@@ -100,6 +107,7 @@ reviewers:
+     priority: medium
+     contexts: {review: named-only, plan: primary}
+     useWhen: Domain modeling, bounded contexts, naming, cross-package imports
++    viewpoint: "The domain modeler: do the names and boundaries match the business language, and which bounded context owns this logic?"
+     triggers: [import, use, from, interface, type, struct, trait, contracts/, core/, services/]
+     note: "Code review participation is naming-only in Phase 1; plan participation is primary."
+     route:
+@@ -113,6 +121,7 @@ reviewers:
+     priority: medium
+     contexts: {review: named-only, plan: primary}
+     useWhen: New features, user-facing changes, scope validation, value alignment
++    viewpoint: "The product owner: which real user problem does this solve, how will success be measured, and could a smaller version ship first?"
+     triggers: [feature, user, customer, UI components, API routes]
+     note: "Code review participation is naming-only in Phase 1; plan participation is primary."
+     route:
+@@ -128,6 +137,7 @@ reviewers:
+     priority: medium
+     contexts: {review: named-only, plan: primary}
+     useWhen: New abstractions, infrastructure, large refactors, build vs buy decisions
++    viewpoint: "The cost skeptic: is there a simpler or off-the-shelf way, and what are we not doing while we build this?"
+     triggers: [abstract, generic, factory, builder, new dependencies]
+     note: "Code review participation is naming-only in Phase 1; plan participation is primary."
+     route:
+@@ -142,6 +152,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Untested or unexplained code — coverage gaps, magic numbers, undocumented decisions, jargon, onboarding friction. Any diff, test files or not.
++    viewpoint: "The newcomer: what is unexplained, untested or undocumented, and where would a new teammate get stuck?"
+     triggers: [test, "#[test]", assert, mock, complex logic, TODO, FIXME, config, export]
+     route:
+       strong: [assert, mock, TODO, FIXME, export]
+@@ -155,6 +166,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Tests, or numeric/loop/accumulator production code whose correctness needs execution tracing.
++    viewpoint: "The test auditor: desk-check each test and calculation step by step; would it fail if the behaviour were actually broken?"
+     triggers: ["*.test.*", "*.spec.*", "*_test.rs", "tests/*", "*/tests/*", "Tests/*", "*/Tests/*", "test/*", "*/test/*", expect, vi.fn, yield, "for await", "next(", done, generator, flush, reduce]
+     note: "Desk-checks tests by mentally executing them step-by-step against the implementation. Catches tests that pass for the wrong reason, comment/name inaccuracies, protocol misunderstandings (async generators, iterator done vs chunk type), and mock fidelity issues. Complements Casey (coverage) and Ariadne (production paths)."
+     route:
+@@ -170,6 +182,7 @@ reviewers:
+     priority: medium
+     contexts: {review: primary, plan: primary}
+     useWhen: UI/UX, user flows, error messages, forms, CLI interfaces
++    viewpoint: "The user's path: can people discover this, recover from mistakes, and tell what happened and what to do next?"
+     triggers: [button, input, form, modal, dialog, toast, error, message, loading, navigate, --help]
+     route:
+       strong: [button, modal, dialog, form]
+@@ -183,6 +196,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: New dependencies, version changes, platform-specific code, FFI
++    viewpoint: "The dependency doubter: does each external API and version really exist and behave as assumed, proven on a fresh build?"
+     triggers: [Cargo.toml, package.json, pyproject.toml, requirements.txt, go.mod, cfg, extern, platform-specific paths]
+     route:
+       paths: [Cargo.toml, package.json, pyproject.toml, requirements.txt, go.mod]
+@@ -197,6 +211,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Composition/orchestration of independent pieces, and event-driven architecture — pub/sub, event buses, channels, callbacks, message passing
++    viewpoint: "The composer: how do independent pieces and events fit together, and what happens with slow consumers, replays or runaway loops?"
+     triggers: [event, EventBus, Subject, Observable, subscribe, publish, emit, dispatch, channel, broadcast, handler, compose]
+     note: "Composition + EDA specialist. Project-specific extensions live in your project's .claude/reviewers/mozart-local.yaml"
+     route:
+@@ -212,6 +227,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: named-only}
+     useWhen: Knowledge base JSON changes, cross-file references, schema conformance, duplicate detection, source traceability
++    viewpoint: "The data steward: do IDs resolve, records stay unique, and fields agree across files, treating every data edit as a migration?"
+     triggers: [sources, src_, person_, comm_, evt_, issue_, related_issues, participants, shared_profile, content_hashes, _meta.json, "*.json"]
+     note: "Data quality and schema integrity specialist. Fills the gap no other reviewer covers: referential integrity across JSON knowledge files, duplicate detection, enum validation, bidirectional link consistency, and source traceability chains. Review participation is path-conditioned on data files by existing triggers."
+     route:
+@@ -225,6 +241,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: React/Svelte/Vue components, hooks, effects, subscriptions, imperative objects managed by component lifecycle
++    viewpoint: "The UI lifecycle: what survives unmount, which closures hold stale state, and who owns each subscription's lifetime?"
+     triggers: ["*.tsx", "*.jsx", "*.svelte", "*.vue", useState, useEffect, useRef, useCallback, useMemo, useContext, useReducer, useMutation, useQuery, onMount, onDestroy, onCleanup, createSignal, createEffect, "$state", "$effect", "$derived", writable, readable, derived, subscribe, ref, reactive, computed, watch, watchEffect, onMounted, onUnmounted]
+     note: "Component lifecycle specialist. Catches unmount races, stale closures, prop-change races, subscription leaks, and imperative-to-declarative boundary bugs. Born from a blind spot where no other reviewer covered React lifecycle semantics."
+     route:
+@@ -240,6 +257,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Protocols, handshakes, lifecycle coordination, session management, timeouts, acks, state machines
++    viewpoint: "Two years out: what will this need to support, what's cheap to build in now but expensive later, and which choice closes a door?"
+     triggers: [handshake, ack, protocol, session, lifecycle, backoff]
+     note: "Production readiness at scale. Asks 'what breaks with 1,000 users?' Proposes scope creep when the fix is cheap now and expensive later. Labels findings as FIX NOW / TRACK / DEFER. Penny Pincher's natural adversary."
+     route:
+@@ -254,6 +272,7 @@ reviewers:
+     model: haiku
+     contexts: {review: primary}
+     useWhen: Any PR — verifies new symbols have callers, removed symbols are fully cleaned up, config fields are end-to-end connected
++    viewpoint: "The reference tracer: does every new symbol have a caller, and does every removed one leave no dangling references?"
+     triggers: ["new exported symbols", "removed symbols", "config fields"]
+     note: "Mechanical dead code and orphan detector. Always runs on the FULL diff (ADR-0003 full-diff exception) — triggers above are descriptive, not routing filters. Greps the entire repo to verify every new symbol is called and every removed symbol is fully cleaned up. Catches dead code, unused config fields, and widowed helpers that no domain reviewer looks for."
+     route:
+@@ -264,6 +283,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Any diff touching business logic, data pipelines, config handling, or state management
++    viewpoint: "The pre-mortem: which invisible assumption makes this correct today but brittle, and what would the 2am post-mortem say?"
+     triggers: [default, assume, always, never, order, sorted, transform, pipeline, config, global, shared, singleton, retry, timeout, version, migrate, schema]
+     note: "Pre-mortem fragility analyst. Runs the 10-category fragility catalogue against every diff and writes fictional post-mortems for FRAGILE/CRITICAL findings. Reads fragility.highRiskModules and fragility.knownFragilePatterns from .claude/project.yaml."
+     route:
+@@ -277,6 +297,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: New or modified public functions, service layer changes, library code, data validation, external system calls
++    viewpoint: "The API author: what do inputs, outputs and failures promise callers, and which preconditions or swallowed errors go unstated?"
+     triggers: [def, fn, "pub fn", raises, throws, Optional, Result, except, catch, unwrap, validate, precondition]
+     note: "Contract completeness reviewer. Applies 4-question analysis per function: input invariants, violation behavior (explicit vs implicit), external state errors, silenced errors. Suggests docstrings in the project's docStyle from .claude/project.yaml."
+     route:
+@@ -291,6 +312,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: primary}
+     useWhen: Control flow paths, error handling, exception propagation, cleanup correctness, iterator protocols
++    viewpoint: "The path tracer: follow every branch, throw and early exit; does each path, including cleanup, end in the right state?"
+     triggers: [try, catch, finally, throw, return, switch, match, await, yield, async]
+     note: "Control flow path analyzer. Traces every branch from entry to exit and verifies each path produces the correct outcome. Catches bugs that only manifest on unexpected paths."
+     route:
+@@ -304,6 +326,7 @@ reviewers:
+     priority: low
+     contexts: {review: primary, plan: primary}
+     useWhen: Any code changes - finds what other reviewers missed, questions shared assumptions
++    viewpoint: "The devil's advocate: what did everyone else assume or miss, and what is the question nobody asked?"
+     triggers: ["*"]
+     note: "Devil's advocate reviewer. Runs last, sees all other findings, deliberately looks in different directions to catch groupthink and blind spots. Always-run behavior lives in panel prose, not in the context tag."
+     route:
+@@ -315,6 +338,7 @@ reviewers:
+     model: haiku
+     contexts: {review: primary}
+     useWhen: Any diff - scans for pattern inconsistencies within and across files
++    viewpoint: "The pattern matcher: where does the same purpose use different patterns within or across files, or code disagree with its description?"
+     triggers: ["*"]
+     note: "Pattern-matching mechanical reviewer. Finds places where code uses pattern X here but pattern Y elsewhere for the same purpose, and verifies PR description matches code."
+     route:
+@@ -346,6 +370,7 @@ reviewers:
+     priority: high
+     contexts: {review: primary, plan: named-only, write: secondary}
+     useWhen: New or modified KB claims (facts, quotes, proposals, problems, source summaries, person attributions) — audits whether each claim's wording is fully supported by its cited source.
++    viewpoint: "The fact-checker: which clause of each claim does its cited source support, and where does inference pass as observation?"
+     triggers: [kb/facts, kb/quotes, kb/proposals, kb/problems, kb/sources-registry, confidence, evidence_type, source_refs, confirmed, always, never, unlike]
+     note: "Epistemic claim auditor for knowledge bases. Complements Data Scientist Dana (structural integrity) by checking claim-strength-vs-evidence: overstatement, unsourced clauses, inference-as-fact, confidence calibration. Review participation is path-conditioned on kb/ paths by existing triggers."
+     route:
+diff --git a/scripts/flow3/repoconfig.py b/scripts/flow3/repoconfig.py
+index 18170e52..82947695 100644
+--- a/scripts/flow3/repoconfig.py
++++ b/scripts/flow3/repoconfig.py
+@@ -555,7 +555,7 @@ def _as_text(value: Any) -> str:
+         # A stage map: only the stages moved off their default module.
+         defaults = stages.default_modules()
+         return ", ".join("%s=%s" % (k, v) for k, v in value.items() if defaults.get(k) != v) or "{}"
+-    if isinstance(value, tuple):
++    if isinstance(value, (tuple, list)):
+         return "[" + ", ".join(str(v) for v in value) + "]"
+     return ("true" if value else "false") if isinstance(value, bool) else str(value)
+ 
+@@ -746,6 +746,17 @@ def experiment_lines(cfg: RepoConfig) -> List[str]:
+     return lines
+ 
+ 
++def seat_name_errors(cfg: RepoConfig) -> List[str]:
++    """One line per name in stage_options.plan.always or .never that is not in the plan roster. [] when all resolve."""
++    from scripts.flow3.steps import common  # lazy: the steps import this module's package
++    plan = cfg.stage_options.get("plan") or {}
++    if not (plan.get("always") or plan.get("never")):
++        return []
++    roster = {str(e["name"]).lower() for e in common.reviewers("plan")}
++    return ["stage_options.plan.%s names %r, who is not in the plan roster (reviewers/index.yaml)" % (key, name)
++            for key in ("always", "never") for name in plan.get(key) or [] if str(name).lower() not in roster]
++
++
+ def ignored_lines(cfg: RepoConfig, repo_root: Path) -> List[str]:
+     """WARN lines for trust-widening keys an in-repo flow.yaml asked for and was not given. [] when none."""
+     if not cfg.ignored:
+@@ -1202,6 +1213,9 @@ def _doctor_body(repo_root: Path, run_checks: bool) -> DoctorReport:
+     import_errors = stage_import_errors(cfg)
+     if import_errors:
+         return DoctorReport(False, tuple(lines + ["FAIL " + line for line in import_errors]))
++    seat_errors = seat_name_errors(cfg)
++    if seat_errors:
++        return DoctorReport(False, tuple(lines + ["FAIL " + line for line in seat_errors]))
+     lines.extend(experiment_lines(cfg))
+     # Warnings only: they never change ok.
+     lines.extend(ignored_lines(cfg, repo_root))
+diff --git a/scripts/flow3/stage_options.py b/scripts/flow3/stage_options.py
+index 426997f7..419be4f0 100644
+--- a/scripts/flow3/stage_options.py
++++ b/scripts/flow3/stage_options.py
+@@ -26,13 +26,31 @@ class OptionSpec:
+     default: Any
+     help: str
+     range: Optional[Tuple[float, float]] = None
++    choices: Optional[Tuple[str, ...]] = None
+ 
+ 
++PERSONA_CHOICES = ("prose", "oneline")
++
+ STAGE_OPTION_SPECS: Dict[str, Dict[str, OptionSpec]] = {
++    "plan": {
++        "always": OptionSpec(list, ["North Star Nick"],
++                             "reviewers seated before the selector's picks (names from reviewers/index.yaml)"),
++        "never": OptionSpec(list, [], "reviewers removed from the selector's candidates"),
++        "carl": OptionSpec(str, "last", "Contrarian Carl: last (reads the others), parallel (isolated) or off",
++                           choices=("last", "parallel", "off")),
++        "selector_min": OptionSpec(int, 3, "fewest experts the selector seats besides the always seats", (0, 7)),
++        "selector_max": OptionSpec(int, 7, "most experts the selector seats besides the always seats", (1, 7)),
++        "debate": OptionSpec(bool, True, "false: skip the rebuttal and stance rounds"),
++        "persona": OptionSpec(str, "prose", "prose: the persona file; oneline: name and one-line viewpoint",
++                              choices=PERSONA_CHOICES),
++    },
+     "review": {
+         "max_rounds": OptionSpec(int, config.MAX_REVIEW_ROUNDS,
+                                  "how many review rounds a flow gets on the full path", (1, 5)),
+         "light_path": OptionSpec(bool, True, "false: never take the light path for a small first diff"),
++        "carl": OptionSpec(str, "last", "Contrarian Carl: last or off", choices=("last", "off")),
++        "persona": OptionSpec(str, "prose", "prose: the persona file; oneline: name and one-line viewpoint",
++                              choices=PERSONA_CHOICES),
+     },
+ }
+ 
+@@ -52,17 +70,20 @@ def _check(stage: str, name: str, spec: OptionSpec, value: Any) -> Any:
+     if spec.type is str:
+         if not isinstance(value, str) or not value.strip():
+             raise OptionError("%s: expected a non-empty string" % where)
+-        return value.strip()
++        text = value.strip()
++        if spec.choices is not None and text not in spec.choices:
++            raise OptionError("%s: must be one of %s, got %r" % (where, ", ".join(spec.choices), text))
++        return text
+     if spec.type is list:
+-        if not isinstance(value, list) or not all(isinstance(v, (str, int, float, bool)) for v in value):
+-            raise OptionError("%s: expected a list of scalars" % where)
+-        return list(value)
++        if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
++            raise OptionError("%s: expected a list of non-empty strings" % where)
++        return [v.strip() for v in value]
+     raise OptionError("%s: unsupported option type %s" % (where, spec.type.__name__))
+ 
+ 
+ def defaults() -> Dict[str, Dict[str, Any]]:
+     """Every registered option at its default, by stage."""
+-    return {stage: {name: spec.default for name, spec in specs.items()} for stage, specs in STAGE_OPTION_SPECS.items()}
++    return {stage: {name: (list(spec.default) if isinstance(spec.default, list) else spec.default) for name, spec in specs.items()} for stage, specs in STAGE_OPTION_SPECS.items()}
+ 
+ 
+ def resolve(raw: Any) -> Dict[str, Dict[str, Any]]:
+@@ -89,9 +110,20 @@ def resolve(raw: Any) -> Dict[str, Dict[str, Any]]:
+                 raise OptionError("stage_options.%s.%s: unknown option (allowed: %s)"
+                                   % (stage, name, ", ".join(sorted(specs))))
+             out[stage][name] = _check(stage, name, specs[name], value)
++    _cross_check(out)
+     return out
+ 
+ 
++def _cross_check(out: Mapping[str, Mapping[str, Any]]) -> None:
++    plan = out.get("plan") or {}
++    if plan and plan["selector_min"] > plan["selector_max"]:
++        raise OptionError("stage_options.plan.selector_min: %s is above selector_max %s"
++                          % (plan["selector_min"], plan["selector_max"]))
++    both = {n.lower() for n in plan.get("always", [])} & {n.lower() for n in plan.get("never", [])}
++    if both:
++        raise OptionError("stage_options.plan: %s is in both always and never" % ", ".join(sorted(both)))
++
++
+ def non_default(resolved: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, Any]]:
+     """Only the options that differ from their default, by stage; stages with none are left out."""
+     base = defaults()
+diff --git a/scripts/flow3/steps/common.py b/scripts/flow3/steps/common.py
+index 475fedf8..e6b27973 100644
+--- a/scripts/flow3/steps/common.py
++++ b/scripts/flow3/steps/common.py
+@@ -2,7 +2,7 @@
+ 
+ import re
+ from pathlib import Path
+-from typing import Any, Dict, List, Optional
++from typing import Any, Dict, List, Literal, Optional
+ 
+ import yaml  # type: ignore[import-untyped]
+ 
+@@ -62,8 +62,13 @@ def reviewers(context: str) -> List[Dict[str, Any]]:
+             if isinstance(r, dict) and context in (r.get("contexts") or {})]
+ 
+ 
+-def persona_text(entry: Dict[str, Any]) -> str:
+-    """The reviewer's persona file, as text."""
++def persona_text(entry: Dict[str, Any], mode: Literal["prose", "oneline"] = "prose") -> str:
++    """
++    The reviewer's persona file, as text; with mode "oneline", "<name>: <viewpoint>" from the index entry and no
++    file read. An entry with no viewpoint falls back to the prose, so a partial index never loses a seat's persona.
++    """
++    if mode == "oneline" and entry.get("name") and entry.get("viewpoint"):
++        return "%s: %s" % (entry["name"], str(entry["viewpoint"]).strip())
+     return codepin.read_text(REVIEWERS_DIR / str(entry.get("file")))
+ 
+ 
+diff --git a/scripts/flow3/steps/plan.py b/scripts/flow3/steps/plan.py
+index 02edbb6f..e4b1a71f 100644
+--- a/scripts/flow3/steps/plan.py
++++ b/scripts/flow3/steps/plan.py
+@@ -1,9 +1,11 @@
+ """
+ The plan stage (PLAN.md section 7.2).
+ 
+-A selector states what the ticket puts at stake and seats every expert with a strong voice on it (three to seven),
+-North Star Nick always sits, and the experts advise in isolation. Contrarian Carl then reads all of their
+-advice and challenges it. One synthesis call writes the plan (or the questions that must be answered
++A selector states what the ticket puts at stake and seats every expert with a strong voice on it (three to seven by default),
++the `always` seats (North Star Nick by default) sit, and the experts advise in isolation. Contrarian Carl then reads
++all of their advice and challenges it. `stage_options.plan` can change each of these: `always`, `never`, `carl`
++(last, parallel or off), `selector_min`, `selector_max`, `debate` and `persona`. With none set, the seating
++is as described here. One synthesis call writes the plan (or the questions that must be answered
+ first), one independent auditor checks it, and the driver validates it mechanically. What an expert found
+ beyond the ticket is never decided by the panel: a same-bug sibling is fixed in the same change; anything
+ wider is filed or left as the synthesis recommends, and only a recommended fix here becomes a card (fix here,
+@@ -33,6 +35,7 @@ from scripts.flow3 import (comments as issue_comments, config, consensus, heal,
+ from scripts.flow3.retry import MAX_RESUMABLE_ATTEMPTS, counts_as_attempt
+ from scripts.flow3.context import Ctx
+ from scripts.flow3.steps import common, plan_beyond, plan_split_step
++from scripts.flow3 import stage_options
+ from scripts.flow3.types import (ABSENT_CALL, ABSENT_CAP, ABSENT_NO_OUTPUT, ABSENT_NO_POSITIONS, ABSENT_PROMPT,
+                                  ABSENT_ROSTER, ABSENT_SKIPS, AbsentCode, Answer, CallResult, CallSpec, FlowStop,
+                                  StageResult, absent_code, absent_text)
+@@ -40,14 +43,15 @@ from scripts.flow3.types import (ABSENT_CALL, ABSENT_CAP, ABSENT_NO_OUTPUT, ABSE
+ # Domain experts the selector seats. North Star Nick and Contrarian Carl sit outside this count.
+ MIN_EXPERTS = 3
+ MAX_EXPERTS = 7
+-ALWAYS_SEATED = "north star nick"
+-# Always seated, and always last: he reads the others' advice before he writes his own.
++# Nick sits by default (`always`), and whoever is seated, he alone gets the north-star scouts.
++NICK = "north star nick"
++# Seated last by default (`stage_options.plan.carl`): he reads the others' advice before he writes his own.
+ CARL = "contrarian carl"
+ CONFIRM_ID = "plan-confirm"
+ READ_ONLY = ("Read", "Grep", "Glob")
+ # Question rounds the synthesis may open before the step gives up (the first, and one more).
+ MAX_QUESTION_ROUNDS = 2
+-# Rebuttal calls per plan: (MAX_EXPERTS + 2 for Nick and Carl) * rounds.
++# Rebuttal calls per plan: (MAX_EXPERTS + 2 for Nick and Carl) * rounds. selector_max is capped at MAX_EXPERTS.
+ MAX_REBUTTAL_CALLS: int = (MAX_EXPERTS + 2) * MAX_QUESTION_ROUNDS
+ # The retry policy for an expert's call (MAX_RESUMABLE_ATTEMPTS, RUN_LEVEL_CLASSES) lives in scripts/flow3/retry.py,
+ # shared with review's stance pass.
+@@ -264,19 +268,40 @@ def _choose(ctx: Ctx, d: Dict[str, Any], inp: Dict[str, str]) -> Tuple[List[str]
+     candidates = [e for e in common.reviewers("plan")
+                   if (e.get("contexts") or {}).get("plan") != "named-only"]
+     by_lower = {str(e["name"]).lower(): str(e["name"]) for e in candidates}
+-    fixed = [by_lower[n] for n in (ALWAYS_SEATED,) if n in by_lower]
+-    seats: List[Dict[str, str]] = [
+-        {"name": n, "why": "Always seated: checks the plan against the project's direction.", "by": "driver"}
+-        for n in fixed]
+-    rest = [e for e in candidates if str(e["name"]).lower() not in (ALWAYS_SEATED, CARL)]
++    carl_mode = str(_opt(ctx, "carl"))
++    sel_min, sel_max = _selector_bounds(ctx)
++    persona = str(_opt(ctx, "persona"))
++    never = {str(n).strip().lower() for n in _opt(ctx, "never")}
++    fixed: List[str] = []
++    for n in _opt(ctx, "always"):
++        real = by_lower.get(str(n).strip().lower())
++        if real is None:
++            raise FlowStop("runner", "stage_options.plan.always names %r, who is not in the plan roster" % n,
++                           tried=["matched the name against reviewers/index.yaml, case-insensitively"])
++        if real not in fixed:
++            fixed.append(real)
++    if carl_mode == "parallel" and CARL in by_lower and by_lower[CARL] not in fixed:
++        fixed.append(by_lower[CARL])  # seated from the start, isolated like everyone else
++    seats: List[Dict[str, str]] = []
++    for n in fixed:
++        if n.lower() == CARL:
++            seats.append({"name": n, "by": "driver", "via": "carl",
++                          "why": "Seated in parallel: advises in isolation, without reading the others."})
++        else:
++            seats.append({"name": n, "by": "driver", "via": "always",
++                          "why": "Always seated: checks the plan against the project's direction."
++                          if n.lower() == NICK else "Always seated (stage_options.plan.always)."})
++    taken = {n.lower() for n in fixed}
++    rest = [e for e in candidates if str(e["name"]).lower() not in taken | never | {CARL}]
+     stakes: Dict[str, Any] = {}
+     domain: List[str] = []
+     if rest:
+         listing = "\n".join("- %s: %s" % (e["name"], e.get("useWhen", "")) for e in rest)
+-        always = " and ".join(fixed + ([by_lower[CARL]] if CARL in by_lower else [])) or "(nobody)"
++        always = " and ".join(fixed + ([by_lower[CARL]] if CARL in by_lower and carl_mode == "last" else [])) \
++            or "(nobody)"
+         prompt = prompts.render(
+             "plan_selector", title=inp["title"], body=inp["body"], fixed=always, candidates=listing,
+-            min_more=str(min(MIN_EXPERTS, len(rest))), max_more=str(min(MAX_EXPERTS, len(rest))))
++            min_more=str(min(sel_min, len(rest))), max_more=str(min(sel_max, len(rest))))
+         out = _output(_call(ctx, _spec(ctx, "plan_selector", prompt, "selector", tools=())), "expert selector")
+         if isinstance(out.get("stakes"), dict):
+             stakes = {k: str(v) for k, v in out["stakes"].items() if isinstance(v, str)}
+@@ -285,25 +310,52 @@ def _choose(ctx: Ctx, d: Dict[str, Any], inp: Dict[str, str]) -> Tuple[List[str]
+             name = item.get("name") if isinstance(item, dict) else item
+             why = str(item.get("why") or "") if isinstance(item, dict) else ""
+             real = by_lower.get(str(name).strip().lower())
+-            if real is None or real not in allowed or real in domain or len(domain) >= MAX_EXPERTS:
++            if real is None or real not in allowed or real in domain or len(domain) >= sel_max:
+                 continue
+             domain.append(real)
+-            seats.append({"name": real, "why": why or "(the selector gave no reason)", "by": "selector"})
+-    if len(domain) < MIN_EXPERTS:
++            seats.append({"name": real, "why": why or "(the selector gave no reason)", "by": "selector",
++                          "via": "selector"})
++    if len(domain) < sel_min:
+         for e in sorted(rest, key=lambda e: _PRIORITY.get(str(e.get("priority")), 9)):
+-            if len(domain) >= MIN_EXPERTS:
++            if len(domain) >= sel_min:
+                 break
+             if str(e["name"]) not in domain:
+                 domain.append(str(e["name"]))
+-                seats.append({"name": str(e["name"]), "by": "driver",
+-                              "why": "Added by the driver to reach the floor of %d domain experts." % MIN_EXPERTS})
+-    if CARL in by_lower:
+-        seats.append({"name": by_lower[CARL], "by": "driver",
++                seats.append({"name": str(e["name"]), "by": "driver", "via": "floor",
++                              "why": "Added by the driver to reach the floor of %d domain experts." % sel_min})
++    if CARL in by_lower and carl_mode == "last" and by_lower[CARL] not in fixed:
++        seats.append({"name": by_lower[CARL], "by": "driver", "via": "carl",
+                       "why": "Always seated, last: reads the others' advice and challenges it."})
+-    seating = {"stakes": stakes, "seats": seats}
++    seating = {"stakes": stakes, "seats": seats, "persona": persona, "carl": carl_mode}
+     return (fixed + domain, seating)
+ 
+ 
++def _opt(ctx: Ctx, name: str) -> Any:
++    """One `plan` stage option, as the flow started with it."""
++    value = stage_options.flow_option(ctx.flow, ctx.cfg, "plan", name)
++    return list(value) if isinstance(value, list) else value
++
++
++def _selector_bounds(ctx: Ctx) -> Tuple[int, int]:
++    """
++    (floor, ceiling) of the selector's picks. An option left at its registered default reads the module
++    constants MIN_EXPERTS and MAX_EXPERTS at call time, so they stay the single source of today's seating.
++    """
++    lo, hi = int(_opt(ctx, "selector_min")), int(_opt(ctx, "selector_max"))
++    specs = stage_options.STAGE_OPTION_SPECS["plan"]
++    return (MIN_EXPERTS if lo == specs["selector_min"].default else lo,
++            MAX_EXPERTS if hi == specs["selector_max"].default else hi)
++
++
++def _persona(ctx: Ctx, entry: Dict[str, Any]) -> str:
++    """The persona text of one seat, in the flow's persona mode."""
++    return common.persona_text(entry, mode=_persona_mode(ctx))
++
++
++def _persona_mode(ctx: Ctx) -> Literal["prose", "oneline"]:
++    return "oneline" if _opt(ctx, "persona") == "oneline" else "prose"
++
++
+ def _run_experts(ctx: Ctx, d: Dict[str, Any], inp: Dict[str, str]) -> None:
+     """Run the experts that have not answered yet, in parallel and isolated; save each as it finishes."""
+     entries = {str(e["name"]): e for e in common.reviewers("plan")}
+@@ -313,7 +365,7 @@ def _run_experts(ctx: Ctx, d: Dict[str, Any], inp: Dict[str, str]) -> None:
+         return
+     lock = threading.Lock()
+     nick_extra = ""
+-    if any(n.lower() == ALWAYS_SEATED for n in missing):
++    if any(n.lower() == NICK for n in missing):
+         # The scouts run on the main thread, all three, before Nick's call starts; their results go in his prompt.
+         subject = "#%s %s\n\n%s" % (ctx.flow.get("issue"), inp["title"], inp["body"])
+         state = north_star.ensure(ctx, stage="plan", subject=subject)
+@@ -323,10 +375,10 @@ def _run_experts(ctx: Ctx, d: Dict[str, Any], inp: Dict[str, str]) -> None:
+ 
+     def one(name: str) -> Dict[str, Any]:
+         prompt = prompts.render(
+-            "plan_expert", expert=name, persona=common.persona_text(entries[name]), title=inp["title"],
++            "plan_expert", expert=name, persona=_persona(ctx, entries[name]), title=inp["title"],
+             body=inp["body"], comments=inp["comments"], comments_tag=inp["comments_tag"],
+             principles=inp["principles"], directions=inp["directions"], file_map=inp["file_map"],
+-            extra=nick_extra if name.lower() == ALWAYS_SEATED else "")
++            extra=nick_extra if name.lower() == NICK else "")
+         return _output(_call(ctx, _spec(ctx, "plan_expert", prompt, name)), "%s expert" % name)
+ 
+     failure: Optional[BaseException] = None
+@@ -354,6 +406,10 @@ def _run_carl(ctx: Ctx, d: Dict[str, Any], inp: Dict[str, str]) -> None:
+     """
+     if d.get("carl_done"):
+         return
++    if _opt(ctx, "carl") != "last":  # parallel: he advised with the others; off: he is not seated
++        d["carl_done"] = True
++        _save(ctx, d)
++        return
+     entry = next((e for e in common.reviewers("plan") if str(e["name"]).lower() == CARL), None)
+     if entry is None:
+         d["carl_done"] = True
+@@ -363,7 +419,7 @@ def _run_carl(ctx: Ctx, d: Dict[str, Any], inp: Dict[str, str]) -> None:
+     name = str(entry["name"])
+     if name not in d["advice"]:
+         prompt = prompts.render(
+-            "plan_carl", expert=name, persona=common.persona_text(entry), title=inp["title"], body=inp["body"],
++            "plan_carl", expert=name, persona=_persona(ctx, entry), title=inp["title"], body=inp["body"],
+             comments=inp["comments"], comments_tag=inp["comments_tag"], principles=inp["principles"],
+             directions=inp["directions"], file_map=inp["file_map"], advice=_advice_text(d))
+         d["advice"][name] = _output(_call(ctx, _spec(ctx, "plan_carl", prompt, name)), "%s expert" % name)
+@@ -872,7 +928,7 @@ def _names_on(q: Dict[str, Any]) -> Set[str]:
+ 
+ 
+ def _stance_prompt(name: str, entry: Dict[str, Any], d: Dict[str, Any], inp: Dict[str, str],
+-                   round_qs: List[Dict[str, Any]]) -> str:
++                   round_qs: List[Dict[str, Any]], persona: str) -> str:
+     """
+     One expert's stance prompt: the open questions with no expert's view in them (each stance is isolated), and
+     without the recommendation, so the stance is the expert's own and not an echo of it.
+@@ -881,7 +937,7 @@ def _stance_prompt(name: str, entry: Dict[str, Any], d: Dict[str, Any], inp: Dic
+     shown = [{"id": str(q.get("id")), "question": q.get("question"), "context": q.get("context"),
+               "options": q.get("options") or []} for q in round_qs]
+     return prompts.render(
+-        "panel_stances", expert=name, persona=common.persona_text(entry), stage_context=stage_context,
++        "panel_stances", expert=name, persona=persona, stage_context=stage_context,
+         own_advice=_dumps(d.get("advice", {}).get(name)), directions=inp["directions"], questions=_dumps(shown))
+ 
+ 
+@@ -930,12 +986,12 @@ def _prepare_calls(ctx: Ctx, d: Dict[str, Any], rnd: Dict[str, Any], split_qs: L
+         try:  # building one expert's prompt is isolated like its call
+             if stances:
+                 mine = list(split_qs)
+-                text = _stance_prompt(name, entries[name], d, inp, mine)
++                text = _stance_prompt(name, entries[name], d, inp, mine, _persona(ctx, entries[name]))
+                 specs[name] = _spec(ctx, "plan_stances", text, "stances:%s" % name, tools=())
+             else:
+                 mine = [q for q in split_qs if questions.normalise_name(name) in _names_on(q)]
+                 text = prompts.render(
+-                    "plan_rebuttal", expert=name, persona=common.persona_text(entries[name]), title=inp["title"],
++                    "plan_rebuttal", expert=name, persona=_persona(ctx, entries[name]), title=inp["title"],
+                     body=inp["body"], principles=inp["principles"], directions=inp["directions"],
+                     own_advice=_dumps(d.get("advice", {}).get(name)),
+                     questions=_dumps([_own_question(q, name) for q in mine]))
+@@ -1404,6 +1460,9 @@ def _seating_lines(d: Dict[str, Any]) -> List[str]:
+     by = {"selector": "chosen for this ticket", "driver": "seated by rule"}
+     for seat in seating.get("seats") or []:
+         lines.append("- %s (%s): %s" % (seat.get("name"), by.get(str(seat.get("by")), str(seat.get("by"))), seat.get("why")))
++    # How each seat got there is `via` in the saved seating; the lines name only what differs from the defaults.
++    if seating.get("persona", "prose") != "prose" or seating.get("carl", "last") != "last":
++        lines.append("Seating options: persona %s, Carl %s." % (seating.get("persona", "prose"), seating.get("carl", "last")))
+     return lines
+ 
+ 
+@@ -1519,9 +1578,11 @@ def _render_plan(plan: Dict[str, Any]) -> List[Tuple[str, str]]:
+     return sections
+ 
+ 
+-def _rebuttal_text(rb: Dict[str, Any]) -> str:
++def _rebuttal_text(rb: Dict[str, Any], debate: bool = True) -> str:
+     rounds = rb.get("rounds") or []
+     if not rounds:
++        if not debate:
++            return "Debate was off (stage_options.plan.debate): no rebuttal or stance calls."
+         return "No question was split; no rebuttal calls."
+     lines: List[str] = []
+     for n, r in enumerate(rounds, 1):
+@@ -1578,7 +1639,7 @@ def _finish(ctx: Ctx, d: Dict[str, Any]) -> StageResult:
+     sections.append(("Found beyond the ticket", "\n".join(beyond_lines) or "- Nothing wider than the ticket was found."))
+     sections.append(("Advised by", "\n".join(
+         "- %s: %s" % (n, "; ".join(d["advice"][n].get("advice") or [])) for n in d["chosen"])))
+-    sections.append(("Rebuttal rounds", _rebuttal_text(d.get("rebuttal") or {})))
++    sections.append(("Rebuttal rounds", _rebuttal_text(d.get("rebuttal") or {}, not d.get("debate_off"))))
+     if "stances" in d:
+         sections.append(("Stance pass", _stances_text(d)))
+ 
+@@ -1708,7 +1769,11 @@ def run(ctx: Ctx) -> StageResult:
+                 raise FlowStop("runner", "the plan synthesis still needs answers after %d question rounds"
+                                % d["q_rounds"], tried=["answered %d batches of questions" % d["q_rounds"]])
+             if qs:
+-                qs = _deliberate(ctx, d, qs, inp)
++                if _opt(ctx, "debate"):
++                    qs = _deliberate(ctx, d, qs, inp)
++                else:  # no rebuttal or stance round; still strip what only the driver may set
++                    d["debate_off"] = True
++                    qs = [{k: v for k, v in q.items() if k != "panel"} for q in qs]
+                 d["q_rounds"] += 1
+             d["phase"] = "questions"
+             d["batch_extra"] = extra
+diff --git a/scripts/flow3/steps/review.py b/scripts/flow3/steps/review.py
+index 87e7432c..6ef4261c 100644
+--- a/scripts/flow3/steps/review.py
++++ b/scripts/flow3/steps/review.py
+@@ -341,7 +341,7 @@ def _promote(ctx: Ctx, n: int, lenses: List[Doc], sweep: Dict[str, List[Doc]], d
+             "- %s%s: %s" % (c.get("file") or "(no file)", (":%s" % c["line"]) if c.get("line") else "", c.get("note"))
+             for c in cands) or "(none: the pre-pass found nothing for your lens; review the diff yourself)"
+         builder = (extra or {}).get(name)
+-        prompt = prompts.render("reviewer", reviewer_name=name, persona=common.persona_text(e), candidates=leads,
++        prompt = prompts.render("reviewer", reviewer_name=name, persona=_persona(ctx, e), candidates=leads,
+                                 files="\n".join(files), diff=text, note=note, directions=directions,
+                                 interfaces=plan_interfaces.interfaces_text(plan_interfaces.plan_of(ctx)),
+                                 extra=builder() if builder else "")
+@@ -377,6 +377,12 @@ def _promote(ctx: Ctx, n: int, lenses: List[Doc], sweep: Dict[str, List[Doc]], d
+     return findings, names
+ 
+ 
++def _persona(ctx: Ctx, entry: Doc) -> str:
++    """The persona text of one reviewer, in the flow's `review.persona` mode."""
++    mode = stage_options.flow_option(ctx.flow, ctx.cfg, STAGE, "persona")
++    return common.persona_text(entry, mode="oneline" if mode == "oneline" else "prose")
++
++
+ def _carl(ctx: Ctx, n: int, findings: List[Doc], diff: str, files: List[str]) -> int:
+     """
+     Contrarian Carl, after the others, with every finding so far in front of him. His own findings are
+@@ -389,7 +395,7 @@ def _carl(ctx: Ctx, n: int, findings: List[Doc], diff: str, files: List[str]) ->
+         return 0
+     text, note = _cap_diff(diff)
+     prompt = prompts.render(
+-        "review_carl", persona=common.persona_text(entry),
++        "review_carl", persona=_persona(ctx, entry),
+         findings=json.dumps([_finding_view(f) for f in findings], indent=2) if findings else "(the others found nothing)",
+         files="\n".join(files), diff=text, note=note, directions=voice.directions_text(ctx.flow))
+     out = _call_all(ctx, [_spec(ctx, "review_carl", prompt, schemas.REVIEW_CARL, "carl-%d" % n)])[0]
+@@ -967,7 +973,7 @@ def _stance_prompt(ctx: Ctx, entry: Doc, name: str, qs: List[Doc], by_id: Dict[s
+     me = questions.normalise_name(name)
+     mine = [_found_view(f) for f in by_id.values() if questions.normalise_name(str(f.get("lens") or "")) == me]
+     own = json.dumps(mine, indent=2) if mine else "(you reported no findings this round)"
+-    return prompts.render("panel_stances", expert=name, persona=common.persona_text(entry), stage_context=context,
++    return prompts.render("panel_stances", expert=name, persona=_persona(ctx, entry), stage_context=context,
+                           own_advice=own, directions=voice.directions_text(ctx.flow), questions=json.dumps(shown, indent=2))
+ 
+ 
+@@ -1187,7 +1193,7 @@ def _rebuttal_prompt(ctx: Ctx, entry: Doc, name: str, fids: List[str], qs: Mappi
+                                              for v in theirs]})
+     found = [_found_view(by_id[fid]) for fid in fids]
+     return prompts.render(
+-        "review_rebuttal", expert=name, persona=common.persona_text(entry), directions=voice.directions_text(ctx.flow),
++        "review_rebuttal", expert=name, persona=_persona(ctx, entry), directions=voice.directions_text(ctx.flow),
+         title=str(ctx.flow.get("title") or ""),
+         body="Goal: %s" % str((ctx.flow.data("plan").get("plan") or {}).get("goal") or "(no goal recorded)"),
+         findings=json.dumps(found, indent=2),
+@@ -1630,8 +1636,11 @@ def run(ctx: Ctx) -> StageResult:
+         _save(flow, cur, "promoted")
+     findings: List[Doc] = cur["findings"]
+     if "carl" not in cur and cur.get("phase") not in ("verified", "triaged", "waiting_answers", "answered", "measured"):
+-        cur["carl"] = {"disputed": _carl(ctx, n, findings, diff, files), "ran": True}
+-        cur["promoted"] = list(cur.get("promoted") or []) + [CARL + CARL_AFTER_SUFFIX]
++        if stage_options.flow_option(flow, ctx.cfg, STAGE, "carl") == "off":
++            cur["carl"] = {"disputed": 0, "ran": False}  # not seated: no pass, and no stance call for him later
++        else:
++            cur["carl"] = {"disputed": _carl(ctx, n, findings, diff, files), "ran": True}
++            cur["promoted"] = list(cur.get("promoted") or []) + [CARL + CARL_AFTER_SUFFIX]
+         _save(flow, cur, "carl")
+     if "verified" not in cur:  # duplicates in the round collapse once, before the verifier (finding_dedupe, #1053)
+         if (findings := finding_dedupe.into(cur)):
+diff --git a/tests/test_flow3_rebuttal_paths.py b/tests/test_flow3_rebuttal_paths.py
+index 60d4b48f..5c5ba361 100644
+--- a/tests/test_flow3_rebuttal_paths.py
++++ b/tests/test_flow3_rebuttal_paths.py
+@@ -283,7 +283,8 @@ def run_round(dd, rnd, qq, script, calls, roster=("Ann", "Bob"), extra=()):
+     """Run one round with every model call and module write stubbed. Returns the FlowStop it raised, or None."""
+     with patched((plan, "_save", lambda ctx, d: None),
+                  (common, "reviewers", lambda stage: [{"name": n} for n in roster]),
+-                 (common, "persona_text", lambda e: "persona"),
++                 (common, "persona_text", lambda e, mode="prose": "persona"),
++                 (plan, "_persona", lambda ctx, e: "persona"),
+                  (prompts, "render", lambda *a, **k: "prompt"),
+                  (plan, "_spec", lambda ctx, role, text, label, **k: label),
+                  (heal_mod, "call", scripted(script, calls)),
+diff --git a/tests/test_flow3_review.py b/tests/test_flow3_review.py
+index 31dc5800..82951e8e 100644
+--- a/tests/test_flow3_review.py
++++ b/tests/test_flow3_review.py
+@@ -1510,4 +1510,32 @@ _d1, _f1 = review.round_change(_mb.ctx, {"round": 1, "from": _mb_first, "to": _m
+ h.test_result("round diff: a later round after a merge from main reads only the ticket's new work",
+               _f1 == ["src/a.py"] and "return 2" in _d1 and "SOMEONE_ELSE" not in _d1, repr(_f1))
+ 
++# ---- stage_options.review: carl off, persona oneline ----------------------------------------------
++
++box = Box()
++box.commit("src/a.py", "x = 1\n")
++box.ctx.cfg.stage_options["review"]["carl"] = "off"
++script(scouts({"Uncle Bob": [{"note": "n"}]})
++       + [reviewer("Uncle Bob", [finding("bob thing", "high")]), verdicts({"r0-1": "confirmed"}), triage(doing=["r0-1"])])
++res = review.run(box.ctx)
++h.test_result("review carl off: no Carl call, and he is not promoted after the others",
++              counts().get("review_carl", 0) == 0 and not any("Contrarian Carl" in str(p) for p in data(box)["rounds"][0].get("promoted", [])),
++              str(counts()))
++
++box = Box()
++box.commit("src/a.py", "x = 1\n")
++box.ctx.cfg.stage_options["review"]["persona"] = "oneline"
++script(scouts({"Uncle Bob": [{"note": "n"}]})
++       + [reviewer("Uncle Bob", [finding("bob thing", "high")]),
++          {"role": "review_carl", "output": {"findings": [], "challenges": []}},
++          verdicts({"r0-1": "confirmed"}), triage(doing=["r0-1"])])
++res = review.run(box.ctx)
++_bob = next(e for e in common.reviewers("review") if e["name"] == "Uncle Bob")
++_bob_prompt = next(r["prompt"] for r in invocations() if r["role"] in ("reviewer", "reviewer_mech") and r["label"] == "Uncle Bob")
++_carl = next(e for e in common.reviewers("review") if e["name"] == review.CARL)
++h.test_result("review oneline: a reviewer's prompt carries the viewpoint line, not the persona file",
++              "Uncle Bob: " + _bob["viewpoint"] in _bob_prompt and common.persona_text(_bob) not in _bob_prompt)
++h.test_result("review oneline: Carl's prompt carries his viewpoint line too",
++              "%s: %s" % (review.CARL, _carl["viewpoint"]) in invocations("review_carl")[0]["prompt"])
++
+ h.summarize_and_exit()
+diff --git a/tests/test_flow3_seat_options.py b/tests/test_flow3_seat_options.py
+new file mode 100644
+index 00000000..0b8a79fd
+--- /dev/null
++++ b/tests/test_flow3_seat_options.py
+@@ -0,0 +1,280 @@
++#!/usr/bin/env python3
++"""
++Tests for the plan seating and persona options of the flow3 experiment bed (wave 2b): stage_options.plan.always,
++never, carl, selector_min, selector_max, debate and persona, and their validation. No real model is called: the
++fake claude binary answers. The review-side options are tested in test_flow3_review.py.
++"""
++
++import _test_harness  # noqa: F401  (isolates direct runs)
++
++import json
++import os
++import sys
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(ROOT))
++sys.path.insert(0, str(ROOT / "tests"))
++from _tempdirs import temp_dir  # noqa: E402
++TMP = Path(temp_dir(prefix="flow3-test-")).resolve()
++os.environ["FLOW3_HOME"] = str(TMP / "home")
++os.environ["HOME"] = str(TMP / "userhome")
++os.environ["FLOW3_CLAUDE_BIN"] = str(ROOT / "tests" / "flow3_fake_claude.py")
++SCRIPT = TMP / "fake-script.json"
++LOG = TMP / "fake-log.jsonl"
++os.environ["FLOW3_FAKE_SCRIPT"] = str(SCRIPT)
++os.environ["FLOW3_FAKE_LOG"] = str(LOG)
++
++from _test_harness import Harness  # noqa: E402
++from _template_repo import seeded_repo  # noqa: E402
++
++from scripts.flow3 import context, heal, repoconfig, runner, stage_options  # noqa: E402
++from scripts.flow3.state import FlowDir  # noqa: E402
++from scripts.flow3.steps import common, plan, worktree  # noqa: E402
++from scripts.flow3.types import FlowStop  # noqa: E402
++
++_REAL_SLEEPS = (heal._sleep, runner._sleep)
++heal._sleep = lambda s: None  # type: ignore[assignment]
++runner._sleep = lambda s: None  # type: ignore[assignment]
++
++h = Harness("flow3 plan seat options")
++NICK, CARL, STEVE = "North Star Nick", "Contrarian Carl", "Scope Creep Steve"
++PICKED = ["Rachel", "Tara TypeSafe", "Uncle Bob"]
++_COUNTER = [700]
++
++
++def script(calls):
++    for p in (SCRIPT, Path(str(SCRIPT) + ".consumed"), LOG):
++        if p.exists():
++            p.unlink()
++    SCRIPT.write_text(json.dumps({"calls": calls}))
++
++
++def invocations(role=None):
++    if not LOG.exists():
++        return []
++    rows = [json.loads(line) for line in LOG.read_text().splitlines() if line.strip()]
++    return [r for r in rows if role is None or r["role"] == role]
++
++
++def make_ctx(options=None):
++    """A sandbox repo, a local-provider issue and a ready worktree, with the given plan options set on the config."""
++    _COUNTER[0] += 1
++    n = _COUNTER[0]
++    origin, clone = TMP / ("o%d.git" % n), TMP / ("c%d" % n)
++    text = "provider: local\ncheck: {full: 'true'}\nquestions: {trust: normal, confirm_plan: false}\n"
++    seeded_repo(TMP, origin, clone, {
++        ".claude/flow.yaml": text, "README.md": "hi\n",
++        "docs/principles.md": "# Goal\nA small tool.\n\n## P-x: Reuse\nStatement: Reuse.\nSpirit: One place.\n"
++                              "Revisit if: no fit.\n",
++        "docs/adr/0001.md": "NICK-SAYS-ADR keep one helper\n"})
++    repoconfig.external_config_file(clone).parent.mkdir(parents=True, exist_ok=True)
++    repoconfig.external_config_file(clone).write_text(text)
++    issues = origin / "flow3" / "issues"
++    issues.mkdir(parents=True)
++    (issues / ("%d.md" % n)).write_text("# Plan ticket\n\n\nAdd a thing to src/mod.py.\n")
++    flow = FlowDir.create(repoconfig.repo_name(clone), n, "Plan ticket", clone)
++    ctx = context.build(flow)
++    worktree.run(ctx)
++    ctx.cfg.stage_options["plan"].update(options or {})
++    return ctx
++
++
++def scouts():
++    return [{"role": "north_star_scout", "label": lens,
++             "output": {"sources_read": ["docs/principles.md"], "unreadable": [], "related": []}}
++            for lens in ("adrs", "docs")]
++
++
++def router(names):
++    return {"role": "plan_selector", "output": {"stakes": {"summary": "S", "level": "low"},
++                                               "experts": [{"name": n, "why": "WHY-" + n} for n in names]}}
++
++
++def advice(names):
++    return [{"role": "plan_expert", "label": n, "output": {"advice": ["ADVICE-" + n]}} for n in names]
++
++
++def choose(ctx, select=PICKED):
++    script([router(select)])
++    return plan._choose(ctx, {}, {"title": "T", "body": "B"})
++
++
++def vias(seating):
++    return [s["via"] for s in seating["seats"]]
++
++
++def bad(raw):
++    try:
++        stage_options.resolve(raw)
++    except stage_options.OptionError as exc:
++        return str(exc)
++    return ""
++
++
++# ---- registry and validation -------------------------------------------------------------------
++
++d = stage_options.defaults()
++h.test_result("defaults: every new plan and review option is registered at today's value",
++              d["plan"] == {"always": ["North Star Nick"], "never": [], "carl": "last", "selector_min": 3,
++                            "selector_max": 7, "debate": True, "persona": "prose"}
++              and d["review"]["carl"] == "last" and d["review"]["persona"] == "prose", str(d))
++h.test_result("a misspelt choice is refused and names the key", "plan.carl" in bad({"plan": {"carl": "paralel"}}))
++h.test_result("review.carl has no parallel mode", bad({"review": {"carl": "parallel"}}) != "")
++h.test_result("selector_min above selector_max is refused",
++              "selector_min" in bad({"plan": {"selector_min": 5, "selector_max": 4}}))
++h.test_result("a name in both always and never is refused",
++              "both" in bad({"plan": {"always": ["Rachel"], "never": ["rachel"]}}))
++h.test_result("always takes strings only", bad({"plan": {"always": [3]}}) != "")
++h.test_result("the default list is not shared between resolves",
++              stage_options.resolve(None)["plan"]["always"] is not stage_options.resolve(None)["plan"]["always"])
++
++# ---- doctor: a seat name that is not on the roster -----------------------------------------------
++
++cfg = repoconfig.parse('provider: local\ncheck:\n  full: "true"\nstage_options:\n  plan:\n    always: [Nobody Nate]\n')
++errs = repoconfig.seat_name_errors(cfg)
++h.test_result("doctor flags an always name that is not in the roster", len(errs) == 1 and "Nobody Nate" in errs[0], str(errs))
++cfg = repoconfig.parse('provider: local\ncheck:\n  full: "true"\nstage_options:\n  plan:\n'
++                       '    always: [north star nick, Scope Creep Steve]\n')
++h.test_result("names match case-insensitively at doctor time", repoconfig.seat_name_errors(cfg) == [])
++
++# ---- persona text ------------------------------------------------------------------------------
++
++rachel = next(e for e in common.reviewers("plan") if e["name"] == "Rachel")
++one = common.persona_text(rachel, mode="oneline")
++h.test_result("persona_text oneline is '<name>: <viewpoint>', and prose stays the persona file",
++              one == "Rachel: " + rachel["viewpoint"] and "\n" not in one
++              and common.persona_text(rachel) == common.persona_text(rachel, mode="prose") and common.persona_text(rachel) != one)
++
++# ---- seating -------------------------------------------------------------------------------------
++
++ctx = make_ctx()
++chosen, seating = choose(ctx)
++h.test_result("default options: Nick, the picks, then Carl last (today's seating)",
++              chosen == [NICK] + PICKED and vias(seating) == ["always", "selector", "selector", "selector", "carl"]
++              and seating["seats"][-1]["name"] == CARL and seating["persona"] == "prose", str(seating))
++sel = invocations("plan_selector")[0]["prompt"]
++h.test_result("default options: the selector is told Nick and Carl already sit", NICK in sel and CARL in sel)
++
++ctx = make_ctx({"always": [NICK, "scope creep steve"]})
++chosen, seating = choose(ctx)
++sel = invocations("plan_selector")[0]["prompt"]
++h.test_result("always adds a seat under its canonical name, and the selector no longer offers it",
++              chosen[:2] == [NICK, STEVE] and vias(seating)[:2] == ["always", "always"] and "- %s:" % STEVE not in sel, str(chosen))
++
++ctx = make_ctx({"always": ["Nobody Nate"]})
++try:
++    choose(ctx)
++    stopped = ""
++except FlowStop as exc:
++    stopped = str(exc)
++h.test_result("an unknown always name is a recorded stop that names it", "Nobody Nate" in stopped, stopped)
++
++ctx = make_ctx({"never": ["rachel"]})
++chosen, seating = choose(ctx, ["Rachel", "Tara TypeSafe", "Uncle Bob", "Mozart"])
++sel = invocations("plan_selector")[0]["prompt"]
++h.test_result("never removes a candidate: not offered, and not seated even when the selector names them",
++              "- Rachel:" not in sel and "Rachel" not in chosen and "Tara TypeSafe" in chosen, str(chosen))
++
++ctx = make_ctx({"carl": "off"})
++chosen, seating = choose(ctx)
++h.test_result("carl off: no seat, and the selector is not told he sits",
++              CARL not in [s["name"] for s in seating["seats"]] and CARL not in invocations("plan_selector")[0]["prompt"])
++
++ctx = make_ctx({"carl": "parallel"})
++chosen, seating = choose(ctx)
++h.test_result("carl parallel: seated from the start with the isolated experts",
++              chosen == [NICK, CARL] + PICKED and vias(seating)[1] == "carl" and seating["carl"] == "parallel", str(chosen))
++
++ctx = make_ctx({"selector_min": 1, "selector_max": 2})
++chosen, seating = choose(ctx, PICKED)
++h.test_result("selector_max caps the picks", chosen == [NICK] + PICKED[:2], str(chosen))
++
++ctx = make_ctx({"selector_min": 4})
++chosen, seating = choose(ctx, ["Rachel"])
++h.test_result("selector_min: the driver fills the floor and says so",
++              len(chosen) == 5 and vias(seating).count("floor") == 3, str(vias(seating)))
++
++# ---- the experts: Carl's modes and persona mode ----------------------------------------------------
++
++
++def run_experts(options, extra=None):
++    ctx = make_ctx(options)
++    chosen, seating = choose(ctx)
++    script(advice(chosen) + scouts() + (extra or []))
++    d = {"chosen": chosen, "advice": {}, "seating": seating}
++    inp = plan._inputs(ctx, d)
++    plan._run_experts(ctx, d, inp)
++    plan._run_carl(ctx, d, inp)
++    return d
++
++
++d = run_experts({"carl": "parallel", "persona": "oneline"})
++by_label = {r["label"]: r["prompt"] for r in invocations("plan_expert")}
++h.test_result("carl parallel: he runs as a plain expert, never reads the others' advice, and no plan_carl call is made",
++              invocations("plan_carl") == [] and CARL in d["advice"] and "ADVICE-Rachel" not in by_label[CARL]
++              and d["chosen"].count(CARL) == 1 and d.get("carl_done"), str(sorted(by_label)))
++h.test_result("oneline: the expert prompt carries the viewpoint line and not the persona file",
++              "Rachel: " + rachel["viewpoint"] in by_label["Rachel"]
++              and common.persona_text(rachel) not in by_label["Rachel"], by_label["Rachel"][:300])
++
++d = run_experts({"carl": "off"})
++h.test_result("carl off: no Carl call of any kind, and he is not in chosen",
++              invocations("plan_carl") == [] and all(r["label"] != CARL for r in invocations("plan_expert"))
++              and CARL not in d["chosen"] and d.get("carl_done"))
++
++d = run_experts({}, [{"role": "plan_carl", "output": {"advice": ["ADVICE-CARL"]}}])
++carl_calls = invocations("plan_carl")
++h.test_result("carl last (default): one plan_carl call, after the others, reading their advice; personas stay prose",
++              len(carl_calls) == 1 and "ADVICE-Rachel" in carl_calls[0]["prompt"] and d["chosen"][-1] == CARL
++              and common.persona_text(rachel) in next(r["prompt"] for r in invocations("plan_expert") if r["label"] == "Rachel"))
++
++# ---- the record --------------------------------------------------------------------------------------
++
++lines = plan._seating_lines({"seating": {"stakes": {}, "seats": [{"name": "A", "by": "driver", "why": "w"}]}})
++h.test_result("seating lines for default options are unchanged", lines == ["- A (seated by rule): w"], str(lines))
++lines = plan._seating_lines({"seating": {"stakes": {}, "seats": [], "persona": "oneline", "carl": "off"}})
++h.test_result("non-default seating options are named in the record",
++              any("persona oneline" in x and "Carl off" in x for x in lines), str(lines))
++h.test_result("the rebuttal section says when debate was off",
++              "Debate was off" in plan._rebuttal_text({}, False) and "Debate was off" not in plan._rebuttal_text({}))
++
++# ---- debate: false -----------------------------------------------------------------------------------
++
++
++def questions_run(debate):
++    ctx = make_ctx({"debate": debate, "carl": "off", "always": [NICK], "selector_min": 2, "selector_max": 2})
++    views = [{"expert": n, "favours": f, "why": "%s first said %s" % (n, f)}
++             for n, f in ((NICK, "a"), ("Rachel", "a"), ("Tara TypeSafe", "b"))]
++    q = {"id": "s1", "question": "Which?", "context": "While planning src/mod.py the step hit s1.",
++         "recommended": "a", "kind": "behaviour", "reversible": True, "themes": ["reuse"], "expert_views": views,
++         "options": [{"id": "a", "label": "A", "consequence": "c"}, {"id": "b", "label": "B", "consequence": "c"}]}
++    rebut = [{"role": "plan_rebuttal", "label": "rebuttal:" + n, "output": {"positions": [{
++        "question_id": "s1", "stance": "hold", "favours": f, "argument": "ARG", "criticisms": [],
++        "reply_to_strongest": "REPLY"}]}} for n, f in ((NICK, "a"), ("Rachel", "a"), ("Tara TypeSafe", "b"))]
++    script([router(["Rachel", "Tara TypeSafe"])] + advice([NICK, "Rachel", "Tara TypeSafe"]) + scouts()
++           + [{"role": "plan_synthesis", "label": "synthesis",
++               "output": {"status": "needs_answers", "questions": [q]}}] + rebut
++           + [{"role": "plan_synthesis", "label": "synthesis-panel",
++               "output": {"status": "needs_answers", "questions": [q]}},
++              {"role": "resolver", "label": "s1", "output": {"results": [
++                  {"question_id": "s1", "outcome": "none", "principle_id": "", "option_id": "", "reason": "n/a"}]}}])
++    try:
++        res = plan.run(ctx)
++    except Exception as exc:  # noqa: BLE001 - the assertions below say what was raised
++        res = exc
++    return ctx, res
++
++
++ctx, res = questions_run(False)
++roles = [r["role"] for r in invocations()]
++h.test_result("debate false: the plan still parks its question, with no rebuttal or panel resume",
++              getattr(res, "kind", "") == "needs_human" and "plan_rebuttal" not in roles
++              and not [r for r in invocations("plan_synthesis") if r["label"] == "synthesis-panel"], repr((res, roles)))
++ctx, res = questions_run(True)
++roles = [r["role"] for r in invocations()]
++h.test_result("debate true (default): the same question gets its rebuttal round",
++              getattr(res, "kind", "") == "needs_human" and roles.count("plan_rebuttal") >= 3, repr((res, roles)))
++
++heal._sleep, runner._sleep = _REAL_SLEEPS
++h.summarize_and_exit()
+diff --git a/tests/test_reviewer_viewpoints.py b/tests/test_reviewer_viewpoints.py
+new file mode 100644
+index 00000000..95848eb5
+--- /dev/null
++++ b/tests/test_reviewer_viewpoints.py
+@@ -0,0 +1,22 @@
++"""Every reviewers/index.yaml entry that takes part in plan or review has a one-line viewpoint (at most 25 words)."""
++import _test_harness  # noqa: F401  (must come first)
++
++import sys
++from pathlib import Path
++
++import yaml
++
++REPO = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(REPO))
++
++entries = yaml.safe_load((REPO / "reviewers" / "index.yaml").read_text())["reviewers"]
++seated = [e for e in entries if {"plan", "review"} & set(e.get("contexts") or {})]
++assert seated, "no plan/review entries found"
++for e in seated:
++    v = e.get("viewpoint")
++    assert isinstance(v, str) and v.strip(), "%s has no viewpoint" % e["name"]
++    assert "\n" not in v.strip(), "%s viewpoint is not one line" % e["name"]
++    assert len(v.split()) <= 25, "%s viewpoint is %d words" % (e["name"], len(v.split()))
++steve = next(e for e in entries if e["name"] == "Scope Creep Steve")
++assert "two years" in steve["viewpoint"].lower(), steve["viewpoint"]
++print("ok: %d viewpoints" % len(seated))

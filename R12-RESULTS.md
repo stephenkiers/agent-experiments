@@ -1,6 +1,6 @@
 # R12: which model should build from a good plan? Results, wave 2
 
-Run on 2026-12-15. The experiment is R12 in `NEXT-EXPERIMENTS-2.json`. Raw data is in `runs/r12/`.
+Run on 2026-12-15. The experiment is R12 in `NEXT-EXPERIMENTS-2.json`. Raw data is in `runs/r12/`. Scripts, plans, blind packets and raw results: `build-tooling/`.
 
 **In one line:** Opus built the best version of 4 of 5 tickets, and Sonnet built the best of the fifth.
 Opus cost about 3× Sonnet and 9× Haiku. Sonnet did not meet the bar to become the default builder.

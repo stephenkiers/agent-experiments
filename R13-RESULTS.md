@@ -5,7 +5,7 @@ effects: a consumer it didn't update, an existing suite it left red, a re-entry 
 R13 asks whether one short Opus call, before or after a Sonnet build, closes that gap for less.
 
 Design, hypothesis and decision rule: `NEXT-EXPERIMENTS-2.json` (id R13). Data:
-`runs/r13/wave2.json`. Grader prompt: `runs/r13/grader-prompt.md`.
+`runs/r13/wave2.json`. Scripts, plans, blind packets and raw results: `build-tooling/`. Grader prompt: `runs/r13/grader-prompt.md`.
 
 ## Arms
 

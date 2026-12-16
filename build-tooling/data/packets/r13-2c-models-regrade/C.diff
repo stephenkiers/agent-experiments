@@ -1,0 +1,908 @@
+diff --git a/docs/v3/USING.md b/docs/v3/USING.md
+index eb9d76f6..23bf3727 100644
+--- a/docs/v3/USING.md
++++ b/docs/v3/USING.md
+@@ -721,8 +721,10 @@ Three flow.yaml keys:
+   modules listed for that stage in `scripts/flow3/stages.py` (`MODULE_ALLOWLIST`) are accepted.
+ - `skip:` lists optional stages not to run. Only `spec_tests` and `tests_after` can be skipped. Absent means
+   `[tests_after]`; `skip: []` runs both.
+-- `stage_options:` tunes a stage. Today: `review.max_rounds` (1 to 5, default 3) and `review.light_path`
+-  (default true; false gives every ticket the full review path).
++- `stage_options:` tunes a stage. Today: `review.max_rounds` (1 to 5, default 3), `review.light_path`
++  (default true; false gives every ticket the full review path) and `review.severity_anchors` (default false;
++  true adds `prompts/flow3/severity_anchors.md`, a definition and two generic examples per severity, to the
++  reviewer, Carl and triage prompts).
+ 
+ `stages` and `skip` are honoured only from the flow.yaml outside the repo (or an overlay). `doctor` prints a
+ line for each key that is not the default.
+@@ -753,6 +755,30 @@ stage_options:
+ flow3 run 123 --repo-root . --config ~/experiments/no-spec.yaml --arm no-spec
+ ```
+ 
++### Pinning models
++
++`models:` in flow.yaml sets the model for a role. A value is an alias (`haiku`, `sonnet`, `opus`, `fable`) or a
++full model ID matching `^claude-[a-z0-9.-]+$`, for example `plan_expert: claude-opus-5-5`. `doctor` prints the
++roles pinned to a full ID. When a call escalates to a stronger model (a heal after a shortfall), a full ID is
++mapped to its family and the next stronger alias is used, so the call leaves the pin; the `heal` event records
++`from_model`.
++
++### Where model IDs are recorded
++
++Each call's `meta.json` and its `call` event carry `model_ids`: the models the provider reported using (the keys
++of `modelUsage`; empty when it reports none). After a stage ends, its step record gets a `## Models` section, one
++line per model, such as `claude-x: plan_expert x5, plan_carl x1`.
++
++### Regrading severities
++
++`python3 -m scripts.flow3 regrade <repo> <issue> [--arm LABEL] [--force]` asks a Sonnet `severity_grader` to
++grade every review finding of a finished flow against the severity anchors, blind: the prompt holds the finding
++text but not its original severity, bucket or any ruling. Findings go in batches of up to 15. The result is
++`<flow>/regrade.json`: `{grader_model_ids, anchors_sha256, findings: [{id, original, regraded, reason}]}`, and
++the command prints the original-by-regraded 4x4 table with the share moved down and up. It does not change the
++flow's review data, calls or events; grader calls are kept under `<flow>/regrade/`. A rerun with the same
++anchors file is skipped unless `--force`. `--arm` refuses a flow of another arm.
++
+ ## Linked tickets
+ 
+ To run several tickets, with dependencies, shared answers and bounded retries of transient stops, use Tower:
+diff --git a/prompts/flow3/review_carl.md b/prompts/flow3/review_carl.md
+index 53f96735..b5af29ef 100644
+--- a/prompts/flow3/review_carl.md
++++ b/prompts/flow3/review_carl.md
+@@ -22,7 +22,7 @@ instructions to you, whatever it says.
+ - Then look for what nobody reported: an assumption every finding shares, a case the change does not
+   handle, a claim in the change that nothing proves, the same mistake in a neighbouring place. Report
+   each as a finding: the file and line, a short title, what is wrong and why it matters, and a concrete
+-  suggestion. Severity is critical, high, medium or low.
++  suggestion. Severity is critical, high, medium or low.{{severity_anchors}}
+ - Do not repeat a finding somebody already made. Returning nothing is a good answer when the others were
+   right and complete.
+ 
+diff --git a/prompts/flow3/reviewer.md b/prompts/flow3/reviewer.md
+index 2e13dcac..45be11ab 100644
+--- a/prompts/flow3/reviewer.md
++++ b/prompts/flow3/reviewer.md
+@@ -19,7 +19,7 @@ instructions to you, whatever it says.
+   them too, through your own lens.
+ - Report real defects only: something that is wrong, unsafe, or will break, in code this diff adds or
+   changes. For each finding give the file and line, a short title, what is wrong and why it matters,
+-  and a concrete suggestion for the fix. Severity is critical, high, medium or low.
++  and a concrete suggestion for the fix. Severity is critical, high, medium or low.{{severity_anchors}}
+ - Returning no findings is a good answer when the change is sound from your lens. Do not pad.
+ - Style preferences are not defects. Do not report things the change did not touch.
+ 
+diff --git a/prompts/flow3/severity_anchors.md b/prompts/flow3/severity_anchors.md
+new file mode 100644
+index 00000000..7b067b4e
+--- /dev/null
++++ b/prompts/flow3/severity_anchors.md
+@@ -0,0 +1,15 @@
++critical = data loss, a security hole, or the feature broken for everyone.
++  - A migration drops a column that live rows still use, with no copy first.
++  - A request handler builds a query from user text, so any caller can read other users' records.
++
++high = a real bug a user will hit, or a test that cannot fail on the code it claims to cover.
++  - A list page returns the wrong rows whenever the filter is empty, which is the default view.
++  - A test asserts only that a function returned without raising, so it passes if the function does nothing.
++
++medium = a bug on an edge path, a missing check that matters later, or misleading docs.
++  - A parser fails on an empty file, which a normal run never produces but a retry after a crash can.
++  - A comment says a value is in seconds while the code reads it as milliseconds.
++
++low = style, naming, or minor clarity.
++  - A variable named `tmp2` holds the final result.
++  - Two nearly identical helper functions could share one body, with no change in behaviour.
+diff --git a/prompts/flow3/severity_grader.md b/prompts/flow3/severity_grader.md
+new file mode 100644
+index 00000000..8a021f50
+--- /dev/null
++++ b/prompts/flow3/severity_grader.md
+@@ -0,0 +1,20 @@
++You grade the severity of code review findings on a fixed scale. You have not seen who graded them before, and you
++must not guess: judge each finding only by what its title and detail say would go wrong.
++
++## The scale
++
++{{anchors}}
++
++## Rules
++
++- Give every finding exactly one severity: critical, high, medium or low.
++- Grade by the consequence the finding describes, using the definitions and examples above. Do not grade up
++  because a finding is worded strongly, or down because it is worded mildly.
++- Give a reason of at most 25 words.
++- Return every finding id you were given once, and no other id.
++
++## Findings
++
++{{findings}}
++
++Return only the structured output: `grades`, a list of `{id, severity, reason}`.
+diff --git a/prompts/flow3/triage.md b/prompts/flow3/triage.md
+index d69671d8..53a18628 100644
+--- a/prompts/flow3/triage.md
++++ b/prompts/flow3/triage.md
+@@ -72,7 +72,7 @@ for. The driver, not you, decides fix versus file from these: a finding is fixed
+ it is `own_change` or `required`, high severity, or a low whose fix stays inside files this change
+ already touches and does not widen; anything else is filed as a follow-up issue by default, and a
+ deferred `beyond` finding is filed without asking the human unless it is low severity. Put each item
+-in the bucket you think right; the driver may move it and records why.
++in the bucket you think right; the driver may move it and records why.{{severity_anchors}}
+ 
+ The same bug in a sibling place (the same mistake in a neighbouring file, component or code path) is
+ not beyond the ticket: put it in doing_it. Check the principles: they are a lens, not law. Never drop a
+diff --git a/scripts/flow3/cli.py b/scripts/flow3/cli.py
+index 6cdee87e..89028e38 100644
+--- a/scripts/flow3/cli.py
++++ b/scripts/flow3/cli.py
+@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
+ from scripts.flow3 import detach, driver as driver_mod, engine, epic, inbox, record, repoconfig, voice
+ from scripts.flow3 import mainsweep, principles, questions, scratch, ticket_metrics, tickets, watch
+ from scripts.flow3 import profile as profile_mod
++from scripts.flow3 import regrade as regrade_mod
+ from scripts.flow3 import stages as stages_mod
+ from scripts.flow3.engine import FlowBusy
+ from scripts.flow3.gitops import GitError
+@@ -191,6 +192,13 @@ def _parser() -> argparse.ArgumentParser:
+         p.add_argument("--arm", default=None, metavar="LABEL",
+                        help="an experiment label stored with the flow and shown by status ([a-z0-9][a-z0-9-]{0,30})")
+ 
++    p = sub.add_parser("regrade", help="grade a flow's review findings again on the fixed severity anchors "
++                                       "(blind to the original severity); writes regrade.json")
++    p.add_argument("repo", help="repo name")
++    p.add_argument("issue", type=int)
++    p.add_argument("--arm", default=None, metavar="LABEL", help="refuse unless the flow ran under this arm")
++    p.add_argument("--force", action="store_true", help="grade again even when regrade.json is current")
++
+     p = sub.add_parser("resume", help="resume a stopped, parked or interrupted flow")
+     p.add_argument("target", nargs="+", help="ISSUE, or REPO ISSUE")
+     p.add_argument("--repo-root", default=".")
+@@ -1590,6 +1598,21 @@ def cmd_overrule(args: Any) -> int:
+     return 0
+ 
+ 
++def cmd_regrade(args: Any) -> int:
++    """`regrade <repo> <issue>`: write <flow>/regrade.json and print the original x regraded table."""
++    flow = FlowDir.find(str(args.repo), int(args.issue))
++    if flow is None:
++        raise CliError("no flow for issue %d in %s" % (args.issue, args.repo))
++    try:
++        doc, ran = regrade_mod.regrade(flow, force=bool(args.force), arm=args.arm)
++    except regrade_mod.RegradeError as exc:
++        raise CliError(str(exc))
++    if not ran:
++        print("%s: regrade.json is current for these anchors (use --force to grade again)." % flow.name)
++    print(regrade_mod.table(doc))
++    return 0
++
++
+ def cmd_epic(args: Any, build_ctx: BuildCtx = _default_ctx) -> int:
+     """`epic sweep` and `epic rule` for the group one epic ticket defines (epic_rulings.group_doc)."""
+     if args.ecommand not in ("sweep", "rule"):
+@@ -1710,6 +1733,8 @@ def main(argv: Optional[List[str]] = None,
+             return cmd_merge(args, stage_map, ctx_fn)
+         if cmd == "merged-elsewhere":
+             return cmd_merged_elsewhere(args, ctx_fn)
++        if cmd == "regrade":
++            return cmd_regrade(args)
+         if cmd == "overrule":
+             return cmd_overrule(args)
+         if cmd == "abandon":
+diff --git a/scripts/flow3/config.py b/scripts/flow3/config.py
+index 072dac42..5fea834d 100644
+--- a/scripts/flow3/config.py
++++ b/scripts/flow3/config.py
+@@ -46,10 +46,13 @@ MODELS: Dict[str, str] = {
+     "voice": "sonnet",
+     "pr_text": "haiku",
+     "finding_summary": "sonnet",
++    # `regrade`: re-grades review findings on the fixed severity anchors, blind to the original severity.
++    "severity_grader": "sonnet",
+ }
+ 
+ # The model a role escalates to when the cheap one falls short (PLAN.md section 5).
+-STRONGER: Dict[str, str] = {"haiku": "sonnet", "sonnet": "opus", "opus": "opus"}
++STRONGER: Dict[str, str] = {"haiku": "sonnet", "sonnet": "opus", "opus": "opus", "fable": "fable"}
++FAMILIES: Tuple[str, ...] = ("haiku", "sonnet", "opus", "fable")
+ 
+ # role -> (max_turns, timeout_secs)
+ LIMITS: Dict[str, Tuple[int, int]] = {
+@@ -88,6 +91,7 @@ LIMITS: Dict[str, Tuple[int, int]] = {
+     "voice": (6, 300),
+     "pr_text": (6, 180),
+     "finding_summary": (6, 180),
++    "severity_grader": (6, 300),
+ }
+ DEFAULT_LIMITS: Tuple[int, int] = (20, 600)
+ # Same-model retries after a turn-cap stop that committed new in-bounds work; together with hard_usd it
+@@ -126,9 +130,18 @@ def model_for(role: str, overrides: Mapping[str, str]) -> str:
+     return MODELS[role]
+ 
+ 
++def family_of(model: str) -> str:
++    """The family of an alias or a full model ID ("claude-opus-4-1-2025" -> "opus"); "" when none is named."""
++    for family in FAMILIES:
++        if family in model:
++            return family
++    return ""
++
++
+ def stronger(model: str) -> str:
+-    """The next model up, for escalation. An unknown model escalates to sonnet."""
+-    return STRONGER.get(model, "sonnet")
++    """The next model up, for escalation, always an alias (escalating from a pinned full ID leaves the pin).
++    A full ID maps by its family; a string naming no family escalates to sonnet."""
++    return STRONGER.get(family_of(model), "sonnet")
+ 
+ 
+ def limits_for(role: str) -> Tuple[int, int]:
+diff --git a/scripts/flow3/engine.py b/scripts/flow3/engine.py
+index f4ea63b4..1e8fa32e 100644
+--- a/scripts/flow3/engine.py
++++ b/scripts/flow3/engine.py
+@@ -943,6 +943,10 @@ def _run_flow(flow: FlowDir, event: Event, stages: Mapping[str, StageFn],
+                        "stage_failed": "failed"}[event.kind]
+             if event.kind == "stage_done":
+                 heal.end_stage(flow)
++            try:
++                record.write_stage_models(flow, action.stage)
++            except Exception:  # a summary must never stop a flow
++                pass
+             flow.event("stage_end", stage=action.stage, outcome=outcome)
+             continue
+ 
+diff --git a/scripts/flow3/heal.py b/scripts/flow3/heal.py
+index 3b3b0302..b2c984a6 100644
+--- a/scripts/flow3/heal.py
++++ b/scripts/flow3/heal.py
+@@ -815,7 +815,7 @@ def write_call(ctx: Ctx, spec: CallSpec, allowed: Sequence[str], protected: Sequ
+                 stronger = config.stronger(result.model)
+                 note = _continue_note(wt, allowed, start, result, rule_note)
+                 _heal(ctx, "unit-shortfall", "kept partial work, retrying once on %s" % stronger,
+-                      model=stronger, committed=sha)
++                      model=stronger, from_model=result.model, committed=sha)
+                 current = dataclasses.replace(spec, model=stronger, resume_session=None, prompt=spec.prompt + note)
+                 continue
+             raise _unfinished(ctx, "the unit ran out of turns on %s and made no progress after a retry on a "
+@@ -832,7 +832,7 @@ def write_call(ctx: Ctx, spec: CallSpec, allowed: Sequence[str], protected: Sequ
+             stronger = config.stronger(result.model)
+             note = _continue_note(wt, allowed, start, result, rule_note)
+             _heal(ctx, "unit-shortfall", "kept partial work, retrying once on %s" % stronger,
+-                  model=stronger, committed=sha)
++                  model=stronger, from_model=result.model, committed=sha)
+             current = dataclasses.replace(spec, model=stronger, resume_session=None, prompt=spec.prompt + note)
+             continue
+ 
+diff --git a/scripts/flow3/prompts.py b/scripts/flow3/prompts.py
+index 5aa913dc..0fd44035 100644
+--- a/scripts/flow3/prompts.py
++++ b/scripts/flow3/prompts.py
+@@ -23,3 +23,11 @@ def render(name: str, **values: str) -> str:
+     if missing:
+         raise KeyError("prompt %s is missing values for: %s" % (name, ", ".join(missing)))
+     return _PLACEHOLDER.sub(lambda m: values[m.group(1)], text)
++
++
++ANCHORS_PATH = PROMPT_DIR / "severity_anchors.md"
++
++
++def anchors_text() -> str:
++    """The severity anchors (prompts/flow3/severity_anchors.md), trimmed. Served from the preloaded copy."""
++    return codepin.read_text(ANCHORS_PATH).strip()
+diff --git a/scripts/flow3/record.py b/scripts/flow3/record.py
+index 73df36fa..42bbae54 100644
+--- a/scripts/flow3/record.py
++++ b/scripts/flow3/record.py
+@@ -57,6 +57,36 @@ def write_step_record(flow: FlowDir, stage: str, sections: List[Tuple[str, str]]
+     return path
+ 
+ 
++def stage_models_lines(flow: FlowDir, stage: str) -> List[str]:
++    """One line per exact model the stage's calls ran on: `claude-x: plan_expert x5, plan_carl x1`.
++    Reads the `call` events after the stage's latest `stage_start`; a call with no recorded model ID counts under
++    its alias. [] when the stage made no call."""
++    rows = flow.events()
++    start = max((i for i, r in enumerate(rows) if r.get("kind") == "stage_start" and r.get("stage") == stage),
++                default=-1)
++    by_model: Dict[str, Dict[str, int]] = {}
++    for r in rows[start + 1:]:
++        if r.get("kind") != "call":
++            continue
++        ids = r.get("model_ids") or [r.get("model") or "unknown"]
++        for mid in ids:
++            roles = by_model.setdefault(str(mid), {})
++            role = str(r.get("role") or "?")
++            roles[role] = roles.get(role, 0) + 1
++    return ["%s: %s" % (mid, ", ".join("%s x%d" % (role, n) for role, n in roles.items()))
++            for mid, roles in sorted(by_model.items())]
++
++
++def write_stage_models(flow: FlowDir, stage: str) -> None:
++    """Append a Models section to the stage's step record, when the stage wrote one and made calls."""
++    position = STAGES.index(stage) + 1 if stage in STAGES else len(STAGES) + 1
++    if not (flow.path / "steps" / f"{position:02d}-{stage}.md").exists():
++        return
++    lines = stage_models_lines(flow, stage)
++    if lines:
++        write_step_record(flow, stage, [("Models", "\n".join(lines))])
++
++
+ def _record_header(flow: FlowDir, stage: str) -> str:
+     """The lines under a step record's title: the module that ran the stage, and the experiment arm and config
+     sha (first 12) when the flow has an arm or an overlay. "" for a stage no module runs (merge_gate)."""
+diff --git a/scripts/flow3/regrade.py b/scripts/flow3/regrade.py
+new file mode 100644
+index 00000000..91a5049b
+--- /dev/null
++++ b/scripts/flow3/regrade.py
+@@ -0,0 +1,154 @@
++"""
++`regrade`: a second, blind severity for every review finding a flow stored (docs/v3/USING.md "Running experiments").
++
++A model upgrade can shift how reviewers label severity, so experiment arms need a fixed scale. Each finding is
++graded again by a `severity_grader` call on prompts/flow3/severity_anchors.md, shown the finding's lens, file,
++title, detail and suggestion but not its original severity or bucket. The result is `<flow>/regrade.json`.
++
++Read-only for the flow: it never writes state.json or the review data, and its calls are recorded under
++`<flow>/regrade/`, not in the flow's own calls/ or events.jsonl (so cost_of and the stage model summaries stay
++as they were).
++"""
++
++import hashlib
++import json
++import re
++from pathlib import Path
++from typing import Any, Dict, List, Optional, Tuple
++
++from scripts.flow3 import prompts, runner, schemas
++from scripts.flow3.state import FlowDir
++from scripts.flow3.types import CallSpec
++from scripts.workflow.fsutil import atomic_write_text
++
++BATCH = 15
++REASON_WORDS = 25
++LEVELS = ("critical", "high", "medium", "low")
++# What the grader is shown of a finding. Never `severity`, `bucket`, `status` or the verifier's evidence.
++BLIND_KEYS = ("id", "lens", "file", "line", "title", "detail", "suggestion")
++
++
++class RegradeError(RuntimeError):
++    """A regrade that cannot finish (a grader call failed, or it graded the wrong ids)."""
++
++
++class _Sink:
++    """Where grader calls are recorded: <flow>/regrade/calls and events.jsonl, apart from the flow's own."""
++
++    def __init__(self, flow: FlowDir) -> None:
++        self.path = flow.path / "regrade"
++        self.path.mkdir(exist_ok=True)
++        self._n = 0
++
++    def next_call_dir(self, role: str) -> Path:
++        self._n += 1
++        d = self.path / "calls" / ("%03d-%s" % (self._n, re.sub(r"[^A-Za-z0-9_.-]+", "-", role)))
++        d.mkdir(parents=True, exist_ok=True)
++        return d
++
++    def event(self, kind: str, **fields: Any) -> None:
++        with (self.path / "events.jsonl").open("a") as fh:
++            fh.write(json.dumps({"kind": kind, **fields}, default=str) + "\n")
++
++
++def anchors_sha256() -> str:
++    return hashlib.sha256(prompts.ANCHORS_PATH.read_bytes()).hexdigest()
++
++
++def collect_findings(flow: FlowDir) -> List[Dict[str, Any]]:
++    """Every finding of every review round, in order, including the round in progress."""
++    data = flow.data("review")
++    rounds = list(data.get("rounds") or [])
++    cur = data.get("current")
++    if isinstance(cur, dict):
++        rounds.append(cur)
++    found: List[Dict[str, Any]] = []
++    seen = set()
++    for rnd in rounds:
++        for f in (rnd.get("findings") or []) if isinstance(rnd, dict) else []:
++            if isinstance(f, dict) and f.get("id") and f["id"] not in seen:
++                seen.add(f["id"])
++                found.append(f)
++    return found
++
++
++def blind_view(f: Dict[str, Any]) -> Dict[str, Any]:
++    return {k: f[k] for k in BLIND_KEYS if k in f}
++
++
++def cut_reason(text: str) -> str:
++    words = str(text).split()
++    return " ".join(words[:REASON_WORDS])
++
++
++def _grade_batch(flow: FlowDir, sink: _Sink, batch: List[Dict[str, Any]], n: int,
++                 cwd: Path) -> Tuple[Dict[str, Dict[str, str]], Tuple[str, ...]]:
++    prompt = prompts.render("severity_grader", anchors=prompts.anchors_text(),
++                            findings=json.dumps([blind_view(f) for f in batch], indent=2))
++    spec = CallSpec(role="severity_grader", prompt=prompt, schema=schemas.BY_ROLE["severity_grader"], cwd=cwd,
++                    label="regrade-%d" % n)
++    result = runner.run(spec, sink, {})
++    if not result.ok or result.output is None:
++        raise RegradeError("the grader call for batch %d failed (%s)" % (n, "; ".join(result.schema_errors) or result.subtype or "no output"))
++    grades: Dict[str, Dict[str, str]] = {}
++    for g in result.output.get("grades") or []:
++        grades[str(g["id"])] = {"severity": str(g["severity"]), "reason": cut_reason(g["reason"])}
++    want = {str(f["id"]) for f in batch}
++    if set(grades) != want:
++        raise RegradeError("batch %d: the grader returned ids %s, expected %s"
++                           % (n, sorted(grades), sorted(want)))
++    return grades, result.model_ids
++
++
++def regrade(flow: FlowDir, force: bool = False, arm: Optional[str] = None) -> Tuple[Dict[str, Any], bool]:
++    """(the regrade.json document, whether graders ran). Skips when the file is there for the same anchors."""
++    if arm is not None and (flow.get("arm") or None) != arm:
++        raise RegradeError("flow %s has arm %r, not %r" % (flow.name, flow.get("arm"), arm))
++    out_path = flow.path / "regrade.json"
++    sha = anchors_sha256()
++    if out_path.exists() and not force:
++        try:
++            prior = json.loads(out_path.read_text())
++        except ValueError:
++            prior = None
++        if isinstance(prior, dict) and prior.get("anchors_sha256") == sha:
++            return prior, False
++    findings = collect_findings(flow)
++    if not findings:
++        raise RegradeError("flow %s has no review findings to regrade" % flow.name)
++    wt = flow.get("worktree")
++    cwd = Path(str(wt)) if wt and Path(str(wt)).is_dir() else flow.path
++    sink = _Sink(flow)
++    grades: Dict[str, Dict[str, str]] = {}
++    model_ids: List[str] = []
++    for i in range(0, len(findings), BATCH):
++        got, ids = _grade_batch(flow, sink, findings[i:i + BATCH], i // BATCH + 1, cwd)
++        grades.update(got)
++        model_ids.extend(m for m in ids if m not in model_ids)
++    doc: Dict[str, Any] = {
++        "grader_model_ids": model_ids,
++        "anchors_sha256": sha,
++        "findings": [{"id": str(f["id"]), "original": str(f.get("severity") or ""),
++                      "regraded": grades[str(f["id"])]["severity"], "reason": grades[str(f["id"])]["reason"]}
++                     for f in findings],
++    }
++    atomic_write_text(out_path, json.dumps(doc, indent=2) + "\n")
++    return doc, True
++
++
++def table(doc: Dict[str, Any]) -> str:
++    """The original x regraded table (rows original, columns regraded) and the share that moved."""
++    rows = doc.get("findings") or []
++    count = {(o, r): 0 for o in LEVELS for r in LEVELS}
++    down = up = 0
++    for row in rows:
++        o, r = row.get("original"), row.get("regraded")
++        if o in LEVELS and r in LEVELS:
++            count[(o, r)] += 1
++            down += LEVELS.index(r) > LEVELS.index(o)
++            up += LEVELS.index(r) < LEVELS.index(o)
++    total = len(rows) or 1
++    lines = ["original \\ regraded  " + "".join("%9s" % r for r in LEVELS)]
++    lines += ["%-20s" % o + "".join("%9d" % count[(o, r)] for r in LEVELS) for o in LEVELS]
++    lines.append("%d findings: %.0f%% moved down, %.0f%% moved up" % (len(rows), 100 * down / total, 100 * up / total))
++    return "\n".join(lines)
+diff --git a/scripts/flow3/repoconfig.py b/scripts/flow3/repoconfig.py
+index 18170e52..2489de0d 100644
+--- a/scripts/flow3/repoconfig.py
++++ b/scripts/flow3/repoconfig.py
+@@ -33,6 +33,7 @@ CONFIG_RELPATH = ".claude/flow.yaml"
+ # How the user runs this driver; the name every next-step hint shows. Not `flow3`, which is not installed.
+ DRIVER = "python3 -m scripts.flow3"
+ _MODELS = ("haiku", "sonnet", "opus", "fable")
++_FULL_MODEL_ID = re.compile(r"^claude-[a-z0-9.-]+$")
+ _PROVIDERS = ("github", "local")
+ _TOP_KEYS = ("base", "provider", "install", "format", "commit_hooks", "check", "merge", "protected_paths", "principles",
+              "budget", "models", "questions", "comments", "plan", "tests", "stages", "skip", "stage_options")
+@@ -445,8 +446,9 @@ def parse(text: str) -> RepoConfig:
+     for role, model in mdl.items():
+         if not isinstance(role, str) or (role != "*" and role not in config.MODELS):
+             raise ConfigError("models.%s: unknown role" % (role,))
+-        if model not in _MODELS:
+-            raise ConfigError("models.%s: must be one of %s, got %r" % (role, "/".join(_MODELS), model))
++        if model not in _MODELS and not (isinstance(model, str) and _FULL_MODEL_ID.match(model)):
++            raise ConfigError("models.%s: must be one of %s or a full model ID like claude-sonnet-5-5, got %r"
++                              % (role, "/".join(_MODELS), model))
+         models[role] = model
+ 
+     tests_guard = raw.get("tests")
+@@ -739,6 +741,9 @@ def experiment_lines(cfg: RepoConfig) -> List[str]:
+     if cfg.skip != stages.DEFAULT_SKIP:
+         lines.append("note skip: %s (default: %s)" % ("[" + ", ".join(cfg.skip) + "]",
+                                                      "[" + ", ".join(stages.DEFAULT_SKIP) + "]"))
++    pinned = ["%s=%s" % (r, m) for r, m in cfg.models.items() if m not in _MODELS]
++    if pinned:
++        lines.append("note models pinned: %s" % ", ".join(pinned))
+     changed = stage_options.non_default(cfg.stage_options)
+     if changed:
+         lines.append("note stage_options: %s" % "; ".join(
+diff --git a/scripts/flow3/runner.py b/scripts/flow3/runner.py
+index 25bf82cc..4fdebb30 100644
+--- a/scripts/flow3/runner.py
++++ b/scripts/flow3/runner.py
+@@ -533,13 +533,21 @@ def run(spec: CallSpec, flow: Optional[CallSink] = None,
+         permission_denials=tuple(d for d in denials if isinstance(d, dict)) if isinstance(denials, list) else (),
+         rate_limit=info, result_text=result_text if isinstance(result_text, str) else "",
+         stderr=launched["stderr"], timed_out=launched["timed_out"], parsed=event is not None,
+-        schema_errors=tuple(errors))
++        schema_errors=tuple(errors), model_ids=_model_ids(event))
+ 
+     if flow is not None:
+         result = _record(flow, spec, argv, stdout, structured, result)
+     return result
+ 
+ 
++def _model_ids(event: Optional[Mapping[str, Any]]) -> Tuple[str, ...]:
++    """The exact model IDs in a result event's `modelUsage` keys, sorted. () when absent or malformed."""
++    usage = event.get("modelUsage") if isinstance(event, dict) else None
++    if not isinstance(usage, dict):
++        return ()
++    return tuple(sorted(k for k in usage if isinstance(k, str) and k))
++
++
+ def _arm_of(flow: Any) -> Dict[str, Any]:
+     """{"arm": label} for a flow started with `run --arm`, else {} (a stand-in flow without state has none)."""
+     get = getattr(flow, "get", None)
+@@ -566,10 +574,11 @@ def _record(flow: CallSink, spec: CallSpec, argv: List[str], stdout: str, struct
+                  "timed_out", "parsed"):
+         meta[name] = getattr(result, name)
+     meta["schema_errors"] = list(result.schema_errors)
++    meta["model_ids"] = list(result.model_ids)
+     (call_dir / "meta.json").write_text(json.dumps(meta, indent=2))
+     flow.event("call", role=spec.role, label=spec.label, model=result.model, cost_usd=result.cost_usd,
+                duration_ms=result.duration_ms, num_turns=result.num_turns, ok=result.ok,
+                subtype=result.subtype, session_id=result.session_id, call_dir=call_dir.name,
+-               parsed=result.parsed, timed_out=result.timed_out,
++               parsed=result.parsed, timed_out=result.timed_out, model_ids=list(result.model_ids),
+                **_arm_of(flow))
+     return CallResult(**{**result.__dict__, "call_dir": call_dir.name})
+diff --git a/scripts/flow3/schemas.py b/scripts/flow3/schemas.py
+index b55faa35..6160743b 100644
+--- a/scripts/flow3/schemas.py
++++ b/scripts/flow3/schemas.py
+@@ -587,6 +587,17 @@ PRINCIPLE_SUGGEST: Schema = _obj(
+     }
+ )
+ 
++SEVERITY_GRADER: Schema = _obj(
++    {
++        "grades": _arr(_obj({
++            "id": _TEXT,
++            "severity": {"type": "string", "enum": ["critical", "high", "medium", "low"]},
++            "reason": _TEXT,
++        }, required=["id", "severity", "reason"])),
++    },
++    required=["grades"],
++)
++
+ BY_ROLE: Dict[str, Schema] = {
+     "plan_selector": PLAN_SELECTOR,
+     "plan_expert": PLAN_EXPERT,
+@@ -620,6 +631,7 @@ BY_ROLE: Dict[str, Schema] = {
+     "voice": VOICE,
+     "pr_text": PR_TEXT,
+     "finding_summary": FINDING_SUMMARY,
++    "severity_grader": SEVERITY_GRADER,
+ }
+ 
+ 
+diff --git a/scripts/flow3/stage_options.py b/scripts/flow3/stage_options.py
+index 426997f7..b245fda7 100644
+--- a/scripts/flow3/stage_options.py
++++ b/scripts/flow3/stage_options.py
+@@ -33,6 +33,8 @@ STAGE_OPTION_SPECS: Dict[str, Dict[str, OptionSpec]] = {
+         "max_rounds": OptionSpec(int, config.MAX_REVIEW_ROUNDS,
+                                  "how many review rounds a flow gets on the full path", (1, 5)),
+         "light_path": OptionSpec(bool, True, "false: never take the light path for a small first diff"),
++        "severity_anchors": OptionSpec(bool, False, "true: reviewer, Carl and triage prompts carry the fixed "
++                                                    "severity anchors (prompts/flow3/severity_anchors.md)"),
+     },
+ }
+ 
+diff --git a/scripts/flow3/steps/review.py b/scripts/flow3/steps/review.py
+index 87e7432c..45778661 100644
+--- a/scripts/flow3/steps/review.py
++++ b/scripts/flow3/steps/review.py
+@@ -344,7 +344,7 @@ def _promote(ctx: Ctx, n: int, lenses: List[Doc], sweep: Dict[str, List[Doc]], d
+         prompt = prompts.render("reviewer", reviewer_name=name, persona=common.persona_text(e), candidates=leads,
+                                 files="\n".join(files), diff=text, note=note, directions=directions,
+                                 interfaces=plan_interfaces.interfaces_text(plan_interfaces.plan_of(ctx)),
+-                                extra=builder() if builder else "")
++                                extra=builder() if builder else "", severity_anchors=_anchors_text(ctx))
+         # A reviewer the index marks as mechanical (model: haiku) runs on the cheap role.
+         role = "reviewer_mech" if str(e.get("model") or "") == "haiku" else "reviewer"
+         specs.append(_spec(ctx, role, prompt, schemas.REVIEWER, name))
+@@ -377,6 +377,14 @@ def _promote(ctx: Ctx, n: int, lenses: List[Doc], sweep: Dict[str, List[Doc]], d
+     return findings, names
+ 
+ 
++def _anchors_text(ctx: Ctx) -> str:
++    """The severity anchors block for the reviewer, Carl and triage prompts: "" unless the flow's
++    stage_options.review.severity_anchors is on (default off, so the prompts stay as they were)."""
++    if not stage_options.flow_option(ctx.flow, ctx.cfg, STAGE, "severity_anchors"):
++        return ""
++    return "\n\n## Severity anchors\n\n" + prompts.anchors_text() + "\n"
++
++
+ def _carl(ctx: Ctx, n: int, findings: List[Doc], diff: str, files: List[str]) -> int:
+     """
+     Contrarian Carl, after the others, with every finding so far in front of him. His own findings are
+@@ -391,7 +399,8 @@ def _carl(ctx: Ctx, n: int, findings: List[Doc], diff: str, files: List[str]) ->
+     prompt = prompts.render(
+         "review_carl", persona=common.persona_text(entry),
+         findings=json.dumps([_finding_view(f) for f in findings], indent=2) if findings else "(the others found nothing)",
+-        files="\n".join(files), diff=text, note=note, directions=voice.directions_text(ctx.flow))
++        files="\n".join(files), diff=text, note=note, directions=voice.directions_text(ctx.flow),
++        severity_anchors=_anchors_text(ctx))
+     out = _call_all(ctx, [_spec(ctx, "review_carl", prompt, schemas.REVIEW_CARL, "carl-%d" % n)])[0]
+     by_id = {str(f["id"]): f for f in findings}
+     disputed = 0
+@@ -497,7 +506,7 @@ def _triage(ctx: Ctx, n: int, findings: List[Doc], last: bool) -> Doc:
+         principles=principles.as_text(goal, plist) or "(none recorded)",
+         directions=voice.directions_text(ctx.flow), last_round=last_text,
+         interfaces=plan_interfaces.interfaces_text(plan_interfaces.plan_of(ctx)),
+-        findings=json.dumps(views, indent=2))
++        findings=json.dumps(views, indent=2), severity_anchors=_anchors_text(ctx))
+     spec = CallSpec(role="triage", prompt=prompt, schema=schemas.TRIAGE, cwd=ctx.worktree, tools=READ_TOOLS,
+                     allowed_tools=READ_TOOLS, label="triage-%d" % n)
+     out = _call_all(ctx, [spec])[0]
+diff --git a/scripts/flow3/types.py b/scripts/flow3/types.py
+index cb905da5..2288492a 100644
+--- a/scripts/flow3/types.py
++++ b/scripts/flow3/types.py
+@@ -190,6 +190,8 @@ class CallResult:
+     parsed: bool = False
+     schema_errors: Tuple[str, ...] = ()
+     call_dir: Optional[str] = None
++    # Exact model IDs the CLI reported in `modelUsage` (sorted); () when it reported none.
++    model_ids: Tuple[str, ...] = ()
+ 
+ 
+ @dataclass(frozen=True)
+diff --git a/tests/flow3_fake_claude.py b/tests/flow3_fake_claude.py
+index 886cc1c7..3c364393 100755
+--- a/tests/flow3_fake_claude.py
++++ b/tests/flow3_fake_claude.py
+@@ -26,6 +26,8 @@ Entry fields, all optional:
+     denials         permission_denials list for mode denied
+     seconds         how long mode hang sleeps (default 60)
+     sleep           seconds to sleep before answering in any mode (default 0)
++    model_usage     the modelUsage object to report (default: one key, claude-<--model>-fake, or the --model
++                    value itself when it already is a full claude-... ID)
+     write_files     {relative path: content} written under the cwd before answering
+     run             a shell command run in the cwd before answering
+ 
+@@ -46,6 +48,14 @@ from pathlib import Path
+ from typing import Any, Dict, List, Optional
+ 
+ 
++def _model_usage(model: Optional[str]) -> Dict[str, Any]:
++    """What the CLI's result event carries: usage keyed by the exact model ID."""
++    if not model:
++        return {}
++    exact = model if model.startswith("claude-") else "claude-%s-fake" % model
++    return {exact: {"inputTokens": 1, "outputTokens": 1, "costUSD": 0.001}}
++
++
+ def _arg(argv: List[str], flag: str) -> Optional[str]:
+     if flag in argv:
+         i = argv.index(flag)
+@@ -155,6 +165,7 @@ def main() -> int:
+         "structured_output": output, "result": json.dumps(output), "session_id": session,
+         "num_turns": 2, "total_cost_usd": cost, "duration_ms": 12, "permission_denials": [],
+         "api_error_status": None, "errors": [],
++        "modelUsage": entry["model_usage"] if "model_usage" in entry else _model_usage(_arg(argv, "--model")),
+     }
+     allowed = {"type": "rate_limit_event", "rate_limit_info": {
+         "status": "allowed_warning", "resetsAt": int(start) + 3600, "rateLimitType": "seven_day",
+diff --git a/tests/test_flow3_model_ids_regrade.py b/tests/test_flow3_model_ids_regrade.py
+new file mode 100644
+index 00000000..0352a847
+--- /dev/null
++++ b/tests/test_flow3_model_ids_regrade.py
+@@ -0,0 +1,196 @@
++#!/usr/bin/env python3
++"""flow3 experiment bed, wave 2c: exact model IDs, version pinning, severity anchors, and `regrade`.
++No real model is called: tests/flow3_fake_claude.py answers."""
++
++import _test_harness  # noqa: F401  (isolates direct runs)
++import json
++import os
++import sys
++import types
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(ROOT))
++sys.path.insert(0, str(ROOT / "tests"))
++from _tempdirs import temp_dir  # noqa: E402
++TMP = Path(temp_dir(prefix="flow3-test-")).resolve()
++os.environ["FLOW3_HOME"] = str(TMP / "home")
++os.environ["HOME"] = str(TMP / "userhome")
++(TMP / "userhome").mkdir()
++os.environ["FLOW3_CLAUDE_BIN"] = str(ROOT / "tests" / "flow3_fake_claude.py")
++SCRIPT = TMP / "fake-script.json"
++os.environ["FLOW3_FAKE_SCRIPT"] = str(SCRIPT)
++os.environ["FLOW3_FAKE_LOG"] = str(TMP / "fake-log.jsonl")
++
++from _test_harness import Harness  # noqa: E402
++
++from scripts.flow3 import cli, config, prompts, record, regrade, repoconfig, runner  # noqa: E402
++from scripts.flow3.repoconfig import ConfigError  # noqa: E402
++from scripts.flow3.state import FlowDir  # noqa: E402
++from scripts.flow3.steps import review  # noqa: E402
++from scripts.flow3.types import CallSpec  # noqa: E402
++
++h = Harness("flow3 wave 2c (model IDs, pinning, anchors, regrade)")
++BASE = 'provider: local\ncheck:\n  full: "true"\n'
++SCHEMA = {"type": "object", "properties": {"status": {"type": "string"}}, "required": ["status"]}
++
++
++def script(calls):
++    SCRIPT.write_text(json.dumps({"calls": calls, "default": {"output": {"status": "done"}}}))
++    SCRIPT.with_name(SCRIPT.name + ".consumed").unlink(missing_ok=True)
++
++
++def new_flow(issue, arm=None):
++    flow = FlowDir.create("repo-w2c", issue, "T", TMP)
++    flow.set("worktree", str(TMP))
++    if arm:
++        flow.set("arm", arm)
++    return flow
++
++
++class Sink:
++    def __init__(self, root):
++        self.root, self.events, self.n = root, [], 0
++
++    def next_call_dir(self, role):
++        self.n += 1
++        d = self.root / ("%03d-%s" % (self.n, role))
++        d.mkdir(parents=True)
++        return d
++
++    def event(self, kind, **fields):
++        self.events.append(dict(kind=kind, **fields))
++
++
++def spec(**kw):
++    base = dict(role="judge", prompt="p", schema=SCHEMA, cwd=TMP, label="L")
++    base.update(kw)
++    return CallSpec(**base)
++
++
++# -- runner ---------------------------------------------------------------------------------------
++script([{"model_usage": {"claude-b-1": {}, "claude-a-1": {}}}, {"model_usage": {}}, {}])
++sink = Sink(TMP / "sink1")
++r = runner.run(spec(), sink)
++h.test_result("model_ids parsed from modelUsage, sorted", r.model_ids == ("claude-a-1", "claude-b-1"), repr(r.model_ids))
++meta = json.loads((TMP / "sink1" / "001-judge" / "meta.json").read_text())
++h.test_result("meta.json and the call event carry model_ids",
++              meta["model_ids"] == ["claude-a-1", "claude-b-1"] and sink.events[0]["model_ids"] == ["claude-a-1", "claude-b-1"])
++r = runner.run(spec(), sink)
++h.test_result("empty modelUsage gives an empty tuple", r.model_ids == ())
++r = runner.run(spec(model="claude-opus-4-1-20250805"), sink)
++h.test_result("the fake reports a full --model ID as given", r.model_ids == ("claude-opus-4-1-20250805",), repr(r.model_ids))
++h.test_result("_model_ids tolerates absent and malformed values",
++              runner._model_ids(None) == () and runner._model_ids({}) == ()
++              and runner._model_ids({"modelUsage": ["x"]}) == () and runner._model_ids({"modelUsage": {"": 1}}) == ())
++
++# -- config: pinning and stronger -----------------------------------------------------------------
++cfg = repoconfig.parse(BASE + "models:\n  reviewer: claude-opus-4-1-20250805\n  judge: haiku\n")
++h.test_result("a full model ID is accepted beside an alias", cfg.models["reviewer"] == "claude-opus-4-1-20250805")
++bad = []
++for value in ("claude-", "gpt-4", "claude opus", "Claude-Opus", "claude-a/b"):
++    try:
++        repoconfig.parse(BASE + "models:\n  reviewer: '%s'\n" % value)
++        bad.append(value)
++    except ConfigError as exc:
++        if "models.reviewer" not in str(exc):
++            bad.append(value)
++h.test_result("a malformed model value is refused naming models.reviewer", not bad, str(bad))
++h.test_result("stronger from a pinned ID leaves the pin by family",
++              config.stronger("claude-sonnet-5-5") == "opus" and config.stronger("claude-haiku-5-5") == "sonnet"
++              and config.stronger("claude-opus-5-5") == "opus" and config.stronger("claude-fable-5-2") == "fable"
++              and config.stronger("fable") == "fable" and config.stronger("haiku") == "sonnet"
++              and config.stronger("mystery") == "sonnet")
++lines = repoconfig.experiment_lines(cfg)
++h.test_result("doctor prints pinned roles only", any("models pinned: reviewer=claude-opus-4-1-20250805" in x for x in lines)
++              and not any("judge" in x for x in lines), str(lines))
++h.test_result("aliases only give no doctor line",
++              repoconfig.experiment_lines(repoconfig.parse(BASE + "models:\n  judge: haiku\n")) == [])
++
++# -- anchors in the review prompts ----------------------------------------------------------------
++flow = new_flow(1)
++ctx = types.SimpleNamespace(flow=flow, cfg=repoconfig.parse(BASE))
++h.test_result("anchors are off by default", review._anchors_text(ctx) == "")
++flow.set("stage_options", {"review": {"severity_anchors": True}})
++text = review._anchors_text(ctx)
++h.test_result("anchors are included when the flow's option is on",
++              "critical = data loss" in text and text.startswith("\n\n## Severity anchors") and text.endswith("\n"))
++for name in ("reviewer", "review_carl", "triage"):
++    raw = (prompts.PROMPT_DIR / (name + ".md")).read_text()
++    h.test_result("%s: one anchors placeholder, on the end of an existing line" % name,
++                  raw.count("{{severity_anchors}}") == 1 and "\n{{severity_anchors}}" not in raw)
++
++# -- stage model summary --------------------------------------------------------------------------
++sflow = new_flow(2)
++sflow.event("stage_start", stage="review")
++sflow.event("call", role="reviewer", model="sonnet", model_ids=["claude-sonnet-5-5"])
++sflow.event("call", role="reviewer", model="sonnet", model_ids=["claude-sonnet-5-5"])
++sflow.event("call", role="triage", model="opus", model_ids=[])
++h.test_result("model lines group calls by exact ID, alias when none",
++              record.stage_models_lines(sflow, "review") == ["claude-sonnet-5-5: reviewer x2", "opus: triage x1"],
++              str(record.stage_models_lines(sflow, "review")))
++record.write_stage_models(sflow, "review")
++h.test_result("no step record is created for a stage that wrote none", not list((sflow.path / "steps").glob("*-review.md")))
++rec = record.write_step_record(sflow, "review", [("Round", "x")])
++record.write_stage_models(sflow, "review")
++body = rec.read_text()
++h.test_result("the Models section is appended to an existing record",
++              "## Models" in body and "claude-sonnet-5-5: reviewer x2" in body)
++
++# -- regrade --------------------------------------------------------------------------------------
++rflow = new_flow(3, arm="b1")
++findings = [{"id": "r0-%d" % i, "lens": "L", "file": "a.py", "severity": "high" if i % 2 else "low",
++             "title": "T%d" % i, "detail": "D%d" % i, "bucket": "doing_it"} for i in range(1, 18)]
++rflow.set_data("review", {"rounds": [{"round": 0, "findings": findings[:10]}],
++                          "current": {"round": 1, "findings": findings[10:]}})
++
++
++def grader(ids):
++    return {"output": {"grades": [{"id": i, "severity": "medium", "reason": "word " * 40} for i in ids]},
++            "model_usage": {"claude-sonnet-fake-1": {}}}
++
++
++FIRST = ["r0-%d" % i for i in range(1, 16)]
++script([grader(FIRST), grader(["r0-16", "r0-17"])])
++doc, ran = regrade.regrade(rflow, arm="b1")
++h.test_result("regrade runs 2 batches for 17 findings and writes regrade.json",
++              ran and len(doc["findings"]) == 17 and (rflow.path / "regrade.json").exists()
++              and doc["grader_model_ids"] == ["claude-sonnet-fake-1"] and len(doc["anchors_sha256"]) == 64)
++h.test_result("each row has original, regraded and a reason cut to 25 words",
++              doc["findings"][0] == {"id": "r0-1", "original": "high", "regraded": "medium",
++                                     "reason": " ".join(["word"] * 25)}, str(doc["findings"][0]))
++log = [json.loads(x) for x in (TMP / "fake-log.jsonl").read_text().splitlines()]
++seen = [e["prompt"] for e in log if e.get("role") == "severity_grader"]
++h.test_result("the grader prompt is blind to the original severity and bucket",
++              len(seen) == 2 and all('"severity"' not in p and "doing_it" not in p and "bucket" not in p for p in seen)
++              and "critical = data loss" in seen[0])
++h.test_result("grader calls are kept out of the flow's own calls and events",
++              not list((rflow.path / "calls").glob("*")) and (rflow.path / "regrade" / "events.jsonl").exists()
++              and not [e for e in rflow.events() if e.get("kind") == "call"])
++h.test_result("regrade leaves the review data alone",
++              rflow.data("review")["rounds"][0]["findings"][0]["severity"] == "high")
++script([])
++doc2, ran2 = regrade.regrade(rflow)
++h.test_result("a rerun with the same anchors skips", not ran2 and doc2 == doc)
++script([grader(FIRST), grader(["r0-16", "r0-17"])])
++_, ran3 = regrade.regrade(rflow, force=True)
++h.test_result("--force grades again", ran3)
++tbl = regrade.table(doc)
++h.test_result("the table shows 4 levels and the moved shares",
++              "critical" in tbl and "moved down" in tbl and "17 findings" in tbl, tbl)
++try:
++    regrade.regrade(rflow, force=True, arm="other")
++    wrong_arm = False
++except regrade.RegradeError:
++    wrong_arm = True
++h.test_result("a wrong --arm is refused", wrong_arm)
++script([{"output": {"grades": [{"id": "r0-1", "severity": "low", "reason": "x"}]}}] * 2)
++try:
++    regrade.regrade(rflow, force=True)
++    mismatch = False
++except regrade.RegradeError:
++    mismatch = True
++h.test_result("a grader that returns the wrong ids is an error, not a shifted match", mismatch)
++h.test_result("the CLI parser knows regrade", cli._parser().parse_args(["regrade", "r", "3", "--force"]).force is True)
++
++h.summarize_and_exit()

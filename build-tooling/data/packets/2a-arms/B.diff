@@ -1,0 +1,619 @@
+diff --git a/docs/v3/USING.md b/docs/v3/USING.md
+index eb9d76f6..28608d18 100644
+--- a/docs/v3/USING.md
++++ b/docs/v3/USING.md
+@@ -740,6 +740,12 @@ and the first 12 characters of the config sha; each step record starts with the
+ arm and config sha when set. Model calls in `events.jsonl` carry the arm. `resume --config PATH` is refused if
+ the overlay is not the one the flow started with.
+ 
++Arms run the same ticket more than once. `run --arm <label>` starts one flow per arm for the same issue. Each arm has its own flow directory (`<issue>-<slug>@<arm>`), worktree (`<issue>-<slug>-<arm>`) and branch (`flow3/<issue>-<slug>-<arm>`). Every arm starts from the same base commit: the top-level `base_sha` (`run --base-sha`), or the base of an earlier sibling arm. Plain runs without `--arm` are unchanged.
++
++- An arm never merges. Entering `ship` finishes the arm with outcome `arm-complete`. Its inbox row offers no merge action.
++- `merge`, `merge --merge` and `merged-elsewhere` refuse arm flows. To pick a winner, ship its branch by hand.
++- Commands that address one flow (`resume`, `answer`, `say`, `gate`, `overrule`, `why`, `wait`, `stop-screen`, `abandon`) take `--arm <label>`. Without it, a plain lookup finds only the plain flow. `reply` without `--arm` skips arm flows.
++
+ Example overlay, `~/experiments/no-spec.yaml`:
+ 
+ ```yaml
+diff --git a/scripts/flow3/cli.py b/scripts/flow3/cli.py
+index 6cdee87e..e84f0524 100644
+--- a/scripts/flow3/cli.py
++++ b/scripts/flow3/cli.py
+@@ -190,9 +190,13 @@ def _parser() -> argparse.ArgumentParser:
+                        help="a YAML overlay (outside the repo) merged over the flow.yaml for this flow only")
+         p.add_argument("--arm", default=None, metavar="LABEL",
+                        help="an experiment label stored with the flow and shown by status ([a-z0-9][a-z0-9-]{0,30})")
++        p.add_argument("--base-sha", dest="base_sha", default=None, metavar="SHA",
++                       help="cut the ticket branch at this commit (reachable from the base) instead of the base tip; "
++                            "an arm without it shares its issue's first arm's base")
+ 
+     p = sub.add_parser("resume", help="resume a stopped, parked or interrupted flow")
+     p.add_argument("target", nargs="+", help="ISSUE, or REPO ISSUE")
++    p.add_argument("--arm", default=None, metavar="LABEL", help=ARM_HELP)
+     p.add_argument("--repo-root", default=".")
+     p.add_argument("--detach", action="store_true", help="drive it in the background")
+     p.add_argument("--config", default=None, metavar="PATH",
+@@ -228,21 +232,26 @@ def _parser() -> argparse.ArgumentParser:
+     p = sub.add_parser("answer", help="answer one flow's open questions (your words on stdin)")
+     p.add_argument("issue", type=int)
+     _common(p)
++    _add_arm(p)
+     p.add_argument("--wait", action="store_true", help="drive the flow in this process")
+     p = sub.add_parser("reply", help="answer several flows at once; stdin blocks start with `#<issue>:`")
+     _common(p)
++    _add_arm(p)
+     p.add_argument("--wait", action="store_true")
+     p = sub.add_parser("say", help="give a flow a direction that binds every later step")
+     p.add_argument("issue", type=int)
+     p.add_argument("text", nargs="*", help="the direction (default: read stdin)")
+     _common(p)
++    _add_arm(p)
+ 
+     p = sub.add_parser("gate", help="show the merge gate screen")
+     p.add_argument("issue", type=int)
+     _common(p)
++    _add_arm(p)
+     p = sub.add_parser("merge", help="decide at the merge gate")
+     p.add_argument("issue", type=int)
+     _common(p)
++    _add_arm(p)
+     group = p.add_mutually_exclusive_group(required=True)
+     group.add_argument("--merge", dest="do_merge", action="store_true")
+     group.add_argument("--send-back", dest="send_back", metavar="NOTES", default=None)
+@@ -260,6 +269,7 @@ def _parser() -> argparse.ArgumentParser:
+     p.add_argument("option")
+     p.add_argument("--reason", default="")
+     _common(p)
++    _add_arm(p)
+ 
+     p = sub.add_parser("wait", help="block until a flow needs you, has stopped, or cannot move")
+     p.add_argument("issue", type=int)
+@@ -269,12 +279,15 @@ def _parser() -> argparse.ArgumentParser:
+                    help="seconds to wait for the flow's state to settle (default %d)" % int(watch.WAIT_GRACE_SECS))
+     p.add_argument("--json", action="store_true")
+     _common(p)
++    _add_arm(p)
+     p = sub.add_parser("stop-screen", help="show why a flow stopped")
+     p.add_argument("issue", type=int)
+     _common(p)
++    _add_arm(p)
+     p = sub.add_parser("abandon", help="put a stopped flow away so it leaves status and the inbox")
+     p.add_argument("issue", type=int)
+     _common(p)
++    _add_arm(p)
+     p = sub.add_parser("merged-elsewhere",
+                        help="close a flow whose PR was merged outside flow3; checks the PR itself")
+     p.add_argument("issue", type=int)
+@@ -282,10 +295,12 @@ def _parser() -> argparse.ArgumentParser:
+     p.add_argument("--pr", type=positive_int, default=None, help="the merged PR (default: the flow's recorded PR)")
+     p.add_argument("--quiet", action="store_true", help="say nothing when there is no flow or it is already done")
+     _common(p)
++    _add_arm(p)
+     p = sub.add_parser("why", help="explain a decision by id, or list what mentions a file")
+     p.add_argument("issue", type=int)
+     p.add_argument("query")
+     _common(p)
++    _add_arm(p)
+ 
+     p = sub.add_parser("drive", help=argparse.SUPPRESS)  # internal: what detached children run
+     p.add_argument("repo")
+@@ -298,6 +313,7 @@ def _parser() -> argparse.ArgumentParser:
+     p.add_argument("--path", dest="paths", action="append", default=[])
+     p.add_argument("--commit", action="store_true")
+     p.add_argument("--detach", action="store_true", help=argparse.SUPPRESS)  # Tower: start the driver detached
++    p.add_argument("--arm", default=None, help=argparse.SUPPRESS)  # the arm flow this driver is for
+ 
+     ep = sub.add_parser("epic", help="answers reused across one epic ticket's group (what Tower runs)")
+     esub = ep.add_subparsers(dest="ecommand", parser_class=_Parser)
+@@ -323,21 +339,47 @@ def _repo_of(args: Any) -> str:
+     return str(args.repo) if getattr(args, "repo", None) else repoconfig.repo_name(_root(args))
+ 
+ 
++def _arm_of(args: Any) -> Optional[str]:
++    """The --arm label, validated, or None for the plain flow."""
++    arm = getattr(args, "arm", None)
++    if arm is not None and not ARM_RE.fullmatch(arm):
++        raise CliError("--arm %r: use 1-31 characters, lower-case letters, digits and '-', starting with a letter "
++                       "or digit" % arm)
++    return arm
++
++
++def _no_flow(issue: int, repo: Optional[str], arm: Optional[str]) -> str:
++    """The 'no flow' message; it names the arm flows the issue does have when the plain flow is what was asked for."""
++    where = "" if repo is None else " in %s" % repo
++    message = "no flow for issue %d%s" % (issue, where)
++    if arm is not None:
++        return message + " with arm %r" % arm
++    arms = sorted({str(f.get("arm")) for f in FlowDir.all(repo)
++                   if int(f.get("issue") or 0) == issue and f.get("arm") is not None}) if repo else sorted(
++        {str(f.get("arm")) for f in FlowDir.all()
++         if int(f.get("issue") or 0) == issue and f.get("arm") is not None})
++    if arms:
++        message += "; it has arm flows (%s): pass --arm LABEL" % ", ".join(arms)
++    return message
++
++
+ def _find(args: Any, issue: int) -> FlowDir:
+-    """The flow for an issue: --repo, else the cwd/--repo-root repo, else the only one anywhere."""
++    """The flow for an issue: --repo, else the cwd/--repo-root repo, else the only one anywhere. --arm picks an
++    arm's flow; without it the plain flow (arm flows are never returned for a plain lookup)."""
++    arm = _arm_of(args)
+     if getattr(args, "repo", None):
+-        flow = FlowDir.find(str(args.repo), issue)
++        flow = FlowDir.find(str(args.repo), issue, arm)
+         if flow is None:
+-            raise CliError("no flow for issue %d in %s" % (issue, args.repo))
++            raise CliError(_no_flow(issue, str(args.repo), arm))
+         return flow
+-    flow = FlowDir.find(repoconfig.repo_name(_root(args)), issue)
++    flow = FlowDir.find(repoconfig.repo_name(_root(args)), issue, arm)
+     if flow is not None:
+         return flow
+-    matches = [f for f in FlowDir.all() if int(f.get("issue") or 0) == issue]
++    matches = [f for f in FlowDir.all() if int(f.get("issue") or 0) == issue and f.get("arm") == arm]
+     if len(matches) == 1:
+         return matches[0]
+     if not matches:
+-        raise CliError("no flow for issue %d" % issue)
++        raise CliError(_no_flow(issue, None, arm))
+     raise CliError("issue %d has flows in several repos (%s); pass --repo"
+                    % (issue, ", ".join(sorted(str(f.get("repo")) for f in matches))))
+ 
+@@ -367,6 +409,8 @@ def _run(flow: FlowDir, event: Event, stages: Mapping[str, engine.StageFn], buil
+ 
+ 
+ def _detach(flow: FlowDir, args: List[str]) -> int:
++    if flow.get("arm") is not None:
++        args = args + ["--arm", str(flow.get("arm"))]  # the detached driver must find this arm's flow
+     pid = detach.launch_detached(["drive", str(flow.get("repo")), str(flow.get("issue"))] + args,
+                                  flow.path / "driver.log")
+     watch.mark_launched(flow, pid)  # lets wait see a driver that is starting but has not taken the run lock yet
+@@ -950,6 +994,13 @@ def cmd_profile(args: Any) -> int:
+     raise CliError("profile needs a subcommand: setup, check, mode, add or push")
+ 
+ 
++ARM_HELP = "the experiment arm of this issue's flow (see `run --arm`); without it the plain flow is addressed"
++
++
++def _add_arm(p: argparse.ArgumentParser) -> None:
++    p.add_argument("--arm", default=None, metavar="LABEL", help=ARM_HELP)
++
++
+ def _title_for(args: Any, root: Path) -> str:
+     if args.title:
+         return str(args.title)
+@@ -981,7 +1032,12 @@ def cmd_run(args: Any, stages: Mapping[str, engine.StageFn], build_ctx: BuildCtx
+             raise CliError("--config: " + "; ".join(errors))
+     title = _title_for(args, root)
+     extra = experiment_state(resolved, overlay, arm) if resolved is not None else None
+-    flow = FlowDir.create(_repo_of(args), args.issue, title, root, extra=extra)
++    base_sha = (getattr(args, "base_sha", None) or "").strip().lower()
++    if base_sha:
++        if not re.fullmatch(r"[0-9a-f]{7,40}", base_sha):
++            raise CliError("--base-sha takes a commit sha (7-40 hex characters), got %r" % args.base_sha)
++        extra = {**(extra or {}), "base_sha": base_sha}
++    flow = FlowDir.create(_repo_of(args), args.issue, title, root, extra=extra, arm=arm)
+     return _drive(flow, Event("resume") if args.detach else Event("start"), args.detach, stages, build_ctx)
+ 
+ 
+@@ -1195,6 +1251,8 @@ def cmd_reply(args: Any, stages: Mapping[str, engine.StageFn], build_ctx: BuildC
+         waiting = []
+         repo = args.repo or repoconfig.repo_name(_root(args))
+         for f in FlowDir.all(repo):
++            if f.get("arm") is not None:
++                continue  # an arm's question is answered by `answer --arm`, never by a headerless reply
+             if f.flow_state().status == "waiting_human" and _open_cards(f):
+                 waiting.append(f)
+         if len(waiting) != 1:
+@@ -1263,8 +1321,14 @@ def _merge_hold(flow: FlowDir) -> Optional[str]:
+     return mainsweep.current_hold(root, every, sys.stderr)
+ 
+ 
++def _refuse_arm_merge(flow: FlowDir) -> None:
++    if flow.get("arm") is not None:
++        raise CliError("%s: %s" % (flow.name, engine.ARM_NO_MERGE))
++
++
+ def cmd_merge(args: Any, stages: Mapping[str, engine.StageFn], build_ctx: BuildCtx) -> int:
+     flow = _find(args, args.issue)
++    _refuse_arm_merge(flow)
+     status = flow.flow_state().status
+     if status != "merge_gate":
+         raise CliError("%s is %s, not at the merge gate" % (flow.name, status))
+@@ -1397,11 +1461,15 @@ def cmd_merged_elsewhere(args: Any, build_ctx: BuildCtx) -> int:
+     """
+     repo = _repo_of(args)
+     quiet = bool(getattr(args, "quiet", False))
+-    flow = FlowDir.find(repo, args.issue)
++    arm = _arm_of(args)
++    flow = FlowDir.find(repo, args.issue, arm)
+     if flow is None:
+         if not quiet:
+             print("no flow for #%d in %s; nothing to do" % (args.issue, repo))
+         return 0
++    if flow.get("arm") is not None:
++        print("%s: %s" % (flow.name, engine.ARM_NO_MERGE), file=sys.stderr)
++        return 1
+     if flow.flow_state().status == "done":
+         if not quiet:
+             print("%s is already done; nothing to do" % flow.name)
+@@ -1640,9 +1708,12 @@ def cmd_wait(args: Any) -> int:
+ 
+ 
+ def cmd_drive(args: Any, stages: Mapping[str, engine.StageFn], build_ctx: BuildCtx) -> int:
+-    flow = FlowDir.find(args.repo, args.issue)
++    arm = _arm_of(args)
++    flow = FlowDir.find(args.repo, args.issue, arm)
+     if flow is None:
+-        raise CliError("no flow for issue %d in %s" % (args.issue, args.repo))
++        raise CliError(_no_flow(args.issue, str(args.repo), arm))
++    if args.event == "merge_decision":
++        _refuse_arm_merge(flow)
+     if args.detach:
+         extra = [args.event, "--decision", args.decision, "--notes", args.notes]
+         extra += ["--release"] if args.release else []
+diff --git a/scripts/flow3/engine.py b/scripts/flow3/engine.py
+index f4ea63b4..c6a5401c 100644
+--- a/scripts/flow3/engine.py
++++ b/scripts/flow3/engine.py
+@@ -34,6 +34,9 @@ NOTE_NO_WORKTREE_STATE = ("note: this stop has no recorded worktree state, so re
+ NOTE_RELEASED_NOTHING = ("note: --release released nothing: this stop names no files to release, so this runs "
+                          "as a plain resume")
+ MERGE_STAGES = ("merge", "merge_gate")
++# An arm (experiment) flow never ships or merges: entering ship finishes it with this outcome (experiment bed, wave 2a).
++ARM_COMPLETE = "arm-complete"
++ARM_NO_MERGE = "arm flows never merge; pick the winner and ship its branch by hand"
+ # The agent roles of the merge-stage commands (mergegate passes these as the check mode). A dead driver's one may be
+ # merging the PR or running a post-merge script, so --commit refuses rather than kills it.
+ MERGE_COMMAND_ROLES = ("merge", "pre_merge", "post_merge")
+@@ -874,6 +877,13 @@ def _run_flow(flow: FlowDir, event: Event, stages: Mapping[str, StageFn],
+             stop = _stop_with_state(flow, action.stop, attempt_released)
+             action = dataclasses.replace(action, stop=stop)
+             state = dataclasses.replace(state, stop=stop)
++        if action.kind == "run_stage" and action.stage == "ship" and flow.get("arm") is not None:
++            # An arm stops where its ship would start: the branch is kept for a hand-made PR, nothing merges.
++            state = dataclasses.replace(state, stage="done", status="done", stop=None)
++            action = Action("finish")
++            flow.set("outcome", ARM_COMPLETE)
++            record.journal(flow, "Arm %s is complete: ship and merge are skipped. The worktree and branch are kept; "
++                                 "to ship this one, push its branch and open the PR by hand." % flow.get("arm"))
+         if event.kind == "resume" and before.status == "stopped":
+             record.clear_stop(flow)
+             # The human may have changed the machine while the flow was stopped: measure reds again.
+diff --git a/scripts/flow3/gitops.py b/scripts/flow3/gitops.py
+index 4dfb22da..6fdf9f20 100644
+--- a/scripts/flow3/gitops.py
++++ b/scripts/flow3/gitops.py
+@@ -119,9 +119,10 @@ def _untracked_bytes(path: Path) -> bytes:
+     return b""
+ 
+ 
+-def worktree_path_for(repo_root: Path, issue: int, slug: str) -> Path:
+-    """A sibling of repo_root named <issue>-<slug>."""
+-    return repo_root.parent / ("%d-%s" % (issue, slug))
++def worktree_path_for(repo_root: Path, issue: int, slug: str, arm: Optional[str] = None) -> Path:
++    """A sibling of repo_root named <issue>-<slug>, or <issue>-<slug>-<arm> for an arm flow."""
++    name = "%d-%s" % (issue, slug) + ("" if arm is None else "-%s" % arm)
++    return repo_root.parent / name
+ 
+ 
+ def _identity_args(cwd: Path) -> List[str]:
+diff --git a/scripts/flow3/inbox.py b/scripts/flow3/inbox.py
+index 99f9874b..4f667d7a 100644
+--- a/scripts/flow3/inbox.py
++++ b/scripts/flow3/inbox.py
+@@ -147,6 +147,8 @@ def item_for(flow: FlowDir, row: Dict[str, Any], events: List[Dict[str, Any]],
+     its blocked record and the worktree's uncommitted files, read with git.
+     Read-only: never writes under the flow home.
+     """
++    if row.get("arm") and row["status"] == "merge_gate":
++        return None  # an arm never merges, so its row offers no merge action (experiment bed, wave 2a)
+     base = {"flow": row["name"], "repo": row["repo"], "issue": row["issue"], "title": row["title"],
+             "stage": row["stage"]}
+     if row["status"] == "waiting_human":
+diff --git a/scripts/flow3/state.py b/scripts/flow3/state.py
+index 6c2ccda0..dfa0c954 100644
+--- a/scripts/flow3/state.py
++++ b/scripts/flow3/state.py
+@@ -37,12 +37,24 @@ CREATE_LOCK_WAIT_SECS = 10.0
+ CREATE_LOCK_POLL_SECS = 0.05
+ 
+ 
++def arm_of_name(name: str) -> Optional[str]:
++    """The arm label in a flow directory name (`<issue>-<slug>@<arm>`), or None for a plain flow."""
++    _, sep, arm = name.rpartition("@")
++    return arm if sep else None
++
++
++def dir_name(issue: int, slug: str, arm: Optional[str] = None) -> str:
++    """A flow directory's name: `<issue>-<slug>`, or `<issue>-<slug>@<arm>` for an arm (experiment) flow."""
++    return f"{issue}-{slug}" + (f"@{arm}" if arm is not None else "")
++
++
+ @contextmanager
+-def _create_lock(repo: str, issue: int) -> Iterator[None]:
+-    """Exclusive per-issue lock held while a flow directory is created. Raises RuntimeError on timeout."""
++def _create_lock(repo: str, issue: int, arm: Optional[str] = None) -> Iterator[None]:
++    """Exclusive lock held while a flow directory is created: per issue, or per (issue, arm). Raises RuntimeError
++    on timeout."""
+     base = repo_dir(repo)
+     base.mkdir(parents=True, exist_ok=True)
+-    lockpath = base / f".create-{issue}.lock"
++    lockpath = base / (f".create-{issue}.lock" if arm is None else f".create-{issue}@{arm}.lock")
+     deadline = time.monotonic() + CREATE_LOCK_WAIT_SECS
+     with ExitStack() as stack:
+         while True:
+@@ -165,9 +177,12 @@ class FlowDir:
+ 
+     @classmethod
+     def create(cls, repo: str, issue: int, title: str, repo_root: Path,
+-               extra: Optional[Dict[str, Any]] = None) -> "FlowDir":
++               extra: Optional[Dict[str, Any]] = None, arm: Optional[str] = None) -> "FlowDir":
+         """Make a new flow directory. Raises FileExistsError when the issue already has one.
+ 
++        `arm` makes an experiment flow (`<issue>-<slug>@<arm>`) next to the plain flow of the same issue, or next
++        to another arm. Only one flow per (issue, arm) exists; the create lock is per (issue, arm).
++
+         `extra` holds top-level state keys written with the first state.json (the experiment keys
+         `run` stores: arm, config sha, stage_modules, skip, stage_options); they never replace a
+         base key.
+@@ -183,24 +198,28 @@ class FlowDir:
+         leftovers at the new path raise FileExistsError and are kept. Non-skeleton leftovers under other
+         slugs are left in place and do not block the start.
+         """
+-        with _create_lock(repo, issue):
+-            existing = cls.find(repo, issue)
++        with _create_lock(repo, issue, arm):
++            existing = cls.find(repo, issue, arm)
+             if existing is not None:
+                 try:
+                     etitle = str(existing.load().get("title", ""))
+                 except Exception:
+                     etitle = ""
++                what = f"issue {issue}" if arm is None else f"issue {issue} arm {arm!r}"
+                 raise FileExistsError(
+-                    f"flow already exists for issue {issue}: {existing.path} (title: {etitle!r}). "
++                    f"flow already exists for {what}: {existing.path} (title: {etitle!r}). "
+                     f"Another start may have just created it. Resume it with: "
+                     f"python3 -m scripts.flow3 resume {repo} {issue}"
++                    + ("" if arm is None else f" --arm {arm}")
+                 )
+             slug = slugify(title)
+-            path = repo_dir(repo) / f"{issue}-{slug}"
++            path = repo_dir(repo) / dir_name(issue, slug, arm)
+             # Sweep skeletons a killed start left under another slug; leave anything else alone.
+             for other in sorted(repo_dir(repo).glob(f"{issue}-*")):
+                 if other.name == path.name or other.is_symlink() or not other.is_dir():
+                     continue
++                if arm_of_name(other.name) != arm:
++                    continue
+                 if (other / "state.json").exists():
+                     continue
+                 if _is_killed_skeleton(other):
+@@ -231,6 +250,8 @@ class FlowDir:
+                 }
+                 for key, value in (extra or {}).items():
+                     doc.setdefault(key, value)
++                if arm is not None:
++                    doc["arm"] = arm
+                 atomic_write_text(path / "state.json", json.dumps(doc, indent=2, sort_keys=True) + "\n")
+             except BaseException:
+                 if created:
+@@ -244,10 +265,13 @@ class FlowDir:
+         return flow
+ 
+     @classmethod
+-    def find(cls, repo: str, issue: int) -> Optional["FlowDir"]:
+-        """The flow directory for an issue, or None."""
++    def find(cls, repo: str, issue: int, arm: Optional[str] = None) -> Optional["FlowDir"]:
++        """The flow directory for an issue, or None. With no `arm`, the plain flow (arm directories are ignored);
++        with `arm`, only that arm's flow."""
+         base = repo_dir(repo)
+         for child in sorted(base.glob(f"{issue}-*")):
++            if arm_of_name(child.name) != arm:
++                continue
+             if child.is_dir() and (child / "state.json").exists():
+                 return cls(child)
+         return None
+diff --git a/scripts/flow3/steps/worktree.py b/scripts/flow3/steps/worktree.py
+index 75183971..7d499d7f 100644
+--- a/scripts/flow3/steps/worktree.py
++++ b/scripts/flow3/steps/worktree.py
+@@ -7,6 +7,7 @@ fetched base, and the install runs. The base is assumed green (FEEDBACK.md entry
+ stop before any model is spent.
+ """
+ 
++import re
+ from typing import Any, Dict, List
+ 
+ from scripts.flow3 import gitops, heal, record
+@@ -15,6 +16,32 @@ from scripts.flow3.provider import ProviderError
+ from scripts.flow3.types import FlowStop, StageResult
+ 
+ _DONE_STATES = ("closed", "merged")
++_SHA_RE = re.compile(r"[0-9a-f]{7,40}")
++
++
++def _start_point(ctx: Ctx, base_ref: str) -> str:
++    """The commit the branch is cut from: the `--base-sha` the flow was started with (it must be reachable from
++    the base), else an arm's sibling's base (so arms of one issue share a base), else the base tip."""
++    requested = str(ctx.flow.get("base_sha") or "")
++    if requested:
++        if not _SHA_RE.fullmatch(requested):
++            raise FlowStop("environment", "--base-sha %r is not a commit sha" % requested)
++        if gitops._git_rc(["cat-file", "-e", requested + "^{commit}"], ctx.repo_root)[0] != 0:
++            raise FlowStop("environment", "--base-sha %s is not a commit in this repo" % requested)
++        if gitops._git_rc(["merge-base", "--is-ancestor", requested, base_ref], ctx.repo_root)[0] != 0:
++            raise FlowStop("environment", "--base-sha %s is not reachable from %s" % (requested, base_ref),
++                           tried=["git merge-base --is-ancestor %s %s" % (requested, base_ref)])
++        return requested
++    arm = ctx.flow.get("arm")
++    if arm is not None:
++        from scripts.flow3.state import FlowDir
++        for other in FlowDir.all(str(ctx.flow.get("repo"))):
++            if other.path == ctx.flow.path or other.get("issue") != ctx.flow.get("issue"):
++                continue
++            sibling = other.data("worktree").get("base_sha")
++            if other.get("arm") is not None and sibling:
++                return str(sibling)
++    return base_ref
+ 
+ 
+ def _check_dependencies(ctx: Ctx) -> List[int]:
+@@ -44,14 +71,16 @@ def run(ctx: Ctx) -> StageResult:
+     base = ctx.cfg.base
+     base_ref = "origin/%s" % base
+     slug = str(ctx.flow.get("slug") or "flow")
++    arm = ctx.flow.get("arm")
+     gitops.fetch(ctx.repo_root)
+-    path = gitops.worktree_path_for(ctx.repo_root, ctx.issue, slug)
+-    branch = "flow3/%d-%s" % (ctx.issue, slug)
++    path = gitops.worktree_path_for(ctx.repo_root, ctx.issue, slug, arm)
++    branch = "flow3/%d-%s" % (ctx.issue, slug) + ("" if arm is None else "-%s" % arm)
++    start = _start_point(ctx, base_ref)
+     try:
+-        gitops.create_worktree(ctx.repo_root, path, branch, base_ref)
++        gitops.create_worktree(ctx.repo_root, path, branch, start)
+     except gitops.GitError as exc:
+         raise FlowStop("environment", "could not create the ticket worktree: %s" % exc,
+-                       tried=["git worktree add %s from %s" % (path, base_ref)])
++                       tried=["git worktree add %s from %s" % (path, start)])
+     ctx.flow.set("worktree", str(path))
+     ctx.flow.set("branch", branch)
+     ctx.flow.set("base", base)
+@@ -88,7 +117,8 @@ def run(ctx: Ctx) -> StageResult:
+         ("Given", "Issue #%d: %s" % (ctx.issue, ctx.flow.get("title"))),
+         ("Did", "\n".join([
+             "- Dependencies: %s" % (", ".join("#%d (merged)" % d for d in deps) if deps else "none"),
+-            "- Fetched origin and created branch `%s` at `%s` from `%s` (%s)." % (branch, path, base_ref, base_sha[:12]),
++            "- Fetched origin and created branch `%s` at `%s` from `%s` (%s)." % (
++                branch, path, base_ref if start == base_ref else start, base_sha[:12]),
+             "- Install: %s." % ("ran `%s`" % ctx.cfg.install if installed else "none configured"),
+             base_line,
+         ])),
+diff --git a/tests/test_flow3_arms.py b/tests/test_flow3_arms.py
+new file mode 100644
+index 00000000..84459c71
+--- /dev/null
++++ b/tests/test_flow3_arms.py
+@@ -0,0 +1,98 @@
++#!/usr/bin/env python3
++"""flow3 experiment bed, wave 2a: arm flows. Two or more arms of one ticket coexist as separate flow dirs;
++plain lookups ignore them; arm names are distinct per arm; merge refuses an arm; the inbox offers no merge."""
++
++import _test_harness  # noqa: F401  (isolates direct runs)
++
++import os
++import sys
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(ROOT))
++sys.path.insert(0, str(ROOT / "tests"))
++from _tempdirs import temp_dir  # noqa: E402
++TMP = Path(temp_dir(prefix="flow3-arms-test-")).resolve()
++os.environ["FLOW3_HOME"] = str(TMP / "home")
++os.environ["HOME"] = str(TMP / "userhome")
++(TMP / "userhome").mkdir()
++
++from _test_harness import Harness  # noqa: E402
++
++from scripts.flow3 import cli, gitops, state  # noqa: E402
++
++h = Harness("flow3 arms")
++root = TMP / "repo-a"
++
++# --- state: arm dirs coexist with the plain flow and with each other
++plain = state.FlowDir.create("repo-a", 9, "Arm Test", root)
++arm_a = state.FlowDir.create("repo-a", 9, "Arm Test", root, arm="haiku")
++arm_b = state.FlowDir.create("repo-a", 9, "Arm Test", root, arm="sonnet")
++h.test_result("arm dir names carry @arm",
++              arm_a.name == "9-arm-test@haiku" and arm_b.name == "9-arm-test@sonnet", "%s %s" % (arm_a.name, arm_b.name))
++h.test_result("arm doc records its arm", arm_a.get("arm") == "haiku" and plain.get("arm") is None)
++
++# plain lookup never returns an arm dir
++found = state.FlowDir.find("repo-a", 9)
++h.test_result("plain find returns the plain flow", found is not None and found.path == plain.path)
++h.test_result("plain find ignores arm dirs when no plain flow exists",
++              state.FlowDir.find("repo-a", 10) is None)
++state.FlowDir.create("repo-a", 11, "Only Arm", root, arm="haiku")
++h.test_result("plain find ignores an arm-only issue", state.FlowDir.find("repo-a", 11) is None)
++
++# arm lookup picks the right arm
++h.test_result("find by arm", state.FlowDir.find("repo-a", 9, "haiku").path == arm_a.path
++              and state.FlowDir.find("repo-a", 9, "sonnet").path == arm_b.path
++              and state.FlowDir.find("repo-a", 9, "missing") is None)
++
++# the same arm twice is refused
++try:
++    state.FlowDir.create("repo-a", 9, "Arm Test", root, arm="haiku")
++    dup = False
++except FileExistsError as exc:
++    dup = "--arm haiku" in str(exc)
++h.test_result("same arm twice refused", dup)
++
++# arm_of_name
++h.test_result("arm_of_name", state.arm_of_name("9-arm-test@haiku") == "haiku" and state.arm_of_name("9-arm-test") is None)
++h.test_result("dir_name with arm", state.dir_name(9, "arm-test", "haiku") == "9-arm-test@haiku"
++              and state.dir_name(9, "arm-test") == "9-arm-test")
++
++# --- gitops: arm worktree path is a sibling named per arm
++path = gitops.worktree_path_for(root, 9, "arm-test", "haiku")
++h.test_result("arm worktree path", path == root.parent / "9-arm-test-haiku", str(path))
++h.test_result("plain worktree path unchanged", gitops.worktree_path_for(root, 9, "arm-test") == root.parent / "9-arm-test")
++
++# --- cli: merge refuses an arm flow; plain flow is not refused
++try:
++    cli._refuse_arm_merge(arm_a)
++    refused = False
++except cli.CliError as exc:
++    refused = "never merge" in str(exc)
++h.test_result("merge refuses an arm flow", refused)
++try:
++    cli._refuse_arm_merge(plain)
++    plain_ok = True
++except cli.CliError:
++    plain_ok = False
++h.test_result("merge does not refuse a plain flow", plain_ok)
++
++# --- cli: arm label validation
++class _Args:
++    arm = "Bad Label!"
++try:
++    cli._arm_of(_Args())
++    bad_ok = False
++except cli.CliError:
++    bad_ok = True
++h.test_result("invalid arm label rejected", bad_ok)
++_Args.arm = "haiku"
++h.test_result("valid arm label accepted", cli._arm_of(_Args()) == "haiku")
++
++# --- inbox: an arm at merge_gate offers no merge item
++from scripts.flow3 import inbox  # noqa: E402
++arm_row = {"arm": "haiku", "status": "merge_gate", "name": arm_a.name, "repo": "repo-a", "issue": 9,
++           "title": "Arm Test", "stage": "ship"}
++h.test_result("inbox: arm merge_gate offers no merge item", inbox.item_for(arm_a, arm_row, []) is None)
++
++h.summarize_and_exit()
+diff --git a/tests/test_flow3_experiment_bed.py b/tests/test_flow3_experiment_bed.py
+index 36ff57f3..622d94ae 100644
+--- a/tests/test_flow3_experiment_bed.py
++++ b/tests/test_flow3_experiment_bed.py
+@@ -249,7 +249,7 @@ def r1_overlay_wins_and_is_stored():
+     overlay = TMP / "r1-overlay.yaml"
+     overlay.write_text("skip: []\nstage_options:\n  review:\n    max_rounds: 1\n")
+     rc, out, err = _start(repo, 1, "--config", str(overlay), "--arm", "a1")
+-    flow = FlowDir.find(repoconfig.repo_name(repo), 1)
++    flow = FlowDir.find(repoconfig.repo_name(repo), 1, "a1")  # an arm's flow is found by its arm
+     h.test_result("R1 run --config starts a flow", flow is not None, out + err)
+     if flow is None:
+         return
+@@ -272,7 +272,7 @@ def r1_overlay_wins_and_is_stored():
+                   "module: scripts.flow3.steps.plan" in text and "arm: a1" in text
+                   and "config: %s" % str(doc["config_sha256"])[:12] in text, text)
+     overlay.write_text("skip: [spec_tests]\n")
+-    rc, out, err = run_cli(["resume", repoconfig.repo_name(repo), "1", "--config", str(overlay)],
++    rc, out, err = run_cli(["resume", repoconfig.repo_name(repo), "1", "--arm", "a1", "--config", str(overlay)],
+                            stages=FAKE, build_ctx=lambda f: f)
+     h.test_result("R1 resume with a changed overlay is refused", rc == 1 and "differs" in err, err)
+     overlay.write_text("skip: []\nstage_options:\n  review:\n    max_rounds: 1\n")
