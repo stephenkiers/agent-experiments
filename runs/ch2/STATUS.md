@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $16.25 of the $40 cap.
+Spent $37.22 of the $40 cap.
 
 - 10:23 M1 (opus asking) started at commit f280f45a36; cap $40, spent $0.03
 - 10:25 done stage 1 one_opus strict r1: {"complete": true, "surfaced_top20": 16, "surfaced_all": 22, "questions": 39, "cost_usd": 0.4755}
@@ -32,3 +32,26 @@ Spent $16.25 of the $40 cap.
 - 15:40 done story r5 (then story_ask): {"complete": true, "surfaced_top20": 10, "surfaced_all": 26, "questions": 160, "cost_usd": 2.0589}
 - 15:40 S1 finished; spent $16.25
 - 15:41 S1 results written to CHAPTER-2-RUN-9.md and EVIDENCE.md: 15 of 15 runs complete (0266 to 0280)
+- 16:30 S2 (client reply styles, asking only) started at commit 30957ea739; cap $40, spent $5.86
+- 16:30 done acc panelboth_ask strict r2: {"complete": true, "surfaced_top20": 19, "surfaced_all": 36, "questions": 159, "cost_usd": 0.2441}
+- 16:30 done acc panelboth_ask strict r3: {"complete": true, "surfaced_top20": 20, "surfaced_all": 34, "questions": 152, "cost_usd": 0.2417}
+- 16:38 done list typed r1: {"complete": true, "surfaced_top20": 24, "surfaced_all": 38, "questions": 144, "cost_usd": 2.1894}
+- 16:44 done list dictated r2: {"complete": true, "surfaced_top20": 25, "surfaced_all": 39, "questions": 156, "cost_usd": 3.1286}
+- 16:44 done list typed r2: {"complete": true, "surfaced_top20": 25, "surfaced_all": 40, "questions": 152, "cost_usd": 2.296}
+- 16:44 done list abc r2: {"complete": true, "surfaced_top20": 19, "surfaced_all": 26, "questions": 144, "cost_usd": 2.275}
+- 16:44 done acc story strict r1: {"true": 38, "wrong": 0, "mixed": 1, "nothing": 1, "unjudged": 0}
+- 16:47 done acc story strict r2: {"true": 39, "wrong": 0, "mixed": 0, "nothing": 1, "unjudged": 0}
+- 16:48 done acc story strict r3: {"true": 37, "wrong": 0, "mixed": 1, "nothing": 2, "unjudged": 0}
+- 16:51 done list dictated r3: {"complete": true, "surfaced_top20": 20, "surfaced_all": 40, "questions": 154, "cost_usd": 3.0541}
+- 16:51 done list typed r3: {"complete": true, "surfaced_top20": 21, "surfaced_all": 37, "questions": 142, "cost_usd": 2.0451}
+- 16:51 done list abc r3: {"complete": true, "surfaced_top20": 15, "surfaced_all": 27, "questions": 154, "cost_usd": 2.3365}
+- 16:57 done story dictated r1: {"complete": true, "surfaced_top20": 21, "surfaced_all": 39, "questions": 158, "cost_usd": 2.9127}
+- 17:00 done story dictated r2: {"complete": true, "surfaced_top20": 20, "surfaced_all": 39, "questions": 152, "cost_usd": 3.0062}
+- 17:04 done story dictated r3: {"complete": true, "surfaced_top20": 22, "surfaced_all": 40, "questions": 163, "cost_usd": 3.3094}
+- 17:04 SKIPPED story typed r3: estimated $2.50, $2.32 left unreserved
+- 17:04 SKIPPED list abc_other r1: estimated $2.70, $2.32 left unreserved
+- 17:04 SKIPPED list abc_other r2: estimated $2.70, $2.32 left unreserved
+- 17:04 SKIPPED list abc_other r3: estimated $2.70, $2.32 left unreserved
+- 17:14 done story typed r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 35, "questions": 156, "cost_usd": 2.2997}
+- 17:15 done story typed r2: {"complete": true, "surfaced_top20": 20, "surfaced_all": 39, "questions": 161, "cost_usd": 2.446}
+- 17:15 S2 finished; spent $37.22
