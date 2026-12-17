@@ -1,0 +1,78 @@
+# Findings
+
+One row per experiment, newest last. Each row is the answer in one line, and the file named in
+the row has the numbers, the predictions written beforehand, and the limits. If a row and its source
+ever disagree, the source is right. Fix the row.
+
+Numbers are means over the repeats shown. Unless a row says otherwise, "of 40" is how many of the
+client's 40 hidden decisions were reached. The standing rule treats a difference under about 2 of 40
+as noise.
+
+**Naming:** "Round N" is a chapter 2 round (`CHAPTER-2-RUN-N.md`). `R12` and `R13` are experiments
+from `NEXT-EXPERIMENTS-2.json`, run on a real repository. They are not rounds 12 and 13.
+
+## Chapter 1: process against a single agent (closed)
+
+| Experiment | Question | Answer | Repeats | Source |
+|---|---|---|---|---|
+| Runs 0001–0016 | Does a heavier planning process leave an AI-built app cheaper to change? | **Could not answer.** A single agent did not break on a well-specified app, so there was nothing to compare. This is why chapter 2 hides the specification. | 3 per arm | `CHAPTER-1.md` |
+
+## Chapter 2: building from a partial request (signup product unless noted)
+
+### Asking: what gets the hidden decisions out of the client
+
+| Experiment | Question | Answer | Repeats | Source |
+|---|---|---|---|---|
+| Round 1, anchors | How far apart are "request only" and "full record"? | Request only: **10.7**. Full record: **40.0**. Building is not the hard part; knowing what to build is. | 3 | `EVIDENCE.md` |
+| Round 1, asking arms | How far does asking get? | One asker 21.7. A panel of five viewpoints reached **27.7**, then stopped. More questions help, and viewpoints help a little more. | 3 | `EVIDENCE.md` |
+| Round 1, guesses | Do people correct a guess better than they answer a question? | **Yes.** A list of only the developer's guesses gave 30.3. Adding a list of every name it would invent gave **34.7**, the best arm. | 3 | `EVIDENCE.md` |
+| Round 2 | Do a two-years-ahead round, worked examples, or tests first add to the names arm? | **No.** 35.0 against 34.7 (noise). The examples cost $1.75 and 1,650 more words for the client to read. | 3 | `CHAPTER-2-RUN-2.md` |
+| Round 3 | Do personas (characters, voices) beat one-line viewpoints? | **No.** 28.8 against 28.8. A 250-word persona did what one line did. Which lenses are chosen matters a little (26.6–29.4). | 5 | `CHAPTER-2-RUN-3.md` |
+| Round 4 | Does a second model family (Codex) ask what Claude misses? | **Codex was the weaker asker** (five viewpoints: 25.6 against 28.8). Mixing the two may help a little. | 5 | `CHAPTER-2-RUN-4.md` |
+| Round 5 | How many lenses, and does a gap-finder seat help? | Four lenses is the smallest panel that reaches 30. A fifth seat that **reads the others' questions** and asks what they missed: **+3.0**, the round's largest gain. | 5 | `CHAPTER-2-RUN-5.md` |
+| Round 7, N1 | Does attaching reasons to each guess help? | **No.** The score did not rise and the reading doubled. The names step still supplies the gain (about +5). | 3 | `CHAPTER-2-RUN-7.md` |
+| Round 7, N5 | Fixed five lenses, or lenses picked per request by a router? | **Fixed is as good or better.** Signup 30.4 against 28.8. Claims (second product) 34.2 against 25.2. | 5 | `CHAPTER-2-RUN-7.md` |
+| Round 8, M1 | Does a stronger asker model replace the panel? | **No.** The panel beat one asker for every model by about 10. Opus as one asker is +5.4 over Sonnet. Fable is not above Opus. In the client's first 20 answers the Sonnet panel surfaced the most. | 5 | `CHAPTER-2-RUN-8.md` |
+| Round 9, S1 | Can a story to react to replace questions? | **It surfaced 10 fewer** (26.2 against 36.2), but mostly because the client's "Fine." to a correct guess is not credited. With those counted: 38.0 against 36.6 (upper bound). | 5 | `CHAPTER-2-RUN-9.md` |
+| Round 10, S2 | Does the client's reply style matter? | **Letter-only replies put about 12 wrong values per run into the record.** Every style that replied in words put in none. | 3–5 | `CHAPTER-2-RUN-10.md` |
+| Round 11, S3 | A client who decides on the spot and widens the scope | Without a closing question, **2 of 3 records built the whole wish list**. One closing "now or later?" question fixed it in 9 of 9 runs. | 3 | `CHAPTER-2-RUN-11.md` |
+| Round 12, S4 | Does an "other: say it in words" option fix letter picks? | **Mostly.** Wrong values fell from 12.0 to 2.7 and true values rose from 20.0 to 25.3, still well short of free text (about 36). | 3 | `CHAPTER-2-RUN-12.md` |
+
+### Building and reviewing
+
+| Experiment | Question | Answer | Repeats | Source |
+|---|---|---|---|---|
+| Round 1, review | Does review after the build improve the fit? | **The code improved; the fit barely did** (27.7 to 29.0). Review doubled the code and cost 4× the build. Review in place of asking: 17.3. | 3 | `EVIDENCE.md` |
+| Round 6, N6 | Can Haiku build from a complete record? | **About as well as Sonnet**, apart from one decision it missed in every build. A Sonnet fix pass afterwards gained nothing. | 3 | `CHAPTER-2-RUN-6.md` |
+| Slop, part A | Does planning make builds bloated? | **Not by any measure taken without a model.** A blind reader flagged more in planned builds, but mostly features the client had asked for. The owner's rating is still pending. | 28–100 builds | `SLOP-RESULTS.md` |
+| Round 13, Q1 | What do eight small changes in a row do to a clean service, with and without a tidy step? | **Nothing broke, and tidying didn't pay.** No earlier check failed after any of the 48 changes. Code grew modestly with no copies. The tidy step cost 38% more and gave neither shorter nor better-scored code. | 3 pairs | `CHAPTER-2-RUN-13.md` |
+| Round 14, B1 | Sonnet or Opus as the builder, in one session or five tickets? | **Same fit, different price.** All eight builds matched the same 35 of 40. Cost per build: Sonnet in one session $1.01, Opus in one session $2.97, Opus in five tickets $9.01. Tickets and Opus wrote longer code, mostly tests. | 2 per cell | `CHAPTER-2-RUN-14.md` |
+
+## Real-repository experiments
+
+| Experiment | Question | Answer | Tickets | Source |
+|---|---|---|---|---|
+| R12 | From the same detailed plan, do Sonnet or Haiku match Opus? | **Opus built the best version of 4 of 5 tickets**, at about 3× Sonnet's cost and 9× Haiku's. Haiku won nothing and twice skipped large parts of the plan. | 5 | `R12-RESULTS.md` |
+| R13 | Does one short Opus call before or after a Sonnet build close the gap for less? | **No.** The review arm won 2 of 5 at 66% of Opus's cost, which fails the decision rule. Opus stays the builder for detailed plans. | 5 | `R13-RESULTS.md` |
+| Pipeline vs single agent | Is claude-helpers' multi-stage pipeline (flow3) worth its cost over one unattended Opus agent? | **It depends on ticket size.** Small, fully specified tickets: the single agent won 3 of 3 at 10–27% of the cost. Medium tickets with open decisions: the pipeline won 4 of 4 at 13–29× the cost, but only the pipeline got the owner's answers, so the process and the answers can't be separated. | 7 tickets | `experiments/pipeline-vs-single-agent/` |
+
+## Applied in claude-helpers
+
+Findings that changed [claude-helpers](https://github.com/stephenkiers/claude-helpers). One line
+each: the finding, what changed there, and the commit or PR.
+
+| Finding | Change in claude-helpers | Where |
+|---|---|---|
+| R12, R13 | No change: Opus stays the builder for detailed plans, because the cheaper options failed the decision rule | flow3 (the code R12 and R13 tested on) |
+
+## Open
+
+- Slop: the owner's rating of 30 reader cases.
+- Experiments not yet run: `LATER.md`, `NEXT-EXPERIMENTS.json` (N-series) and `NEXT-EXPERIMENTS-2.json`
+  (R-series). Each entry's `status` field says whether it has run.
+
+## Adding a row
+
+Add the row when a round's results are written into its source file, in the same commit. Write the
+answer in one line, bold the verdict, give the repeats, and name the source. Don't put a number in a
+row that isn't in the source.

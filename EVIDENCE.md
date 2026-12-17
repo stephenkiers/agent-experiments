@@ -4,8 +4,9 @@ One page that collects every chapter 2 measurement, what each one tested, and ho
 trusted. Tables are copied from `runs/ch2/SUMMARY.md`, which is rebuilt from the run folders;
 if the two ever disagree, the run folders are right.
 
-Last updated after run 0089. Total spent on chapter 2: $114.76 (the run folders record $108.24;
-the rest is steps that stopped at a spending cap before writing a record).
+Rounds are added in order below. The first round (to run 0089) spent $114.76 (the run folders
+record $108.24; the rest is steps that stopped at a spending cap before writing a record); each later
+round states its own spend.
 
 ## The question
 
