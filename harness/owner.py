@@ -11,6 +11,7 @@ import argparse, json, re, sys, tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import envrecord  # noqa: E402
 from run_session import claude  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,10 +61,12 @@ def answer(questions, milestone, model="sonnet"):
            "--disable-slash-commands", "--permission-prompts", "none", "--max-budget-usd", "1",
            "--output-format", "json"]
     routing, cost, wall, attempts = None, 0.0, 0.0, 0
+    environments = []
     while routing is None and attempts < 2:
         attempts += 1
         with tempfile.TemporaryDirectory() as empty:
             _, result, _, secs = claude(cmd, empty)
+        environments.append(envrecord.claude_block(cmd, result))
         wall += secs
         cost += (result or {}).get("total_cost_usd") or 0
         m = re.search(r"\[.*\]", (result or {}).get("result") or "", re.S)
@@ -84,7 +87,7 @@ def answer(questions, milestone, model="sonnet"):
         rows.append({"n": r["n"], "keys": keys, "kind": r.get("kind"), "rest": bool(r.get("rest")), "answer": text})
     if routing is None:
         lines = ["The product owner could not be reached. Every open question is your call."]
-    return {"milestone": milestone, "router_model": model, "router_failed": routing is None,
+    return {"environment": environments, "milestone": milestone, "router_model": model, "router_failed": routing is None,
             "router_cost_usd": round(cost, 4), "router_seconds": wall, "questions": questions,
             "routing": rows, "keys_asked": sorted({k for r in rows for k in r["keys"]}, key=lambda k: int(k[1:])),
             "answers_md": "# Answers from the product owner\n\n" + "\n".join(lines) + "\n"}

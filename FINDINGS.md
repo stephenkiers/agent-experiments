@@ -56,6 +56,14 @@ from `NEXT-EXPERIMENTS-2.json`, run on a real repository. They are not rounds 12
 | R13 | Does one short Opus call before or after a Sonnet build close the gap for less? | **No.** The review arm won 2 of 5 at 66% of Opus's cost, which fails the decision rule. Opus stays the builder for detailed plans. | 5 | `R13-RESULTS.md` |
 | Pipeline vs single agent | Is claude-helpers' multi-stage pipeline (flow3) worth its cost over one unattended Opus agent? | **It depends on ticket size.** Small, fully specified tickets: the single agent won 3 of 3 at 10–27% of the cost. Medium tickets with open decisions: the pipeline won 4 of 4 at 13–29× the cost, but only the pipeline got the owner's answers, so the process and the answers can't be separated. | 7 tickets | `experiments/pipeline-vs-single-agent/` |
 
+**Caveat on R12 and R13 (added after the fact, from the local transcripts).** These builds did not run
+in the bench sandbox. They ran under the owner's own Claude Code setup (instructions file, skills,
+hooks, MCP servers) and they compacted, mostly at about 147k tokens of context. All 15 R12 builds
+compacted, 1 to 3 times each. In R13 the Sonnet rerun and Opus map arms always compacted; the Opus
+review arm compacted on 1 of 5 tickets. Read the results as "under that setup, with compaction", not
+as a clean model comparison. Neither results file accounts for it. Source:
+`analysis/environment/builds-r12-r13.json`.
+
 ## Applied in claude-helpers
 
 Findings that changed [claude-helpers](https://github.com/stephenkiers/claude-helpers). One line

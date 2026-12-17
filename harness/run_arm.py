@@ -214,7 +214,7 @@ class Run:
         version = sh("claude", "--version").stdout.strip()
         manifest = {"run": self.id, "date": datetime.date.today().isoformat(), "arm": a.arm, "arm_name": name,
                     "repeat": a.rep, "purpose": a.purpose, "milestones": a.milestones, "change_rounds": a.rounds,
-                    "run_cap_usd": a.cap, "model_requested": a.model, "tool": f"Claude Code {version}",
+                    "run_cap_usd": a.cap, "model_requested": a.model, "tool": f"Claude Code {version}", "environment": envrecord.host(),
                     "launcher": "harness/run_arm.py", "protocol_commit": sh("git", "rev-parse", "HEAD").stdout.strip(),
                     "session_budget_usd": a.budget, "sandboxed": True, "clean_configuration": True,
                     "test_feedback_to_agent": False, "protocol_frozen": False, "counts_toward_analysis": False,

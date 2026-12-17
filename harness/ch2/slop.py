@@ -293,13 +293,14 @@ def read(run):
                "--permission-prompts", "none", "--max-budget-usd", "2", "--output-format", "json",
                "--effort", run_session.effort_for(READER)]
         code, result, err, wall = run_session.claude(cmd, str(copy))
+    environment = c.envrecord.claude_block(cmd, result)
     result = result or {}
     c.charge(f"slop reader {name}", result.get("total_cost_usd"))
     cases = c.json_in(result.get("result") or "", "[")
     cases = [x for x in cases if isinstance(x, dict) and x.get("kind") in KINDS] if isinstance(cases, list) else None
     (OUT / "reader").mkdir(parents=True, exist_ok=True)
     (OUT / "reader" / f"{name}.json").write_text(json.dumps(
-        {"run": name, "arm": arm, "cases": cases, "cost_usd": result.get("total_cost_usd") or 0,
+        {"run": name, "arm": arm, "environment": environment, "cases": cases, "cost_usd": result.get("total_cost_usd") or 0,
          "wall_seconds": wall, "exit_code": code, "model": sorted((result.get("modelUsage") or {}).keys()),
          "effort": run_session.effort_for(READER), "text": None if cases is not None else result.get("result")}, indent=1))
     print(name, "cases:", None if cases is None else len(cases), f'${result.get("total_cost_usd") or 0:.2f}', flush=True)

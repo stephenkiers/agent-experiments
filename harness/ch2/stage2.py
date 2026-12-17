@@ -179,10 +179,11 @@ def judge(build, what):
         except BaseException:
             held.settle(None)
             raise
+        environment = c.envrecord.claude_block(cmd, result)
     result = result or {}
     cost = held.settle(result.get("total_cost_usd"))
     value = c.json_in(result.get("result") or "", "{")
-    return {"scores": value, "cost_usd": cost, "wall_seconds": wall, "missing_cost": held.missing,
+    return {"environment": environment, "scores": value, "cost_usd": cost, "wall_seconds": wall, "missing_cost": held.missing,
             "exit_code": code, "text": result.get("result") or ""}
 
 

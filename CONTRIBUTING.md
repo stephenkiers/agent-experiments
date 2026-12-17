@@ -45,6 +45,39 @@ By opening a pull request you agree that your contribution is released under
    writes `~` for your home directory; check the session records anyway with
    `grep -rn -E "/Users/|/home/|@" runs/contrib/<handle>/`.
 
+## What each run records
+
+The harness saves an `environment` block with every run and model call (`harness/envrecord.py`):
+
+- **Claude:** CLI version, model asked for and model ids that answered, effort, context window,
+  pinned auto-compact window, compaction count, peak context, tool list, hashes of the system
+  prompt and tool definitions, CLI flags, and the repo sandbox settings file if one was passed.
+- **Machine:** OS, CPU count, load, date.
+- **Environment variables:** names of `CLAUDE*`, `ANTHROPIC_*` and `BENCH_*` variables. Values only
+  for a short non-secret list. Never tokens, emails, account names or home paths.
+- **Codex calls:** model and reasoning effort.
+
+Sessions no longer inherit `CLAUDE*` or `ANTHROPIC_*` variables from your shell, except the ones
+needed to log in. To pin the auto-compact window, set `BENCH_COMPACT_WINDOW=<tokens>` or pass
+`--compact-window` to `run_session.py`. Unset means the CLI's own default.
+
+### Runs from before this was recorded
+
+`python3 harness/environment_backfill.py` rebuilds what it can from run folders and local
+transcripts into `analysis/environment/`. Each entry keeps `recorded` (written at the time) apart
+from `recovered` (rebuilt later). Long shared values are in `shared-values.json`. The transcripts are
+only on the maintainer's machine, so don't rerun it from a fork: it would overwrite these files.
+
+It cannot recover:
+
+- the OS version and the launching shell's variables; load and CPU count only where a manifest has them;
+- the context window, except where a call's record kept `modelUsage`;
+- the auto-compact setting (only hinted at by the size at which a session compacted);
+- anything from the transcript for calls that could not be matched to one;
+- the model and reasoning effort of past codex calls (they ran without saving a session);
+- calls that left no call record under `runs/`;
+- the text that hooks, skills or `CLAUDE.md` added outside the system prompt (not in the hash).
+
 ## For Claude
 
 You are helping someone outside the project add to this dataset from their own machine. Read

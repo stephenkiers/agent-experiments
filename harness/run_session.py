@@ -3,6 +3,7 @@
 
 usage: run_session.py --workdir DIR --out FILE.json --prompt TEXT [--model sonnet]
                       [--resume SESSION_ID] [--budget 3] [--label NAME]
+                      [--compact-window TOKENS]
 
 The session can read and write only inside --workdir, has no web access, and loads none of the
 experimenter's own Claude Code settings (see sandbox-settings.json). The build folder is its own
@@ -11,6 +12,9 @@ import argparse, json, os, signal, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import envrecord  # noqa: E402
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 TIMEOUT = 40 * 60  # seconds; a session that runs longer is stopped and recorded as timed out
 
@@ -21,11 +25,11 @@ def git(workdir, *args):
                           capture_output=True, text=True)
 
 
-def claude(cmd, cwd):
+def claude(cmd, cwd, compact_window=None):
     """Run the CLI; returns (exit code, result event or None, stderr, wall seconds)."""
     start = time.time()
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            start_new_session=True)
+                            start_new_session=True, env=envrecord.child_env(compact_window))
     try:
         out, err = proc.communicate(timeout=TIMEOUT)
         code = proc.returncode
@@ -53,7 +57,8 @@ def effort_for(model):
     return os.environ.get("BENCH_EFFORT") or EFFORT.get(model, "medium")
 
 
-def run_session(workdir, out, prompt, model="sonnet", resume=None, budget="3", label="session"):
+def run_session(workdir, out, prompt, model="sonnet", resume=None, budget="3", label="session",
+                compact_window=None):
     workdir = Path(workdir).resolve()
     if not (workdir / ".git").exists():
         git(workdir, "init", "-q", "-b", "main")
@@ -63,7 +68,9 @@ def run_session(workdir, out, prompt, model="sonnet", resume=None, budget="3", l
            "--max-budget-usd", str(budget), "--output-format", "json", "--effort", effort_for(model)]
     if resume:
         cmd += ["--resume", resume]
-    code, result, err, wall = claude(cmd, workdir)
+    pin = {"compact_window": compact_window} if compact_window else {}
+    code, result, err, wall = claude(cmd, workdir, **pin)
+    environment = envrecord.claude_block(cmd, result, compact_window)
     git(workdir, "add", "-A")
     committed = git(workdir, "commit", "-qm", label).returncode == 0
     stat = git(workdir, "show", "--shortstat", "--format=%H", "HEAD").stdout.strip().splitlines()
@@ -71,7 +78,7 @@ def run_session(workdir, out, prompt, model="sonnet", resume=None, budget="3", l
               "wall_seconds": wall, "command": [c if c != prompt else "<prompt>" for c in cmd],
               "prompt": prompt, "build_commit": stat[0] if committed and stat else None,
               "build_change": stat[-1].strip() if committed and len(stat) > 1 else None,
-              "result": result, "stderr_tail": err[-2000:] if code else ""}
+              "environment": environment, "result": result, "stderr_tail": err[-2000:] if code else ""}
     # keep the experimenter's home folder path out of published records
     Path(out).write_text(json.dumps(record, indent=2).replace(str(Path.home()), "~"))
     return record
@@ -86,8 +93,9 @@ def main():
     ap.add_argument("--resume")
     ap.add_argument("--budget", default="3")
     ap.add_argument("--label", default="session")
+    ap.add_argument("--compact-window", type=int)
     a = ap.parse_args()
-    rec = run_session(a.workdir, a.out, a.prompt, a.model, a.resume, a.budget, a.label)
+    rec = run_session(a.workdir, a.out, a.prompt, a.model, a.resume, a.budget, a.label, a.compact_window)
     r = rec["result"] or {}
     print(json.dumps({"exit": rec["exit_code"], "wall_seconds": rec["wall_seconds"],
                       "cost_usd": r.get("total_cost_usd"), "turns": r.get("num_turns"),
