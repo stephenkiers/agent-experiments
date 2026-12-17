@@ -484,3 +484,10 @@ every expert, or to both. An arm's score is the union of what its seats raised. 
 
 How far to trust it: one ticket, one repository, one key, and near the ceiling, so it says little about which
 way of adding the material is better when experts miss things. $22.22 of a $25 cap.
+
+
+## Design only: ticket size on a long backlog (BIG0)
+
+`queue/designs/BIG1-DESIGN.md`. No builds under test and no finding. Two sizing calls (`runs/ch2/0344-big0-sizing`)
+priced the same change ticket at $0.24 and $0.32 on a 5,664-line tree, against means of $0.19 and $0.25 on a
+tree of about 1,900 lines (one call each, $0.56 in all). The pilot it designs is estimated at $117, mostly setup.
