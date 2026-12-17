@@ -7,3 +7,4 @@ One line per finished test: date, id, result, spend, where the results are.
 - 2026-12-17 · BIG0 · done · $0.56 of $5 · BIG1 designed, pilot estimated $117, full run $204 · queue/designs/BIG1-DESIGN.md
 - 2026-12-17 · TS1 · stopped · $8.38 of $80 · all3 answerer gate failed, only the cabins baseline ran; ticket size not tested · TICKET-SIZE-TS1.md, run folders on branch ticket-size
 - 2026-12-17 · MB1 · stopped · $0 of $10 · a free check was worded wrongly (reference over bare base); replaced by MB2 · MB1-RESULTS.md
+- 2026-12-17 · MB2 · done · $7.40 of $10 · meals checks have flaws, none found in budget · MB2-RESULTS.md
