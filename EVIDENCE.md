@@ -4,8 +4,9 @@ One page that collects every chapter 2 measurement, what each one tested, and ho
 trusted. Tables are copied from `runs/ch2/SUMMARY.md`, which is rebuilt from the run folders;
 if the two ever disagree, the run folders are right.
 
-Last updated after run 0089. Total spent on chapter 2: $114.76 (the run folders record $108.24;
-the rest is steps that stopped at a spending cap before writing a record).
+Rounds are added in order below. The first round (to run 0089) spent $114.76 (the run folders
+record $108.24; the rest is steps that stopped at a spending cap before writing a record); each later
+round states its own spend.
 
 ## The question
 
@@ -332,3 +333,111 @@ How far to trust it: the `dictated` and `typed` clients are models of the owner,
 they add far more per run than a person would, only from the list of 40. Three repeats, one
 product. The lettered arm had no free-text escape; the arm that allows a short "other" was not run.
 A check with the owner answering by dictation is prepared and has not been run. No build was made.
+
+**A real person, timed (same day, after the runs).** The owner answered 18 items from two of these
+runs, half typed and half dictated, with the clock running. Typed: 16 points in 8.1 minutes and 214
+words (2.0 a minute). Dictated: 25 points in 6.0 minutes and 765 words (4.2 a minute). More than
+half the points in either style were not asked for. The person differed from the `dictated` persona
+in three ways: they answered every question directly where the persona blurred 3 of 8; what they
+added were new requirements on the topic asked, where the persona added unrelated decisions from
+its hidden list; and they decided on the spot, so that about 10 of 13 answers differed from the
+client brief and accuracy against it could not be scored. One person, one sitting, different items
+in each half, points counted by one reader who was not blind. The replies are kept privately.
+
+## Chapter 2, eleventh round (S3): a client who decides on the spot and grows the scope
+
+`CHAPTER-2-RUN-11.md`. Twelve asking-stage runs, $16.28. The client model was written after the
+timed check above: direct, decides at once, and on about half the items adds a new requirement on
+the same topic, from a fixed list of 24 wishes (8 the designer labelled for this ticket, 16 for
+later). The asker never sees the labels. Three arms add one closing round that lists every addition
+and asks which are for this ticket; one of them guesses first.
+
+- With no closing round, two records of three wrote all 16 later wishes into this ticket. The third
+  parked 13, because the asker's follow-up questions happened to ask about them.
+- With a closing round, all nine runs put all 16 later wishes in a parked part and all 8 wishes for
+  now in this ticket. None was lost, and no decision was parked by mistake.
+- Decisions right in the record stayed at 38.0 to 38.7 of 40 in every arm.
+- The closing round cost the client about 700 words to read and 140 to write. Guessing first raised
+  the reading to 1,125 words and cut the writing to 98; the asker's guesses were wrong for 22 of 86
+  listed items.
+- Of nine predictions, five held, two half held, two were wrong (the guessing arm did not let more
+  scope through; the closing round was not under 300 words to read).
+
+How far to trust it: the client was designed after seeing the owner's replies, and the labels for
+now and later are the designer's. The client raised every wish in every run in near-written
+wording, so capture could not fail. It answered the closing list fully; a person may skim. On-the-spot
+decisions land on the key here, which the real person's did not. Three repeats, one product, no
+build made.
+
+## Chapter 2, twelfth round (S4): letter picks with an "other" escape
+
+`CHAPTER-2-RUN-12.md`. Four asking-stage runs, $9.46. The tenth round's letter-only client, plus
+the right to write "other" and up to 15 words on a seeded 37% of items, a rate built from the
+owner's own forms (first option taken 73% of the time, free text 10%).
+
+- Wrong values in the record fell from 12.0 per run to 2.7 (2, 3, 3). A same-day letter-only run
+  had 12.
+- True values rose from 20.0 to 25.3 of 40. Mixed values rose from 1.0 to 4.0: some wrong values
+  became half right.
+- The client used "other" on 9.6% of items and wrote 313 words a run, against 150 for letters only
+  and 885 for short typed replies, which had about 36 true and none wrong.
+- Six of the eight wrong values left were on decisions where the escape was closed on every item
+  or that no item asked about.
+- Of six predictions, four held, one half held, and the runner's own (that wrong values would not
+  halve) was wrong.
+
+How far to trust it: the 37% is a convention, not a measurement of when the owner types. The
+client always uses the escape when allowed and needed; a person may not. Three repeats and one
+same-day baseline run, one product, no build made.
+
+## Chapter 2, thirteenth round (Q1): eight changes in a row, with and without a tidy step
+
+`CHAPTER-2-RUN-13.md`. Six sequences of eight change tickets on one finished, tested tree (three
+`plain`, three with a tidy session after every change), $13.47 including two stopped runs.
+
+- No product check that passed at the start failed after any of the 48 changes, in either arm.
+- Seven of eight change checks passed in every sequence. Five of six sequences missed the same
+  corner, one the ticket leaves open (whether a removed member's email address is free again).
+- Code grew by 179 to 195 lines against a 147-line reference patch. No copied blocks. The blind
+  judge gave 14 or 15 of 20 to every final tree, against 14 at the start.
+- The tidy step cost 38% more money and time. Its trees were not shorter (8 lines longer, noise),
+  not scored higher, and not measurably more correct.
+- Of eight predictions, five held, one was wrong (growth was about half what was predicted), one
+  was half wrong (tidy did not shrink the code) and one missed by two points (38% against 40%).
+
+How far to trust it: eight small additive changes on a tree that began clean, with tests and a
+contract. It does not show what happens over a long run or from a messy start. Three pairs, one
+product, Sonnet builders, one check per change, all written by the runner.
+
+## Chapter 2, fourteenth round (B1): builder model against ticket size
+
+`CHAPTER-2-RUN-14.md`. Sonnet or Opus as the builder, one session or five tickets, two builds per
+cell, every builder given the same stored record of what the client wants. $33.76.
+
+- All eight builds matched the same 35 of 40 decisions and failed the same five checks. Four of
+  the five were decisions the stored record never captured; the fifth was a lucky guess in the
+  stored build that no builder repeated.
+- Same fit, different price: $1.01 a build for Sonnet in one session, $2.97 for Opus in one
+  session, $2.79 for Sonnet in five tickets, $9.01 for Opus in five tickets.
+- Five-ticket trees were 31% to 75% longer and Opus trees 20% to 61% longer, mostly tests. The
+  blind judge read did not separate any cell (13 to 16 of 20).
+- Limits: one small product built from nothing, with a long written record; one cut; two builds
+  per cell. The worth of the extra tests was not measured.
+
+## Outside the bench: pipeline against single agent on real tickets
+
+`experiments/pipeline-vs-single-agent/`. Not a bench run: real tickets in real repositories, built
+for real, December 11 to 16. A multi-stage pipeline (flow3: plan panel, build, review rounds, merge
+gate) against one unattended Opus agent building from a written plan, with a headless Haiku
+pipeline as a third arm on four tickets. Seven tickets, judged blind by Opus.
+
+- On the 3 small, fully specified tickets the single agent won every pair (6 of 6 verdicts) at 10%
+  to 27% of the next-cheapest arm's cost.
+- On the 4 medium tickets the pipeline won every pair (6 of 7 verdicts), at 13 to 29 times the single
+  agent's cost. Only the pipeline received the owner's answers to its questions.
+- The Haiku pipeline won nothing.
+
+How far to trust it: one build per arm, seven tickets, two repositories, one owner, Opus judges for an
+Opus arm. On mediums the arms had different inputs, so the round cannot say whether the process or
+the owner's answers won. Owner minutes were not timed.
+

@@ -1,6 +1,6 @@
 # Overnight run: status
 
-Spent $37.22 of the $40 cap.
+Spent $9.46 of the $10 cap.
 
 - 10:23 M1 (opus asking) started at commit f280f45a36; cap $40, spent $0.03
 - 10:25 done stage 1 one_opus strict r1: {"complete": true, "surfaced_top20": 16, "surfaced_all": 22, "questions": 39, "cost_usd": 0.4755}
@@ -55,3 +55,22 @@ Spent $37.22 of the $40 cap.
 - 17:14 done story typed r1: {"complete": true, "surfaced_top20": 13, "surfaced_all": 35, "questions": 156, "cost_usd": 2.2997}
 - 17:15 done story typed r2: {"complete": true, "surfaced_top20": 20, "surfaced_all": 39, "questions": 161, "cost_usd": 2.446}
 - 17:15 S2 finished; spent $37.22
+- 18:50 S3 (a client who decides on the spot and grows scope, asking only) started at commit e884634e0a; cap $40, spent $2.03
+- 18:58 done plain r2: {"complete": true, "cost_usd": 1.8027}
+- 18:58 done plain r3: {"complete": true, "cost_usd": 1.9164}
+- 19:01 done park_ask r1: {"complete": true, "cost_usd": 2.3814}
+- 19:01 done park_guess r1: {"complete": true, "cost_usd": 2.3983}
+- 19:01 done park_ask r2: {"complete": true, "cost_usd": 2.095}
+- 19:01 done park_guess r2: {"complete": true, "cost_usd": 2.1024}
+- 19:03 done park_ask r3: {"complete": true, "cost_usd": 2.258}
+- 19:03 done park_guess r3: {"complete": true, "cost_usd": 2.2193}
+- 19:13 done story_park_ask r1: {"complete": true, "cost_usd": 2.2195}
+- 19:14 done story_park_ask r2: {"complete": true, "cost_usd": 2.2346}
+- 19:14 done story_park_ask r3: {"complete": true, "cost_usd": 2.2878}
+- 19:14 S3 finished; spent $16.28
+- 00:25 S4 (letter picks with an 'other' escape, asking only) started at commit 6f66ada7dc; cap $10, spent $0.00
+- 00:34 done abc_other r1: {"complete": true, "surfaced_top20": 19, "surfaced_all": 31, "questions": 143, "cost_usd": 2.63}
+- 00:34 done abc_other r2: {"complete": true, "surfaced_top20": 19, "surfaced_all": 28, "questions": 146, "cost_usd": 2.3753}
+- 00:34 done abc_other r3: {"complete": true, "surfaced_top20": 15, "surfaced_all": 30, "questions": 138, "cost_usd": 2.594}
+- 00:41 done abc r1 (same-day anchor): {"complete": true, "surfaced_top20": 15, "surfaced_all": 22, "questions": 146, "cost_usd": 2.2723}
+- 00:41 S4 finished; spent $9.46

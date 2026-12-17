@@ -1,6 +1,6 @@
 # R12: which model should build from a good plan? Results, wave 2
 
-Run on 2026-12-15. The experiment is R12 in `NEXT-EXPERIMENTS-2.json`. Raw data is in `runs/r12/`.
+Run on 2026-12-15. The experiment is R12 in `NEXT-EXPERIMENTS-2.json`. Raw data is in `runs/r12/`. Scripts, plans, blind packets and raw results: `build-tooling/`.
 
 **In one line:** Opus built the best version of 4 of 5 tickets, and Sonnet built the best of the fifth.
 Opus cost about 3× Sonnet and 9× Haiku. Sonnet did not meet the bar to become the default builder.
@@ -59,10 +59,35 @@ Outcome so far, with 5 of 7 tickets graded:
   timeout, but its diff leaves an existing test suite failing.
 - **Running 15 builders at once broke their checks.** 11 of 15 builders ended BLOCKED or
   INCOMPLETE. In most cases the cause was the shared check queue timing out at 900s under load,
-  not a test failure. This is a flaw in the setup. Each arm's check is being re-run on a quiet
-  machine (results to follow). The next wave runs fewer builders at a time.
+  not a test failure. This is a flaw in the setup. Each arm's check was re-run on a quiet
+  machine (see Check results). The next wave runs fewer builders at a time.
 
-## Pending
+## Check results
 
-- Re-run minimum checks for all 15 arms.
-- Wave 3 (2 tickets × 3 models), which completes the 7 tickets in the decision rule.
+Each arm's minimum check (lint, typecheck, the test suites its change touches) was re-run after
+the builders finished. Any failing suite was then re-run alone, on the arm and on the base.
+
+| Ticket | Opus | Sonnet | Haiku |
+|---|---|---|---|
+| 2a | pass | pass | pass |
+| 2b | pass | **fail** | pass |
+| 2c | pass | pass | pass |
+| 2d | pass | pass | pass |
+| 2e | pass | pass | pass |
+
+- **One real failure.** 2b Sonnet fails 3 assertions in an existing suite (a resumable stop is
+  recorded as a failed expert). The suite passes on the base. The blind grader had flagged this
+  from the diff alone.
+- **Checks run side by side fail from load, not code.** With 2 checks at once, every 2a–2d
+  build failed. Run alone, 2a Opus passed. Run one at a time while other builders were running,
+  5 more failures appeared: one 900s suite timeout and four timing or process-kill tests. All of
+  them passed when the suite was re-run alone. On a busy machine, a red check is not evidence
+  until it is reproduced alone.
+- **The check adds little beyond the grader here.** It confirmed the one defect the grader rated
+  as breaking an existing suite, and caught nothing the grader missed. Partial steps, knock-on
+  misses and hollow tests all pass the check.
+
+## Wave 3
+
+Wave 3 (2 tickets) was not run as R12 arms. R13's decision made Opus the builder, so both tickets
+were built by Opus only. See R13-RESULTS.md, "After the decision".

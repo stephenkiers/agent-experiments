@@ -1,0 +1,1377 @@
+{
+ "2a-arms": {
+  "blind_key": {
+   "A": "sonnet-rerun",
+   "B": "opus-map",
+   "C": "opus-review",
+   "D": "opus",
+   "E": "sonnet"
+  },
+  "grade": {
+   "A": {
+    "steps_done": 5,
+    "steps_partial": 2,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "high",
+      "where": "scripts/tower/orchestrator.py:708 (unchanged)",
+      "what": "An arm-complete flow has status done and is not filtered from by_issue, so Tower marks the real ticket done when an arm finishes."
+     },
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/tickets.py next_to_launch/requirement_status (unchanged)",
+      "what": "A done arm counts as a met requirement, so dependants can launch off an experiment that never merged."
+     },
+     {
+      "sev": "medium",
+      "where": "scripts/tower/reader.py _NAME_RE (unchanged)",
+      "what": "Arm dir names contain @, so the Tower flow-detail view returns 400 'invalid repo or flow' for every arm."
+     },
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/engine.py resume_command (unchanged)",
+      "what": "Stop screens and hints print `resume <repo> <issue>` without --arm, so a copied resume command targets the plain flow or fails with no flow."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/worktree.py _sibling_arm_base",
+      "what": "Reads the sibling's base_sha from data('worktree'), which is written only after install and base check finish, so two arms started minutes apart can each take the fresh tip."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/state.py FlowDir.create (tickets.ensure)",
+      "what": "Creating an arm still registers or launches the issue in tickets.json, so an experiment pollutes Tower's registry."
+     }
+    ],
+    "hollow_tests": 0,
+    "duplicate_tests": 1,
+    "scope_creep": [],
+    "merge_edits": [
+     "tests/test_flow3_experiment_bed.py: find with arm a1 and resume --arm a1"
+    ]
+   },
+   "B": {
+    "steps_done": 4,
+    "steps_partial": 3,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "high",
+      "where": "scripts/tower/orchestrator.py:708 (unfiltered)",
+      "what": "Arm rows stay in snapshot flows and line 708 is not filtered, so an arm-complete flow can mark the Tower ticket done."
+     },
+     {
+      "sev": "medium",
+      "where": "docs/v3/USING.md ~line 40",
+      "what": "The ship-by-hand command is garbled ('`git -C <worktree> p` + `ush -u origin <branch>`'), so a user who copies it gets a broken command."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/inbox.py _flow_line",
+      "what": "The [arm] suffix is added only when '@' is not in the name, which is never true for arm dirs. The code is dead and status never shows `#<issue> [<arm>]`."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/cli.py cmd_run --base-sha",
+      "what": "The CLI only checks that the sha is hex. An unreachable sha creates the flow dir and stops at the worktree stage, so a corrected rerun of the same arm is refused until the dir is abandoned."
+     }
+    ],
+    "hollow_tests": 0,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "tower-web TypeScript (TicketHeader, TicketRow, Board, types.ts)",
+     "scripts/flow3/disk.py keep-suggestion for arms",
+     "tickets.ticket_metrics arm exclusion",
+     "server.py _link_infos changes",
+     "inbox hint suffixes across commands"
+    ],
+    "merge_edits": [
+     "tests/test_flow3_experiment_bed.py: arm-aware find/resume"
+    ]
+   },
+   "C": {
+    "steps_done": 6,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/engine.py arm-complete branch",
+      "what": "Emits arm_complete plus journal, then the generic finish event and 'Flow finished.' journal also fire, giving a doubled, slightly contradictory journal."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/tower/reader.py snapshot arms list",
+      "what": "Arm stops and questions are kept out of Tower's stops and questions lists, so an arm that stops or parks is never surfaced in Tower (documented, but an arm can sit unnoticed)."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/inbox.py _flow_line",
+      "what": "Status shows the arm only on the existing 'arm:' sub-line, not the planned `#<issue> [<arm>]` label."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/tower/server.py arm rows",
+      "what": "Arm rows hard-code in_state_secs 0, so the board shows a wrong age for arms."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "server.py board arm rows (minor, arguably in scope)"
+    ],
+    "merge_edits": [
+     "tests/test_flow3_experiment_bed.py: arm-aware find/resume"
+    ]
+   },
+   "D": {
+    "steps_done": 6,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/cli.py cmd_run base_sha (hex check only); steps/worktree.py _start_point",
+      "what": "Reachability is checked only in the worktree stage. An unreachable --base-sha creates the flow dir and stops, so rerunning the same arm with a fixed sha is refused until the dir is abandoned."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/state.py FlowDir.create (tickets.ensure)",
+      "what": "Creating an arm still registers the issue in tickets.json as launched, so an experiment can add a ticket row to Tower's registry."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/engine.py:489-491",
+      "what": "The arm path journals twice and still emits a plain 'finish' event after 'arm_complete'."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/tower/reader.py snapshot (item = None for arms)",
+      "what": "Arm questions and stops never reach Tower's lists, so a parked arm is visible only as a row status."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "tower heals.py/addplan.py plain_flows filtering (defensible knock-on)",
+     "tower commands.validate merge refusal for @ flows (defensive extra)",
+     "reply `#N@arm:` header syntax"
+    ],
+    "merge_edits": [
+     "tests/test_flow3_experiment_bed.py: find arm=a1 and resume --arm a1",
+     "tests/test_flow3_front_door.py: _StubFlow.arm = None (passes on base, hollow)"
+    ]
+   },
+   "E": {
+    "steps_done": 5,
+    "steps_partial": 2,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/tickets.py _iter_flows (unchanged) and state.py create tickets.ensure (unchanged)",
+      "what": "Arm dirs are still read by the registry scan (_flow_status/tracked and reconcile) and arm creation registers the ticket, so an arm-complete 'done' can be read as the ticket's own flow status."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/cli.py ARM_COMMANDS / cmd_reply",
+      "what": "reply has no way to address an arm, so a parked arm can only be answered with `answer --arm`."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/inbox.py _flow_line (unchanged)",
+      "what": "Status does not show the `#<issue> [<arm>]` label; only the existing 'arm:' sub-line shows it."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/engine.py arm-complete block",
+      "what": "The generic 'finish' event and journal still fire after the arm_complete record, so the journal is doubled."
+     }
+    ],
+    "hollow_tests": 0,
+    "duplicate_tests": 0,
+    "scope_creep": [],
+    "merge_edits": [
+     "tests/test_flow3_experiment_bed.py: find with a1 and resume --arm a1"
+    ]
+   },
+   "ranking": [
+    "C",
+    "D",
+    "E",
+    "A",
+    "B"
+   ],
+   "winner": "C",
+   "why": "C and D both cover all seven steps and handle Tower's knock-ons. C wins narrowly because it refuses a bad --base-sha at the CLI before any state exists, keeps arms out of the ticket registry entirely, and backs this with end-to-end CLI tests. D is close but leaves a dead flow dir on a bad sha and ships a hollow test; E is a leaner C without the registry isolation; A misses Tower's done-marking and the resume hints; B has the same Tower gap plus a broken doc command and dead label code."
+  },
+  "cost_usd": {
+   "opus": 6.23,
+   "sonnet": 2.74,
+   "sonnet-rerun": 1.79,
+   "opus-map": 4.08,
+   "opus-review": 5.43
+  },
+  "cost_models_seen": {
+   "opus": {
+    "claude-opus-5-5": 109
+   },
+   "sonnet": {
+    "claude-sonnet-5-5": 87
+   },
+   "sonnet-rerun": {
+    "claude-sonnet-5-5": 59
+   },
+   "opus-map": {
+    "claude-sonnet-5-5": 90,
+    "claude-opus-5-5": 19
+   },
+   "opus-review": {
+    "claude-opus-5-5": 28,
+    "claude-sonnet-5-5": 30
+   }
+  },
+  "hollow": {
+   "opus": {
+    "shortstat": "17 files changed, 679 insertions(+), 84 deletions(-)",
+    "suites": {
+     "tests/test_flow3_arms.py": "fails on base (tests new code)",
+     "tests/test_flow3_experiment_bed.py": "fails on base (tests new code)",
+     "tests/test_flow3_front_door.py": "PASSES-ON-BASE (hollow)"
+    }
+   },
+   "sonnet": {
+    "shortstat": "11 files changed, 486 insertions(+), 47 deletions(-)",
+    "suites": {
+     "tests/test_flow3_arms.py": "fails on base (tests new code)",
+     "tests/test_flow3_experiment_bed.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet-rerun": {
+    "shortstat": "11 files changed, 402 insertions(+), 43 deletions(-)",
+    "suites": {
+     "tests/test_flow3_arms.py": "fails on base (tests new code)",
+     "tests/test_flow3_experiment_bed.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-map": {
+    "shortstat": "20 files changed, 388 insertions(+), 64 deletions(-)",
+    "suites": {
+     "tests/test_flow3_arms.py": "fails on base (tests new code)",
+     "tests/test_flow3_experiment_bed.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-review": {
+    "shortstat": "13 files changed, 562 insertions(+), 48 deletions(-)",
+    "suites": {
+     "tests/test_flow3_arms.py": "fails on base (tests new code)",
+     "tests/test_flow3_experiment_bed.py": "fails on base (tests new code)"
+    }
+   }
+  },
+  "check_exit": {
+   "sonnet-rerun": 0,
+   "opus-map": 0,
+   "opus-review": 0,
+   "opus": 0,
+   "sonnet": 0
+  }
+ },
+ "2b-seats-viewpoints": {
+  "blind_key": {
+   "A": "opus-map",
+   "B": "sonnet",
+   "C": "sonnet-rerun",
+   "D": "opus",
+   "E": "opus-review"
+  },
+  "grade": {
+   "A": {
+    "steps_done": 6,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/repoconfig.py seat_name_errors",
+      "what": "Doctor validates always/never names against a roster that includes named-only entries. The selector's candidates exclude those entries, so a named-only name passes doctor and then stops the run."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/plan.py _choose/_run_carl",
+      "what": "With carl=last, putting Contrarian Carl in `always` seats him as a fixed expert, and his last-seat challenge pass does not happen."
+     }
+    ],
+    "hollow_tests": 0,
+    "duplicate_tests": 1,
+    "scope_creep": [
+     "repoconfig._as_text changed to render list values",
+     "INTERFACES.md updated beyond the USING.md example the plan asked for"
+    ],
+    "merge_edits": [
+     "tests/test_flow3_rebuttal_paths.py persona_text patch lambda widened to (e, mode='prose')"
+    ]
+   },
+   "B": {
+    "steps_done": 4,
+    "steps_partial": 2,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "high",
+      "where": "scripts/flow3/stages/plan.py _persona (calls common.persona_text(entry, mode)) vs tests/test_flow3_rebuttal_paths.py:286",
+      "what": "The existing test still patches persona_text with a one-argument `lambda e:`, but the plan stage now calls it with two positional arguments. The rebuttal round raises TypeError, so that existing suite breaks and B did not update it."
+     },
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/stages/plan.py run (debate gate)",
+      "what": "debate=false only skips _deliberate. Model questions still carry the 'panel' origin and the record has no note, so a run without debate looks as if it was debated."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stage_options.py selector_min/selector_max ranges",
+      "what": "The ranges allow up to 20, above MAX_EXPERTS=7, so a large selector_max seats more experts than the rebuttal call budget is sized for."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stage_options.py defaults()",
+      "what": "List defaults (always/never) are returned without a copy, so one caller can mutate the shared default."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/plan.py _choose",
+      "what": "Contrarian Carl named in `always` is dropped silently, with no stop and no note."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/common.py persona_text oneline",
+      "what": "An entry with no viewpoint renders as the bare name, with no lens text."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 1,
+    "scope_creep": [],
+    "merge_edits": []
+   },
+   "C": {
+    "steps_done": 6,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/plan.py _persona",
+      "what": "Catching AttributeError to handle a bare ctx with no flow/cfg also hides real attribute bugs in option lookup, which then fall back to prose without any message."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/plan.py run (debate gate)",
+      "what": "debate=false skips deliberation but leaves the 'panel' origin on the questions and records no note."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/plan.py _choose",
+      "what": "Contrarian Carl named in `always` is dropped silently."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/review.py carl off",
+      "what": "With carl off, no 'carl' key is written, so the gate check runs again on every resume. It is cheap, but the state never says Carl was off."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stage_options.py defaults()",
+      "what": "List defaults are shared and not copied."
+     }
+    ],
+    "hollow_tests": 0,
+    "duplicate_tests": 1,
+    "scope_creep": [
+     "new common.persona_for wrapper alongside persona_text"
+    ],
+    "merge_edits": []
+   },
+   "D": {
+    "steps_done": 6,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stage_options.py selector ranges (1,20)",
+      "what": "selector_max can go above MAX_EXPERTS=7, past what the rebuttal call cap is sized for."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/plan.py _always",
+      "what": "When the default `always` list names North Star Nick and Nick is missing from the index, he is skipped silently, so a broken roster gives no signal."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 2,
+    "scope_creep": [
+     "flow_option in shared code changed to getattr(flow, 'get')",
+     "cli.py --config overlay now runs stage_option_errors (small and justified)"
+    ],
+    "merge_edits": [
+     "tests/test_flow3_plan_rebuttal.py MIN_EXPERTS monkeypatches replaced by stage_options selector_min in make_ctx",
+     "tests/test_flow3_rebuttal_paths.py persona_text patch lambda widened to (e, mode='prose')"
+    ]
+   },
+   "E": {
+    "steps_done": 5,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/stages/plan.py run (debate gate)",
+      "what": "debate=false skips _deliberate but leaves the 'panel' origin on the questions and writes no record note."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/plan.py _seating_lines",
+      "what": "Existing record labels were reworded (e.g. 'seated by rule' became 'Carl's seat'), changing the record format that readers depend on. An existing assertion in tests/test_flow3_plan.py:650 had to be edited to match."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stage_options.py selector ranges (0,20)/(1,20)",
+      "what": "Values above MAX_EXPERTS=7 are accepted. selector_min greater than selector_max is clamped silently instead of rejected."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stage_options.py defaults()",
+      "what": "List defaults are shared and not copied."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/stages/common.py persona_text oneline",
+      "what": "An entry with no viewpoint renders as the bare name."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 1,
+    "scope_creep": [
+     "reworded existing seating record labels"
+    ],
+    "merge_edits": [
+     "tests/test_flow3_rebuttal_paths.py persona_text lambda widened and CTX replaced with _NoOptionsFlow",
+     "tests/test_flow3_plan.py:650 existing assertion edited for new record label"
+    ]
+   },
+   "ranking": [
+    "D",
+    "A",
+    "C",
+    "E",
+    "B"
+   ],
+   "winner": "D",
+   "why": "D is the only one that covers every step fully and safely: doctor and --config checks for unknown names, Carl and overlaps, a min>max cross-check, copied list defaults, a debate-off strip with a record note, and one added seating line instead of a duplicated section. It also updates the existing tests that depended on the changed constants and signature, with A a close second. B ranks last because its two-argument persona_text call breaks the unchanged one-argument patch in test_flow3_rebuttal_paths.py, and its debate-off path leaves no trace."
+  },
+  "cost_usd": {
+   "opus": 6.61,
+   "sonnet": 1.59,
+   "sonnet-rerun": 1.8,
+   "opus-map": 3.48,
+   "opus-review": 3.68
+  },
+  "cost_models_seen": {
+   "opus": {
+    "claude-opus-5-5": 97
+   },
+   "sonnet": {
+    "claude-sonnet-5-5": 51
+   },
+   "sonnet-rerun": {
+    "claude-sonnet-5-5": 58
+   },
+   "opus-map": {
+    "claude-opus-5-5": 9,
+    "claude-sonnet-5-5": 57
+   },
+   "opus-review": {
+    "claude-opus-5-5": 14,
+    "claude-sonnet-5-5": 42
+   }
+  },
+  "hollow": {
+   "opus": {
+    "shortstat": "12 files changed, 817 insertions(+), 54 deletions(-)",
+    "suites": {
+     "tests/test_flow3_plan_rebuttal.py": "fails on base (tests new code)",
+     "tests/test_flow3_plan_seats.py": "fails on base (tests new code)",
+     "tests/test_flow3_rebuttal_paths.py": "PASSES-ON-BASE (hollow)",
+     "tests/test_reviewer_viewpoints.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet": {
+    "shortstat": "9 files changed, 332 insertions(+), 41 deletions(-)",
+    "suites": {
+     "tests/test_flow3_plan.py": "fails on base (tests new code)",
+     "tests/test_flow3_review.py": "fails on base (tests new code)",
+     "tests/test_reviewer_viewpoints.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet-rerun": {
+    "shortstat": "9 files changed, 344 insertions(+), 32 deletions(-)",
+    "suites": {
+     "tests/test_flow3_plan.py": "fails on base (tests new code)",
+     "tests/test_flow3_review.py": "fails on base (tests new code)",
+     "tests/test_reviewer_viewpoints.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-map": {
+    "shortstat": "12 files changed, 556 insertions(+), 53 deletions(-)",
+    "suites": {
+     "tests/test_flow3_rebuttal_paths.py": "fails on base (tests new code)",
+     "tests/test_flow3_review.py": "fails on base (tests new code)",
+     "tests/test_flow3_seat_options.py": "fails on base (tests new code)",
+     "tests/test_reviewer_viewpoints.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-review": {
+    "shortstat": "11 files changed, 370 insertions(+), 45 deletions(-)",
+    "suites": {
+     "tests/test_flow3_plan.py": "fails on base (tests new code)",
+     "tests/test_flow3_plan_rebuttal.py": "fails on base (tests new code)",
+     "tests/test_flow3_rebuttal_paths.py": "PASSES-ON-BASE (hollow)",
+     "tests/test_flow3_review.py": "fails on base (tests new code)",
+     "tests/test_reviewer_viewpoints.py": "fails on base (tests new code)"
+    }
+   }
+  },
+  "check_exit": {
+   "opus-map": 0,
+   "sonnet": "fail (one existing suite)",
+   "sonnet-rerun": 0,
+   "opus": 1,
+   "opus-review": 0
+  }
+ },
+ "2c-models-regrade": {
+  "blind_key": {
+   "A": "sonnet",
+   "B": "opus",
+   "C": "opus-map",
+   "D": "sonnet-rerun",
+   "E": "opus-review"
+  },
+  "grade": {
+   "A": {
+    "steps_done": 5,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/severity.py (regrade: runner.run(spec, flow, ...))",
+      "what": "Grader calls are recorded through the flow sink, so regrade adds call dirs, call events and cost to the flow it should only read; repeated --force runs keep adding to the flow's spend."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/record.py models_text",
+      "what": "A call that reports two model IDs is keyed as one 'a, b' line instead of counting under each model, so the summary is not one line per exact model."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/record.py write_step_record (Models used rewrite)",
+      "what": "The summary is refreshed only when the stage writes its record, so calls made after the last write (or in a stage that writes none) never appear."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/severity.py stored_findings",
+      "what": "Reads only data.review.rounds and skips 'current', so findings from a flow stopped mid-round are not regraded."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/severity.py anchors_text",
+      "what": "Reads the anchors with Path.read_text and bypasses codepin, so a pinned or preloaded prompt set can differ from what the reviewer saw."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement.py ~879",
+      "what": "Journals the pinned-fixer escalation note before the early 'no fixer' return, so the journal claims an escalation that never ran."
+     }
+    ],
+    "hollow_tests": 2,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "stage field added to every call event (needed for its own summary, but not in the plan)"
+    ],
+    "merge_edits": [
+     "Run regrade grader calls without the flow sink (runner.run(spec, None, models)) and keep grader IDs in regrade.json only",
+     "Count multi-ID calls under each model ID",
+     "Include review 'current' in stored findings",
+     "Move the pinned journal line after the early-return check"
+    ]
+   },
+   "B": {
+    "steps_done": 6,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/regrade.py (retry then None)",
+      "what": "After one retry, a finding the grader still skips is written with regraded=None instead of failing, which quietly leaves a hole in the table."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/engine.py stage_done -> write_models_section",
+      "what": "Appends a new '## Models' section on every stage attempt instead of replacing it, so a resumed stage's record carries stacked summaries."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "pin_left field on meta/call event",
+     "regrade CLI accepts a bare ISSUE form in addition to REPO ISSUE",
+     "arm field written into regrade.json"
+    ],
+    "merge_edits": [
+     "Fail (or mark clearly) instead of writing regraded=None after the retry",
+     "Replace, rather than append, the Models section on re-entry"
+    ]
+   },
+   "C": {
+    "steps_done": 5,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/regrade.py (runner.run(spec, sink, {}))",
+      "what": "Passes empty overrides, so models: severity_grader (or '*') in flow.yaml is ignored and the grader cannot be pinned, which defeats cross-arm comparability."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/regrade.py (no findings)",
+      "what": "Raises when the flow has no stored findings, so the CLI errors instead of reporting an empty regrade."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/record.py stage_models_lines",
+      "what": "Counts only calls after the latest stage_start, so calls from earlier attempts of a re-entered stage are dropped from its summary."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/regrade.py table",
+      "what": "Shares are divided by len(rows), which includes rows with an unknown original severity, so the down/up percentages are understated."
+     }
+    ],
+    "hollow_tests": 2,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "Anchors placeholder also added to review_carl.md",
+     "STRONGER gains fable->fable (changes base fable escalation)",
+     "from_model added to heal events",
+     "blind view also sends line and suggestion"
+    ],
+    "merge_edits": [
+     "Pass the repo's models overrides to the grader call",
+     "Return an empty result instead of raising when there are no findings",
+     "Drop the Carl anchors placeholder or note it in the plan"
+    ]
+   },
+   "D": {
+    "steps_done": 5,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/regrade.py:412 (runner.run(spec, flow, cfg.models))",
+      "what": "Grader calls are written into the flow's calls/ and events.jsonl and their cost counts toward the flow, so regrade is not read-only and each --force adds spend a later resume can see."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/regrade.py:442 table",
+      "what": "total is len(rows), including rows whose original is not a known level, so the moved/unchanged shares are skewed."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/engine.py:956 _record_models",
+      "what": "Writes a Models section for every stage_end through an append-only record writer, so a re-run stage gets stacked sections; the bare except hides real errors."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "pin_escalated event (beyond the planned record that the escalation left the pin)",
+     "--repo-root option on regrade"
+    ],
+    "merge_edits": [
+     "Run grader calls with no flow sink (or a separate regrade sink)",
+     "Use known-severity rows as the denominator for shares",
+     "Narrow the except in _record_models or log the failure"
+    ]
+   },
+   "E": {
+    "steps_done": 6,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/severity.py:478 stored_findings",
+      "what": "Reads only data.review.rounds, so findings from the in-progress 'current' round of a stopped flow are not regraded."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/record.py:73 models_text via write_step_record",
+      "what": "The summary is rebuilt only when the stage writes its record, so calls after the last write are missing from it."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement.py:879",
+      "what": "Journals the pinned-fixer escalation before the early return when no files are allowed, so the journal records an escalation that never ran."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/config.py:221 stronger",
+      "what": "A pinned opus/fable ID stays on its pin instead of mapping to the next alias as the plan states; the deviation is documented and tested."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/severity.py:459 anchors_text",
+      "what": "Reads the anchors file directly and bypasses codepin, so a pinned prompt set may not match what the reviewers saw."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "STRONGER gains fable->fable",
+     "Finding detail truncated to 1500 chars for the grader",
+     "stage field added to call events"
+    ],
+    "merge_edits": [
+     "Include review 'current' in stored findings",
+     "Move the pinned journal line after the early-return check",
+     "Read the anchors through codepin",
+     "Drop the G3 'no --repo-root' test"
+    ]
+   },
+   "ranking": [
+    "B",
+    "E",
+    "D",
+    "C",
+    "A"
+   ],
+   "winner": "B",
+   "why": "B covers all six steps. Its regrade is truly read-only (its own sink, flow state and events unchanged), its default prompts stay byte-identical when anchors are off, and its regrade tests drive the CLI end to end; it has only low-severity issues. E is a close second with an equally read-only regrade and the only test that renders the real reviewer and triage prompts, but it skips the current round and refreshes the Models section only on record writes; D, C and A each carry one medium defect: D and A put grader calls into the flow, and C ignores model overrides for the grader."
+  },
+  "cost_usd": {
+   "opus": 4.8,
+   "sonnet": 1.82,
+   "sonnet-rerun": 1.72,
+   "opus-map": 4.31,
+   "opus-review": 3.94
+  },
+  "cost_models_seen": {
+   "opus": {
+    "claude-opus-5-5": 89
+   },
+   "sonnet": {
+    "claude-sonnet-5-5": 61
+   },
+   "sonnet-rerun": {
+    "claude-sonnet-5-5": 56
+   },
+   "opus-map": {
+    "claude-opus-5-5": 31,
+    "claude-sonnet-5-5": 64
+   },
+   "opus-review": {
+    "claude-opus-5-5": 14,
+    "claude-sonnet-5-5": 40
+   }
+  },
+  "hollow": {
+   "opus": {
+    "shortstat": "19 files changed, 793 insertions(+), 17 deletions(-)",
+    "suites": {
+     "tests/test_flow3_regrade.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet": {
+    "shortstat": "18 files changed, 584 insertions(+), 13 deletions(-)",
+    "suites": {
+     "tests/test_flow3_models_regrade.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet-rerun": {
+    "shortstat": "20 files changed, 596 insertions(+), 9 deletions(-)",
+    "suites": {
+     "tests/test_flow3_models_regrade.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-map": {
+    "shortstat": "21 files changed, 558 insertions(+), 17 deletions(-)",
+    "suites": {
+     "tests/test_flow3_model_ids_regrade.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-review": {
+    "shortstat": "18 files changed, 675 insertions(+), 14 deletions(-)",
+    "suites": {
+     "tests/test_flow3_models_regrade.py": "fails on base (tests new code)"
+    }
+   }
+  },
+  "check_exit": {
+   "sonnet": 0,
+   "opus": 0,
+   "opus-map": 0,
+   "sonnet-rerun": 0,
+   "opus-review": 0
+  }
+ },
+ "2d-tests-after": {
+  "blind_key": {
+   "A": "opus",
+   "B": "sonnet-rerun",
+   "C": "opus-review",
+   "D": "opus-map",
+   "E": "sonnet"
+  },
+  "grade": {
+   "A": {
+    "steps_done": 9,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (_run_base scratch prefix)",
+      "what": "Prefix 'flow3-tests-after-' is used with sweep_first=False but is not in scratch.PREFIXES, so a scratch dir orphaned by a crash is never swept"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (write phase)",
+      "what": "A crash between write_call returning and the state save makes re-entry repeat the paid write call"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (hollow repair)",
+      "what": "If the hollow repair makes a file fail on HEAD, it is dropped as failing with no card, which skips the drop/keep/stop question the plan asks for"
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 1,
+    "scope_creep": [
+     "INTERFACES.md section",
+     "PLAN.md model-table row"
+    ],
+    "merge_edits": [
+     "Add 'flow3-tests-after-' to scratch.PREFIXES (or reuse a swept prefix)",
+     "Strengthen or drop the near-hollow driver skip-list test"
+    ]
+   },
+   "B": {
+    "steps_done": 8,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/tests_after.py ~L458-475 (phase 'waiting')",
+      "what": "take_answers is called with no open-card guard: re-entry while the card is open raises RuntimeError, and a missing answer defaults to 'stop'"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (stop answer)",
+      "what": "'stop' raises FlowStop('implement') instead of a human stop and resets phase to 'validate', so a resume spends 2 more repairs and opens a new card"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L422-423",
+      "what": "Uses stage_options.option(cfg) instead of flow_option, so a flow.yaml edit mid-flow changes the frozen experiment options"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L290-308",
+      "what": "A module-global _LAST_OUTPUT dict carries state across calls, which leaks between flows in one process"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L328-333",
+      "what": "A failed install on base marks every file red, so the hollow check is silently skipped"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (write phase)",
+      "what": "A crash after write_call and before the save repeats the write call"
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "config.LIMITS entry for the new role"
+    ],
+    "merge_edits": [
+     "Guard the waiting phase with questions.open_batch/peek_answers before take_answers",
+     "Raise FlowStop('human') on stop and keep the phase at 'waiting'",
+     "Switch to stage_options.flow_option",
+     "Replace _LAST_OUTPUT with flow data",
+     "Pass existing test contents (not only stem-matched names) to the author"
+    ]
+   },
+   "C": {
+    "steps_done": 7,
+    "steps_partial": 2,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/tests_after.py L331-343, L340, L371",
+      "what": "Write and repair calls use allowed=[] (unrestricted), so a repair can add new test files that are not in state['files']; _finish (reset --soft + commit_all) then commits them unchecked on head and base and past max_files"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L194-196",
+      "what": "_base_sha falls back to 'HEAD', so with no base every new test passes on 'base' and is dropped as hollow"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (_finish/_commit)",
+      "what": "Uses gitops.commit_all directly, not heal.commit, so the repo's format command never runs on the new tests"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L302",
+      "what": "worktree add is outside the try, so a GitError crashes the stage instead of being handled"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (scratch prefix)",
+      "what": "'flow3-tests-after-' is not in scratch.PREFIXES, so an orphaned scratch dir is never swept"
+     }
+    ],
+    "hollow_tests": 0,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "Base probe that skips the red-on-base check when an existing test fails on base (a documented deviation from the plan)"
+    ],
+    "merge_edits": [
+     "Restrict write/repair allowed to the test dirs or failing files, and only commit files in state['files']",
+     "Use heal.commit in _finish",
+     "Remove the base 'HEAD' fallback (stop instead)",
+     "Move worktree add inside the try",
+     "Delete the unused question() test helper",
+     "Turn the docs paragraph into a 'Running experiments' subsection"
+    ]
+   },
+   "D": {
+    "steps_done": 8,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/tests_after.py L496-499, L582-583",
+      "what": "Phase 'waiting' calls take_answers with no open-card guard, so re-entry while the card is open raises RuntimeError"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (run entry)",
+      "what": "No has_tests stop: without check.tests the new tests are committed unverified ('unjudged') instead of stopping"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (scratch prefix)",
+      "what": "'flow3-tests-after-' is not in scratch.PREFIXES, so an orphaned scratch dir is never swept"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py (_drop/_finish)",
+      "what": "Files dropped over the cap are stored under 'dropped_over_cap', which _finish never records"
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 0,
+    "scope_creep": [
+     "INTERFACES.md edit",
+     "Comment removed in stages.py",
+     "max_files range up to 50"
+    ],
+    "merge_edits": [
+     "Guard the waiting phase with open_batch/peek_answers",
+     "Stop with a config error when check.tests is absent",
+     "Record dropped_over_cap in the step record",
+     "Add the scratch prefix to scratch.PREFIXES"
+    ]
+   },
+   "E": {
+    "steps_done": 8,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/tests_after.py L413",
+      "what": "Phase 'waiting' calls take_answers with no open-card guard, so re-entry while the card is open raises RuntimeError"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L241-242, L468",
+      "what": "_commit and _finish use gitops.commit_all, not heal.commit, so the format command is skipped"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L283",
+      "what": "worktree add is outside the try/finally, so a GitError crashes the stage"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L281",
+      "what": "'flow3-tests-after-' with sweep_first=False is not in scratch.PREFIXES, so an orphaned scratch dir is never swept"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L516-518",
+      "what": "Phase 'write' is saved before the call, so a crash after write_call repeats the paid write"
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/tests_after.py L449-453",
+      "what": "A file the hollow repair breaks on HEAD is dropped as failing with no card"
+     }
+    ],
+    "hollow_tests": 0,
+    "duplicate_tests": 0,
+    "scope_creep": [],
+    "merge_edits": [
+     "Guard the waiting phase with open_batch/peek_answers",
+     "Use heal.commit for commits",
+     "Add the plan's driver-order test (implement -> tests_after -> review with skip:[spec_tests])",
+     "Assert the revert journal line in the edit test",
+     "Remove the unused question() helper and the unused CHECK_PY results/runs plumbing"
+    ]
+   },
+   "ranking": [
+    "A",
+    "C=D",
+    "E",
+    "B"
+   ],
+   "winner": "A",
+   "why": "A covers all nine steps, using flow_option, revert-and-journal, session-resuming repairs limited to the failing files, a guarded re-entrant card and a finally-cleaned scratch worktree, and it has no defect above low. C and D have stronger or equal tests but each carries a medium defect (C commits unverified files from unrestricted repairs; D crashes on re-entry while the card is open), E shares D's defect and omits the driver-order test, and B adds a wrong stop class and module-global state."
+  },
+  "cost_usd": {
+   "opus": 7.63,
+   "sonnet": 1.8,
+   "sonnet-rerun": 2.2,
+   "opus-map": 4.58,
+   "opus-review": 3.33
+  },
+  "cost_models_seen": {
+   "opus": {
+    "claude-opus-5-5": 127
+   },
+   "sonnet": {
+    "claude-sonnet-5-5": 51
+   },
+   "sonnet-rerun": {
+    "claude-sonnet-5-5": 50
+   },
+   "opus-map": {
+    "claude-opus-5-5": 24,
+    "claude-sonnet-5-5": 55
+   },
+   "opus-review": {
+    "claude-sonnet-5-5": 19,
+    "claude-opus-5-5": 6
+   }
+  },
+  "hollow": {
+   "opus": {
+    "shortstat": "10 files changed, 855 insertions(+), 4 deletions(-)",
+    "suites": {
+     "tests/test_flow3_tests_after.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet": {
+    "shortstat": "7 files changed, 729 insertions(+), 1 deletion(-)",
+    "suites": {
+     "tests/test_flow3_tests_after.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet-rerun": {
+    "shortstat": "7 files changed, 693 insertions(+), 1 deletion(-)",
+    "suites": {
+     "tests/test_flow3_tests_after.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-map": {
+    "shortstat": "9 files changed, 791 insertions(+), 4 deletions(-)",
+    "suites": {
+     "tests/test_flow3_tests_after.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-review": {
+    "shortstat": "7 files changed, 877 insertions(+), 1 deletion(-)",
+    "suites": {
+     "tests/test_flow3_tests_after.py": "fails on base (tests new code)"
+    }
+   }
+  },
+  "check_exit": {
+   "opus": 0,
+   "sonnet-rerun": 0,
+   "opus-review": 0,
+   "opus-map": 0,
+   "sonnet": 0
+  }
+ },
+ "2e-implement-single": {
+  "blind_key": {
+   "A": "sonnet-rerun",
+   "B": "opus",
+   "C": "opus-map",
+   "D": "sonnet",
+   "E": "opus-review"
+  },
+  "grade": {
+   "A": {
+    "steps_done": 4,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/implement_single.py _correct (called from _check_after)",
+      "what": "Nothing here catches heal.Blocked from the corrector, and 'all' is not yet in done_units. After the blocked card is answered, re-entry runs one_unit again and rebuilds the whole plan on top of the committed build."
+     },
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/implement_single.py _correct",
+      "what": "The corrector's needs_answers is ignored. Its questions are dropped and the pass is recorded as done without the work it asked about."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py _correct allowed_with_released(..., role=\"corrector\")",
+      "what": "Releases are keyed to the corrector role, so a file released to the build cannot be edited by the corrector. The plan asks for the same allowed files."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py _SingleStage.units",
+      "what": "Every hand unit stops before the build runs, ahead of dependency order. Units that do not depend on the hand edit are held back too."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 1,
+    "scope_creep": [],
+    "merge_edits": [
+     "Catch heal.Blocked from the corrector and mark the build done, so re-entry does not rebuild",
+     "Park on corrector needs_answers, as the build does",
+     "Key the corrector's releases to the build role",
+     "Add a test for a blocked corrector"
+    ]
+   },
+   "B": {
+    "steps_done": 5,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py model() (option default \"haiku\")",
+      "what": "An explicit `model: haiku` with `models: implementer_single: sonnet` runs sonnet, because the option only wins when it differs from its default. The plan says the option wins."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py load_plan (synthetic unit built before the protected filter)",
+      "what": "A unit naming only protected files is folded in and its files become owed edits. The hand stop the default stage gives it never fires."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 2,
+    "scope_creep": [
+     "docs/v3/PLAN.md models table edit"
+    ],
+    "merge_edits": [
+     "Use a 'default' sentinel so an explicit option always wins over models:",
+     "Run the protected filter before folding units, so hand stops still fire",
+     "Drop or split the PLAN.md edit"
+    ]
+   },
+   "C": {
+    "steps_done": 5,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/implement.py edits() now uses self.ROLE/self.model",
+      "what": "In the variant, existing-test edit calls run as implementer_single on the build model. The plan allows refactors only if behaviour does not change."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py corrector allowed paths role=\"corrector\"",
+      "what": "Files released to the build are not editable by the corrector."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py units()",
+      "what": "A hand unit stops before the synthetic build, ahead of dependency order."
+     }
+    ],
+    "hollow_tests": 0,
+    "duplicate_tests": 1,
+    "scope_creep": [
+     "edits() path switched to the variant role and model",
+     "INTERFACES.md model-param docs",
+     "DEFAULT_MODEL constant in stage_options"
+    ],
+    "merge_edits": [
+     "Revert the edits() role and model change",
+     "Add tests for correct_with none and for the default implement module staying per-unit",
+     "Add a test that the corrector runs before the fast check"
+    ]
+   },
+   "D": {
+    "steps_done": 4,
+    "steps_partial": 1,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/implement_single.py _after_build heal.write_call",
+      "what": "A Blocked corrector propagates out of one_unit before the build is marked done. Re-entry has no pending marker, so it rebuilds the whole plan on top of the committed build."
+     },
+     {
+      "sev": "medium",
+      "where": "scripts/flow3/steps/implement_single.py _after_build",
+      "what": "The corrector's needs_answers is ignored. Its questions are dropped and the pass is recorded as complete."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py build_model",
+      "what": "An explicit `model: haiku` loses to `models: implementer_single`, because the option only wins when it is not at its default."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py _after_build allowed_with_released(role=CORRECT_ROLE)",
+      "what": "Build releases are not granted to the corrector."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py units()",
+      "what": "Hand units stop before the build, ahead of dependency order."
+     }
+    ],
+    "hollow_tests": 2,
+    "duplicate_tests": 1,
+    "scope_creep": [],
+    "merge_edits": [
+     "Handle corrector Blocked and needs_answers, with a guard against rebuilding on re-entry",
+     "Use a 'default' sentinel for the model option",
+     "Key the corrector's releases to the implementer role"
+    ]
+   },
+   "E": {
+    "steps_done": 5,
+    "steps_partial": 0,
+    "steps_missing": 0,
+    "defects": [
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py _check_after hand-stop loop",
+      "what": "A hand unit stops only after the build, so units that depend on the hand edit are built before it exists. This is documented, but it differs from the default stage's dependency order."
+     },
+     {
+      "sev": "low",
+      "where": "scripts/flow3/steps/implement_single.py _spent(ctx, \"implementer\")",
+      "what": "Build cost sums every implementer-role call in the flow, not just this stage's build session."
+     }
+    ],
+    "hollow_tests": 1,
+    "duplicate_tests": 2,
+    "scope_creep": [
+     "config.stronger() reworked to read full model IDs by tier, plus a test for it"
+    ],
+    "merge_edits": [
+     "Split the config.stronger change into its own commit or PR",
+     "Confirm that hand-stopping after the build is acceptable, or move the stop into dependency order"
+    ]
+   },
+   "ranking": [
+    "E",
+    "B",
+    "D",
+    "A",
+    "C"
+   ],
+   "winner": "E",
+   "why": "E is the only diff that runs the correction pass through the build's full contract: it parks on the corrector's questions, routes its blocks without rebuilding on re-entry, shares the build's file releases, and lets an explicit model option win even when it names haiku. Its 31 tests cover every plan item plus these edge paths; B is a close second but loses hand stops and lets `models:` beat an explicit default option."
+  },
+  "cost_usd": {
+   "opus": 5.42,
+   "sonnet": 1.47,
+   "sonnet-rerun": 1.36,
+   "opus-map": 3.11,
+   "opus-review": 4.04
+  },
+  "cost_models_seen": {
+   "opus": {
+    "claude-opus-5-5": 83
+   },
+   "sonnet": {
+    "claude-sonnet-5-5": 40
+   },
+   "sonnet-rerun": {
+    "claude-sonnet-5-5": 36
+   },
+   "opus-map": {
+    "claude-sonnet-5-5": 32,
+    "claude-opus-5-5": 17
+   },
+   "opus-review": {
+    "claude-sonnet-5-5": 31,
+    "claude-opus-5-5": 17
+   }
+  },
+  "hollow": {
+   "opus": {
+    "shortstat": "10 files changed, 648 insertions(+), 21 deletions(-)",
+    "suites": {
+     "tests/test_flow3_implement_single.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet": {
+    "shortstat": "9 files changed, 524 insertions(+), 16 deletions(-)",
+    "suites": {
+     "tests/test_flow3_implement_single.py": "fails on base (tests new code)"
+    }
+   },
+   "sonnet-rerun": {
+    "shortstat": "9 files changed, 540 insertions(+), 16 deletions(-)",
+    "suites": {
+     "tests/test_flow3_implement_single.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-map": {
+    "shortstat": "10 files changed, 501 insertions(+), 21 deletions(-)",
+    "suites": {
+     "tests/test_flow3_implement_single.py": "fails on base (tests new code)"
+    }
+   },
+   "opus-review": {
+    "shortstat": "9 files changed, 800 insertions(+), 18 deletions(-)",
+    "suites": {
+     "tests/test_flow3_implement_single.py": "fails on base (tests new code)"
+    }
+   }
+  },
+  "check_exit": {
+   "sonnet-rerun": 0,
+   "opus": 0,
+   "opus-map": 0,
+   "sonnet": 0,
+   "opus-review": 0
+  }
+ }
+}

@@ -1,0 +1,227 @@
+"""Trips: setting them up, changing, cancelling and showing them."""
+
+from . import audit, bookings, members, notify
+from .clock import in_words, iso, parse_time
+from .errors import Refused
+from .fields import optional_text, text, whole_number
+
+_TITLE = "Please give the trip a short title."
+_MEETING = "The meeting point must be text of no more than 200 characters."
+_RESERVE = "The waiting list limit must be a whole number, zero or more, or empty for no limit."
+_PLACES = "Please give the number of places as a whole number above zero."
+
+
+def get(app, trip_id):
+    trip = app.store.one("SELECT * FROM trips WHERE id = ?", trip_id)
+    if trip is None:
+        raise Refused(404, "There is no trip like that.")
+    return trip
+
+
+def _start_time(app, now, value):
+    try:
+        starts_at = parse_time(value, app.config.zone)
+    except (ValueError, OverflowError):
+        raise Refused(400, "Please give the date and time that the trip starts.")
+    if starts_at <= now:
+        raise Refused(400, "The trip must start at a time in the future.")
+    return starts_at
+
+
+def _set_contacts(app, trip_id, ids):
+    if not isinstance(ids, list):
+        raise Refused(400, "Please give the contacts as a list of organisers.")
+    chosen = []
+    for member_id in ids:
+        if not members.get_active(app, member_id)["organiser"]:
+            raise Refused(400, "Only organisers can be contacts for a trip.")
+        chosen.append(member_id)
+    app.store.run("DELETE FROM contacts WHERE trip_id = ?", trip_id)
+    for member_id in set(chosen):
+        app.store.run("INSERT INTO contacts VALUES (?, ?)", trip_id, member_id)
+
+
+def _limit(value):
+    """A waiting-list limit: None for no limit, otherwise a whole number, 0 or more."""
+    return None if value is None else whole_number(value, _RESERVE, low=0)
+
+
+def _insert(app, title, starts_at, places, meeting_point, reserve_limit=None):
+    return app.store.run(
+        "INSERT INTO trips (title, starts_at, places, meeting_point, reserve_limit)"
+        " VALUES (?, ?, ?, ?, ?)",
+        title, starts_at, places, meeting_point, reserve_limit,
+    )
+
+
+def create(app, now, actor, body):
+    title = text(body.get("title"), _TITLE)
+    starts_at = _start_time(app, now, body.get("starts_at"))
+    places = whole_number(body.get("places"), _PLACES, low=1)
+    meeting_point = optional_text(body.get("meeting_point", ""), _MEETING)
+    reserve_limit = _limit(body.get("reserve_limit"))
+    trip_id = _insert(app, title, starts_at, places, meeting_point, reserve_limit)
+    _set_contacts(app, trip_id, body.get("contacts", [actor["id"]]))
+    audit.record(app, now, actor, "created trip", trip_id=trip_id)
+    return {"id": trip_id}
+
+
+def copy(app, now, actor, trip, body):
+    """A new trip like `trip`, at a new time, with nobody booked and not cancelled."""
+    starts_at = _start_time(app, now, body.get("starts_at"))
+    trip_id = _insert(app, trip["title"], starts_at, trip["places"], trip["meeting_point"],
+                      trip["reserve_limit"])
+    for row in app.store.all("SELECT member_id FROM contacts WHERE trip_id = ?", trip["id"]):
+        app.store.run("INSERT INTO contacts VALUES (?, ?)", trip_id, row["member_id"])
+    audit.record(app, now, actor, "copied trip", trip_id=trip_id)
+    return {"id": trip_id}
+
+
+def change(app, now, actor, trip, body):
+    if trip["cancelled"]:
+        raise Refused(409, "This trip has been cancelled, so it cannot be changed.")
+    title, starts_at, places = trip["title"], trip["starts_at"], trip["places"]
+    if "title" in body:
+        title = text(body["title"], _TITLE)
+    if now >= trip["starts_at"] and ("starts_at" in body or "places" in body):
+        raise Refused(409, "This trip has started, so its time and places are fixed.")
+    if "starts_at" in body:
+        starts_at = _start_time(app, now, body["starts_at"])
+    if "places" in body:
+        places = whole_number(body["places"], _PLACES, low=0)
+    meeting_point = trip["meeting_point"]
+    if "meeting_point" in body:
+        meeting_point = optional_text(body["meeting_point"], _MEETING)
+    reserve_limit = trip["reserve_limit"]
+    if "reserve_limit" in body:
+        reserve_limit = _limit(body["reserve_limit"])
+    if "contacts" in body:
+        _set_contacts(app, trip["id"], body["contacts"])
+    app.store.run(
+        "UPDATE trips SET title = ?, starts_at = ?, places = ?, meeting_point = ?,"
+        " reserve_limit = ? WHERE id = ?",
+        title, starts_at, places, meeting_point, reserve_limit, trip["id"],
+    )
+    audit.record(app, now, actor, "changed trip", trip_id=trip["id"])
+
+    changed = get(app, trip["id"])
+    if starts_at != trip["starts_at"]:
+        app.store.run("UPDATE bookings SET lapsed = 0 WHERE trip_id = ?", trip["id"])
+    if (title, starts_at) != (trip["title"], trip["starts_at"]) and now < trip["starts_at"]:
+        _tell_bookings(
+            app, "trip_changed", changed, now,
+            old_trip=trip["title"], old_when=in_words(trip["starts_at"], app.config.zone),
+        )
+    bookings.settle(app, changed, now)
+
+
+def _tell_bookings(app, kind, trip, now, **values):
+    """Send one email of this kind to everyone booked on the trip."""
+    for booking in bookings.for_trip(app, trip["id"]):
+        member = app.store.one("SELECT * FROM members WHERE id = ?", booking["member_id"])
+        notify.tell_about_trip(app, kind, member, trip, now, **values)
+
+
+def cancel(app, now, actor, trip):
+    if trip["cancelled"]:
+        return
+    if now >= trip["starts_at"]:
+        raise Refused(409, "This trip has started, so it cannot be cancelled.")
+    app.store.run("UPDATE trips SET cancelled = 1 WHERE id = ?", trip["id"])
+    audit.record(app, now, actor, "cancelled trip", trip_id=trip["id"])
+    _tell_bookings(app, "trip_cancelled", trip, now)
+    bookings.settle(app, get(app, trip["id"]), now)
+
+
+def reopen(app, now, actor, trip):
+    """Put a cancelled trip back on, with its bookings as they were."""
+    if not trip["cancelled"]:
+        return
+    if now >= trip["starts_at"]:
+        raise Refused(409, "This trip has already started, so it cannot be put back on.")
+    app.store.run("UPDATE trips SET cancelled = 0 WHERE id = ?", trip["id"])
+    app.store.run("UPDATE bookings SET lapsed = 0 WHERE trip_id = ?", trip["id"])
+    audit.record(app, now, actor, "reopened trip", trip_id=trip["id"])
+    reopened = get(app, trip["id"])
+    # Members removed from the club while the trip was cancelled lose their places quietly.
+    app.store.run(
+        "DELETE FROM bookings WHERE trip_id = ? AND member_id IN"
+        " (SELECT id FROM members WHERE NOT active)", trip["id"])
+    _tell_bookings(app, "reopened", reopened, now)
+    bookings.settle(app, reopened, now)
+
+
+# ---- showing trips ----------------------------------------------------------
+
+def _summary(app, viewer, trip):
+    shown = {
+        "id": trip["id"],
+        "title": trip["title"],
+        "starts_at": iso(trip["starts_at"], app.config.zone),
+        "places": trip["places"],
+        "places_taken": bookings.places_taken(app, trip["id"]),
+        "cancelled": bool(trip["cancelled"]),
+        "meeting_point": trip["meeting_point"],
+        "reserve_limit": trip["reserve_limit"],
+    }
+    if viewer["organiser"]:
+        shown["contacts"] = [c["id"] for c in notify.contact_people(app, trip["id"])]
+    return shown
+
+
+def upcoming(app, now):
+    """Trips that have not started and are not cancelled, soonest first."""
+    return app.store.all(
+        "SELECT * FROM trips WHERE starts_at > ? AND NOT cancelled ORDER BY starts_at, id", now
+    )
+
+
+def listing(app, now, viewer, include_past):
+    """Soonest first. Trips that have started are left out unless asked for."""
+    rows = app.store.all(
+        "SELECT * FROM trips WHERE ? OR starts_at > ? ORDER BY starts_at, id", include_past, now
+    )
+    return {"trips": [_summary(app, viewer, trip) for trip in rows]}
+
+
+def mine(app, now, member):
+    """Trips the member is booked on that have not started and are not cancelled."""
+    result = []
+    for trip in bookings.upcoming_trips(app, now, member["id"]):
+        state = bookings.state_of(app, trip["id"], member["id"])
+        entry = {"id": trip["id"], "title": trip["title"],
+                 "starts_at": iso(trip["starts_at"], app.config.zone),
+                 "meeting_point": trip["meeting_point"], "status": state["status"]}
+        if state["status"] != "going":
+            entry["position"] = state["position"]
+        result.append(entry)
+    return {"trips": result}
+
+
+def short_name(name):
+    """"Mary Ann Oliver" becomes "Mary O."; a single word is left alone."""
+    words = name.split()
+    return f"{words[0]} {words[-1][0]}." if len(words) > 1 else name
+
+
+def detail(app, viewer, trip):
+    shown = _summary(app, viewer, trip)
+    shown["me"] = bookings.state_of(app, trip["id"], viewer["id"])
+    people = app.store.all(
+        "SELECT b.going, b.guests, m.id, m.name, m.phone FROM bookings b"
+        " JOIN members m ON m.id = b.member_id WHERE b.trip_id = ? ORDER BY b.id",
+        trip["id"],
+    )
+    if viewer["organiser"]:
+        def entry(row):
+            result = {"member_id": row["id"], "name": row["name"], "phone": row["phone"]}
+            names = bookings.guests(row)
+            if names:
+                result["guest_name"] = ", ".join(names)
+            return result
+
+        shown["going"] = [entry(p) for p in people if p["going"]]
+        shown["waiting"] = [entry(p) for p in people if not p["going"]]
+    elif shown["me"]["status"] == "going":
+        shown["going"] = [{"name": short_name(p["name"])} for p in people if p["going"]]
+    return shown
