@@ -228,6 +228,8 @@ def write(path, value):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--private", type=Path)
+    ap.add_argument("--branch", help="only calls not in analysis/environment/calls.json, written to "
+                                     "analysis/environment/<BRANCH>/ (for a branch with runs of its own)")
     a = ap.parse_args()
     found = index()
     if a.private:
@@ -237,11 +239,16 @@ def main():
         return
     out = ROOT / "analysis" / "environment"
     entries = walk(ROOT / "runs", found)
-    built = builders()
+    if a.branch:
+        done = {(e["file"], e["at"]) for e in json.loads((out / "calls.json").read_text())}
+        entries = [e for e in entries if (e["file"], e["at"]) not in done]
+        out = out / a.branch
+    built = [] if a.branch else builders()
     summary = summarize(entries)
     write(out / "shared-values.json", intern(entries))
     write(out / "calls.json", entries)
-    write(out / "builds-r12-r13.json", built)
+    if built:
+        write(out / "builds-r12-r13.json", built)
     write(out / "summary.json", summary)
     print(json.dumps(summary, indent=1))
     for b in built:
