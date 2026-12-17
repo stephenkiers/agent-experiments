@@ -18,7 +18,7 @@ VIEWPOINTS = {
     "design for change": "design for change: what is likely to change later and must be easy to change",
     "the end user": "the end user: the members and organisers who will use it, and what would trip them up",
 }
-VIEWPOINTS = {k: c.reword(v, [("the members and organisers who will use it", c.SPEC.get("end_user", ""))])
+VIEWPOINTS = {k: c.reword(v, [("the members and organisers who will use it", c.SPEC.get("end_user"))])
               if k == "the end user" else v for k, v in VIEWPOINTS.items()}
 ARMS = {"one": "One asker.", "one55": "One asker, told to use every question it is allowed.",
         "checklist": "One asker, with the five viewpoints listed in its prompt.",
@@ -157,8 +157,13 @@ lists the developers who asked it."""
 
 
 def base(view, limit):
-    return BASE.format(limit=limit, view=view, request=(c.FACING / "REQUEST.md").read_text(),
-                       contract=(c.FACING / "CONTRACT.md").read_text())
+    notes, base_contract = c.planner_context()
+    request = c.request_text()
+    contract = (c.FACING / "CONTRACT.md").read_text()
+    if notes or base_contract:   # a condition product extends a running service: show the planner that service
+        request += "\n\n# The service as it already runs\n\n" + notes
+        contract += "\n\n# The contract the running service already keeps\n\n" + base_contract
+    return BASE.format(limit=limit, view=view, request=request, contract=contract)
 
 
 USE_ALL = ("\nThe client has set the time aside and wants you to use all {limit} questions. Do not stop "
@@ -276,7 +281,7 @@ def summarise(rows):
             "surfaced_top10": len(surfaced(10)), "surfaced_top20": len(surfaced(20)),
             "surfaced_all": len(everything), "surfaced_ids": everything,
             "surfaced_top20_ids": surfaced(20),
-            "by_kind": {k: sum(1 for i in everything if i[0] == k) for k in "FASECD"},
+            "by_kind": c.count_by_kind(everything),
             "leaked_ids": leaked, "answers_with_a_leak": sum(1 for r in rows if r["leak"]),
             "surfaced_all_without_leaks": len([i for i in everything if any(
                 i in r["revealed"] and i not in r["leak"] for r in rows)]),

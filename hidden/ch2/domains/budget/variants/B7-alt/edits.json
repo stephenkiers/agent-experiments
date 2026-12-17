@@ -1,0 +1,15 @@
+{
+ "note": "the cancelling groups found by a different search",
+ "edits": [
+  {
+   "file": "club/settling.py",
+   "old": "EXACT_UP_TO = 16\n",
+   "new": "EXACT_UP_TO = 16\n\n\ndef _groups_by_search(people, signed):\n    \"\"\"The same groups, found by a memoised search over subsets.\"\"\"\n    from functools import lru_cache\n    count = len(people)\n\n    @lru_cache(None)\n    def best(mask):\n        if mask == 0:\n            return 0, ()\n        low = mask & -mask\n        top = (-1, ())\n        sub = mask\n        while sub:\n            if sub & low and sum(signed[people[i]] for i in range(count) if sub >> i & 1) == 0:\n                got, groups = best(mask ^ sub)\n                if got + 1 > top[0]:\n                    top = (got + 1, groups + (sub,))\n            sub = (sub - 1) & mask\n        return top\n    return [sorted(people[i] for i in range(count) if group >> i & 1) for group in best((1 << count) - 1)[1]]\n"
+  },
+  {
+   "file": "club/settling.py",
+   "old": "for group in _cancelling_groups(people, signed):",
+   "new": "for group in _groups_by_search(people, signed):"
+  }
+ ]
+}
