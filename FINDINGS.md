@@ -49,6 +49,7 @@ from `NEXT-EXPERIMENTS-2.json`, run on a real repository. They are not rounds 12
 | Round 14, B1 | Sonnet or Opus as the builder, in one session or five tickets? | **Same fit, different price.** All eight builds matched the same 35 of 40. Cost per build: Sonnet in one session $1.01, Opus in one session $2.97, Opus in five tickets $9.01. Tickets and Opus wrote longer code, mostly tests. | 2 per cell | `CHAPTER-2-RUN-14.md` |
 | Round 15, B2 | Does a stronger builder (Opus) help when the record of what the client wants is thin or absent? | **It does not guess better.** Thin record: Sonnet 22.3, Opus 24.0, both matching the same six unrecorded decisions. No record: Sonnet 10.5, Opus 9.5. Opus cost 2.6–3.2×. | 3 thin, 2 none | `CHAPTER-2-RUN-15.md` |
 | TS1 | Does one ticket asking for three new domains lose decisions that three separate tickets keep? | **Not answered: stopped** when the big ticket's answerer gate failed. One single domain ran: 0 request only, 14 full record, 7.0 planned (of 14). Seen afterwards: most of that gap is checks expecting a mail timing the client had left open (12.7 with it changed). | 3 planned builds, 1 floor, 1 ceiling | `TICKET-SIZE-TS1.md` |
+| MB1 | Do the `meals` and `budget` hidden checks have flaws like the `cabins` one? | **Not answered: stopped** before any model call. A free check failed as worded: the reference copies do not run when laid over the base. On the golden build, or stripped like the base, they pass 15 of 15 each. $0 of $10. | no builds | `MB1-RESULTS.md` |
 
 ## Real-repository experiments
 

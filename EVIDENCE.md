@@ -500,3 +500,10 @@ request only 0, full record 14, planned 7, 7 and 7. After the fact: all three pl
 rooms days before the trip, after the client answered "your call" on timing, and the checks expect mail at
 once. With that one default changed the same builds match 13, 13 and 12. The `cabins` checks need fixing
 before reuse.
+
+## Flaw search in the meals and budget checks (MB1, stopped)
+
+`MB1-RESULTS.md`. **No answer.** Stopped at $0 before any model call: the spec's free check, each domain's
+reference laid over the base service, failed because the reference files still import the reversal hooks the
+base has stripped out. On the golden build, and stripped the same way as the base, both references pass their
+15 checks. The test needs a new queue entry that names the tree.
