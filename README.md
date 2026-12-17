@@ -80,6 +80,7 @@ Free options are included (checking the checks, adding a source). Paid runs need
 | `runs/r12/`, `runs/r13/`, `runs/slop/` | Data for the R12, R13 and Slop experiments. |
 | `build-tooling/` | Scripts, plans, blind packets and raw results behind R12 and R13. |
 | `analysis/` | Comparison tables, always regenerated from run folders. |
+| `queue/` | The test queue: well-defined tests any session can add, run one at a time. Start with `queue/README.md`. |
 | `experiments/pipeline-vs-single-agent/` | Outside the bench: a multi-stage pipeline against one unattended agent on real tickets, with every pair, cost, judge verdict and confounder. |
 
 ## How a run is recorded
