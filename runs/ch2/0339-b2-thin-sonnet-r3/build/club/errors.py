@@ -1,0 +1,6 @@
+class Refused(Exception):
+    """A request we turn down. The message is shown to the person who asked."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
