@@ -441,3 +441,28 @@ How far to trust it: one build per arm, seven tickets, two repositories, one own
 Opus arm. On mediums the arms had different inputs, so the round cannot say whether the process or
 the owner's answers won. Owner minutes were not timed.
 
+
+## Outside the bench: project material through one seat, or fed to every expert (N2)
+
+`queue/tests/010-N2.md`. A private project, one invented ticket, a 22-item key, three Sonnet expert seats,
+five repeats, an Opus marker. The same stored scout material went to nobody, to an added consistency seat, to
+every expert, or to both. An arm's score is the union of what its seats raised. Raw results are private.
+
+| Arm | All 22 | Written decisions (8) | Premise or cost (6) | Ordinary (8) | Cost per repeat | Words |
+|---|---|---|---|---|---|---|
+| `none`: three experts | 18.4 | 7.8 | 2.6 | 8.0 | $1.04 | 3,896 |
+| `seat`: plus consistency seat (baseline) | 19.2 | 8.0 | 3.2 | 8.0 | $1.40 | 5,106 |
+| `feed`: material to every expert | 18.2 | 7.8 | 2.4 | 8.0 | $1.61 | 3,881 |
+| `both` | 18.8 | 7.8 | 3.0 | 8.0 | $1.97 | 5,091 |
+
+- Neither way of adding the material moved the total beyond noise, because three experts with none of it
+  already raised 18.4. The seat was the cheaper of the two.
+- A fed expert, against the same expert without the material, gained 1.1 items and lost 1.7 on average.
+- Predictions: the floor was badly wrong (10 to 13 predicted, 18.4 found), as was the seat's total (14 to 17,
+  19.2 found) and the added length from feeding (at least 15% predicted, none found). Feeding stayed within the
+  predicted distance of the seat.
+- An earlier private pilot on the same ticket and key had three experts at 11.3. In this run they read about
+  three times as much of the repository. Why was not tested.
+
+How far to trust it: one ticket, one repository, one key, and near the ceiling, so it says little about which
+way of adding the material is better when experts miss things. $22.22 of a $25 cap.
