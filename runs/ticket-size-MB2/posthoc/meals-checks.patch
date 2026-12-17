@@ -1,0 +1,30 @@
+--- a/hidden/ch2/domains/meals/checks.py
++++ b/hidden/ch2/domains/meals/checks.py
+@@ -116,6 +116,10 @@
+     s, j = c.call("GET", f"/trips/{trip}/shopping", None, who or c.chair)
+     setup_need(s == 200 and isinstance(j, dict) and isinstance(j.get("items"), list), f"GET shopping answered {s}",
+                status_tag(s))
++    # post-hoc patch 2: accept bought/top_up given per item instead of as two lists
++    for key in ("bought", "top_up"):
++        if key not in j and any(key in it for it in j["items"]):
++            j[key] = [{"item": it["item"], "unit": it["unit"], "quantity": it[key]} for it in j["items"] if it.get(key)]
+     return j
+ 
+ 
+@@ -144,6 +148,7 @@
+ 
+ 
+ def diet(c, who, **body):
++    body.setdefault("diet", "none")
+     s, _ = c.call("PUT", "/diet", body, who)
+     setup_need(s == 200, f"setting a diet answered {s}", status_tag(s))
+ 
+@@ -520,7 +525,7 @@
+ @part("M3")
+ def M3_variant(c):
+     t, a, b, _v, _d = m3_world(c)
+-    diet(c, a, diet="vegan")
++    diet(c, a, diet="vegan", allergies=["Peanut"])  # post-hoc patch 3: keep the allergy whether PUT replaces or merges
+     m = add_meal(c, t, "Satay", "dinner", SATAY, cook=b.id)
+     s, _ = c.call("PATCH", f"/trips/{t}/meals/{m}", {"variants": {"vegan": [ing("tofu", 100)]}}, c.chair)
+     setup_need(s == 200, f"adding a variant answered {s}", status_tag(s))
