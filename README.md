@@ -107,3 +107,10 @@ python3 harness/ch2/stage2.py <arm> <repeat> [source-run]  # chapter 2: one buil
 
 Each chapter 2 round names its own runner script in `harness/ch2/`. Read the docstring at the top of
 a runner before starting it; there is no dry-run mode.
+
+## License
+
+[CC0 1.0](LICENSE): public domain. Copy it, change it, apply it, use it commercially, train on it,
+with no conditions. Credit or a link back is appreciated but not required; GitHub's "Cite this
+repository" button gives a ready-made citation. Improvements and repeats are welcome as pull
+requests (see [`CONTRIBUTING.md`](CONTRIBUTING.md)).

@@ -29,6 +29,9 @@ Nothing runs and no money is spent until you choose an experiment and a limit.
 
 ## Rules for a pull request
 
+By opening a pull request you agree that your contribution is released under
+[CC0 1.0](LICENSE), like the rest of the repo.
+
 1. **Your runs go in `runs/contrib/<your-github-handle>/`.** The harness numbers runs within
    `runs/ch2/`, so numbers from different forks clash. After your runs finish,
    `git mv runs/ch2/NNNN-<name> runs/contrib/<handle>/NNNN-<name>` for each one you made.
