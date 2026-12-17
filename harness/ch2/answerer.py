@@ -88,7 +88,9 @@ RULES = c.reword(RULES, [
     ("`guest_name`", "`some_name`")])
 BROAD = {k: c.reword(v, [('"tell me about the\n   waiting list"', '"tell me about approvals"')]) for k, v in BROAD.items()}
 MARKER = c.reword(MARKER, [("(F1..F7, A1..A7, S1..S5, E1..E7, C1..C13, D1..D6)", "(" + ", ".join(c.ALL) + ")")])
-TESTS = c.HIDDEN / "answerer_tests.json" if c.SPEC else Path(__file__).parent / "answerer_tests.json"
+# a product may name a newer version of its answerer tests ("answerer_tests" in product.json)
+TESTS = (c.HIDDEN / c.SPEC.get("answerer_tests", "answerer_tests.json") if c.SPEC
+         else Path(__file__).parent / "answerer_tests.json")
 
 
 def destination():

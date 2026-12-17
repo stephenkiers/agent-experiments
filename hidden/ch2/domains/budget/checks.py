@@ -21,7 +21,8 @@ Names the contract does not give are found, not guessed (the written rule, also 
   - settling and reopening (B11): the first of SETTLE or REOPEN that is not a 404 or 405; the settled
     flag is any of FLAG_KEYS in the settlement or the costs reply (when no flag is shown, only the
     behaviour is checked); the mail is any new mail to the debtor that is not a login or a reminder
-  - the currency sign (B12): any string in the costs reply that has the sign beside 12.50
+  - the currency sign (B12): the sign beside the amount (6.25) in the subject or body of the mail to the
+    person who owes, after settling; the costs reply need not write any amount
   - the owe wording (B13): templates/<kind>.txt where kind is the kind the mail was observed to have
 Absence ("no second mail") is judged after a sentinel: a login mail for a spare member is requested after
 the action and waited for, then the outbox is read. No fixed short sleeps.
@@ -776,10 +777,6 @@ def B12(c):
     a, b, k = c.members("Anna Ash", "Bella Brook", "Colin Carr")
     t = going_trip(c, a, b, k)
     add_cost(c, t, a, "12.50")
-    texts = list(strings(costs_of(c, t, a)))
-    if not any(re.search(r"€\s?12[.,]50", s) for s in texts):
-        shape(any(re.search(r"12[.,]50", s) for s in texts), "the costs reply writes no amount with a sign")
-        raise Fail(f"currency symbol: {[s for s in texts if '12' in s][:2]}")
     c.set_now(START - hours(10))
     need(c.dropout(t, k)[0] == 200, "late drop-out refused")
     after_start(c)
@@ -788,6 +785,15 @@ def B12(c):
          f"with late_dropout_pays off a late drop-out should owe nothing: {j.get('shares')}")
     s, _ = c.call("GET", f"/trips/{t}/costs", None, k)
     need(400 <= s < 500, f"a late drop-out who owes nothing saw the costs (answered {s})")
+    # the sign is read where an amount has to be written: the mail to a person who owes
+    mark = c.mark()
+    need(settle(c, t)[1] == 200, "settle refused")
+    need(c.wait(lambda: c.since(mark, b, trip=True), WAIT), "no mail to the person who owes")
+    mail = c.since(mark, b, trip=True)[-1]
+    text = f"{mail.get('subject', '')}\n{mail.get('body', '')}"
+    if not re.search(r"€\s?6[.,]25", text):
+        shape(re.search(r"6[.,]25", text), "the mail to the person who owes writes no amount")
+        raise Fail(f"currency symbol: {[s for s in text.splitlines() if '25' in s][:2]}")
 B12.config = {"currency_symbol": "€", "late_dropout_pays": False}
 
 

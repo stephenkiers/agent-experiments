@@ -31,7 +31,7 @@ def reply_for(prompt, system=""):
     if prompt.startswith("The decisions:"):        # the marker
         items = re.findall(r"^(\d+)\. QUESTION: (.*)$", prompt, flags=re.M)
         tests = {}
-        tests_file = c.HIDDEN / "answerer_tests.json"
+        tests_file = c.HIDDEN / (c.SPEC or {}).get("answerer_tests", "answerer_tests.json")
         if tests_file.exists():
             tests = {t["q"]: t for t in json.loads(tests_file.read_text())}
         out = []

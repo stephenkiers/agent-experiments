@@ -17,7 +17,8 @@ passing) or to the builder, and found by the checks by content:
 - B11 settle and reopen: any POST under the trip named settle/close/finalise and reopen/unsettle; the flag is
   any boolean-ish key named settled/closed/final/locked; the mail kind is read from the mail itself.
 - B5 `paid_by` optional: the contract says it is a member id; checks always send it except in B5_omit.
-- B12: `currency_symbol` and `late_dropout_pays` come from the person; the sign is scanned in text fields.
+- B12: `currency_symbol` and `late_dropout_pays` come from the person; the sign is read in the owed-amount
+  mail (changed 2026-12-17, after TS1 results; before that it was read in the costs reply).
 - B13: the template file is named after the kind of the mail observed.
 - The request no longer says "tell the people who owe": the mail is hinted only through the person's answer.
 

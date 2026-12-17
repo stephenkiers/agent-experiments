@@ -22,7 +22,7 @@ A "room" is a named space with a number of beds. Names are unique within a trip.
 ## Mail
 
 Mails about rooms are written like any other mail. Their `kind` is for you to choose. A mail about
-someone's room is addressed to that person and its body names the room.
+someone's room is addressed to that person and its body names the room. Mail is sent as soon as the event happens.
 
 Anything else a person would need (fields, settings, other calls) the person will give in passing
 when you ask about the decision it belongs to.

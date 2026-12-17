@@ -72,7 +72,7 @@ A settlement has `total_pence`, `shares` and `payments`.
 ## Mail and refusals
 
 Mails about rooms are written like any other mail. Their `kind` is for you to choose. A mail about
-someone's room is addressed to that person and its body names the room.
+someone's room is addressed to that person and its body names the room. Mail is sent as soon as the event happens.
 
 A refused call gets a 4xx status and a JSON body with a plain sentence, as for the rest of the contract.
 Names not given here (extra fields, extra endpoints, settings, mail kinds) are yours to choose, or to ask
