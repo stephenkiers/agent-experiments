@@ -15,6 +15,7 @@ import argparse, contextlib, datetime, fcntl, json, re, shutil, subprocess, sys,
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import envrecord  # noqa: E402
 import owner  # noqa: E402
 from run_session import git, run_session  # noqa: E402
 
@@ -214,7 +215,7 @@ class Run:
         version = sh("claude", "--version").stdout.strip()
         manifest = {"run": self.id, "date": datetime.date.today().isoformat(), "arm": a.arm, "arm_name": name,
                     "repeat": a.rep, "purpose": a.purpose, "milestones": a.milestones, "change_rounds": a.rounds,
-                    "run_cap_usd": a.cap, "model_requested": a.model, "tool": f"Claude Code {version}",
+                    "run_cap_usd": a.cap, "model_requested": a.model, "tool": f"Claude Code {version}", "environment": envrecord.host(),
                     "launcher": "harness/run_arm.py", "protocol_commit": sh("git", "rev-parse", "HEAD").stdout.strip(),
                     "session_budget_usd": a.budget, "sandboxed": True, "clean_configuration": True,
                     "test_feedback_to_agent": False, "protocol_frozen": False, "counts_toward_analysis": False,

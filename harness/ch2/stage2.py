@@ -128,10 +128,11 @@ def judge(build, what):
                "--settings", str(c.SETTINGS), "--strict-mcp-config", "--disable-slash-commands",
                "--permission-prompts", "none", "--max-budget-usd", "2", "--output-format", "json", "--effort", run_session.effort_for(JUDGE)]
         code, result, err, wall = run_session.claude(cmd, str(copy))
+    environment = c.envrecord.claude_block(cmd, result)
     result = result or {}
     c.charge(what, result.get("total_cost_usd"))
     value = c.json_in(result.get("result") or "", "{")
-    return {"scores": value, "cost_usd": result.get("total_cost_usd") or 0, "wall_seconds": wall,
+    return {"environment": environment, "scores": value, "cost_usd": result.get("total_cost_usd") or 0, "wall_seconds": wall,
             "exit_code": code, "text": result.get("result") or ""}
 
 

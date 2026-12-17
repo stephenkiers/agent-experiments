@@ -4,6 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT / "harness"))
+import envrecord  # noqa: E402
 import run_session  # noqa: E402,F401
 from run_arm import scrub, scrub_terms  # noqa: E402
 
@@ -73,11 +74,11 @@ def room(estimate=0.0):
 ASK_TIMEOUT = 300  # a no-tool call takes under a minute; the pilot saw two stall for 16 minutes
 
 
-def quick(cmd, cwd):
+def quick(cmd, cwd, compact_window=None):
     """run_session.claude with a short limit, so a stalled call is killed and tried again."""
     start = time.time()
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            start_new_session=True)
+                            start_new_session=True, env=envrecord.child_env(compact_window))
     try:
         out, err = proc.communicate(timeout=ASK_TIMEOUT)
         code = proc.returncode
@@ -113,6 +114,7 @@ def ask_codex(prompt, what, tries=3):
     off: the answer key of this bench is in a public repository. No cost is reported, so none is charged: it is billed to the
     Codex account. The model is the one in the Codex settings unless BENCH_CODEX_MODEL is set."""
     home = os.path.expanduser("~")
+    pin = {"compact_window": compact_window} if compact_window else {}
     rec = {}
     for _ in range(tries):
         with tempfile.TemporaryDirectory() as empty:
@@ -122,6 +124,7 @@ def ask_codex(prompt, what, tries=3):
                    "-c", 'web_search="disabled"'] + [x for f in CODEX_OFF for x in ("--disable", f)]
             if os.environ.get("BENCH_CODEX_MODEL"):
                 cmd += ["-m", os.environ["BENCH_CODEX_MODEL"]]
+            environment = envrecord.codex_block(cmd)
             start = time.time()
             proc = subprocess.Popen(cmd + ["-"], cwd=empty, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, start_new_session=True)
@@ -145,7 +148,7 @@ def ask_codex(prompt, what, tries=3):
         rec = {"what": what, "model": "codex:" + (os.environ.get("BENCH_CODEX_MODEL") or "settings default"),
                "exit_code": code, "wall_seconds": round(time.time() - start, 1), "cost_usd": 0, "usage": usage,
                "commands_tried": sum(1 for k in kinds if k not in ("agent_message", "reasoning")),
-               "text": text, "stderr_tail": (err or "")[-500:] if code else ""}
+               "environment": environment, "text": text, "stderr_tail": (err or "")[-500:] if code else ""}
         if rec["text"]:
             break
         if "429" in (out or "") + (err or ""):  # Codex is rate limited: wait before the next try
@@ -154,7 +157,7 @@ def ask_codex(prompt, what, tries=3):
     return rec["text"], rec
 
 
-def ask(prompt, model, system=None, what="call", budget="2", tries=3):
+def ask(prompt, model, system=None, what="call", budget="2", tries=3, compact_window=None):
     """One model call with no tools, in an empty folder. Returns (text, record)."""
     if model == "codex":
         return ask_codex(prompt if not system else system + "\n\n" + prompt, what, tries)
@@ -167,12 +170,13 @@ def ask(prompt, model, system=None, what="call", budget="2", tries=3):
     rec = {}
     for _ in range(tries):
         with tempfile.TemporaryDirectory() as empty:
-            code, result, err, wall = quick(cmd, empty)
+            code, result, err, wall = quick(cmd, empty, **pin)
         result = result or {}
         charge(what, result.get("total_cost_usd"))
         rec = {"what": what, "model": model, "exit_code": code, "wall_seconds": wall,
                "cost_usd": result.get("total_cost_usd") or 0, "usage": result.get("usage"),
                "models": sorted(result.get("modelUsage") or {}),
+               "environment": envrecord.claude_block(cmd, result, compact_window),
                "text": result.get("result") or "", "stderr_tail": err[-500:] if code else ""}
         if rec["text"]:
             break
@@ -236,9 +240,9 @@ def environment():
         own = {"effortLevel": own.get("effortLevel"), "modelSettings": own.get("modelSettings")}
     except Exception:
         own = None
-    return {"effort_passed": dict(run_session.EFFORT, default="medium", override=os.environ.get("BENCH_EFFORT")),
-            "owner_settings_effort": own, "load_average": [round(x, 2) for x in os.getloadavg()],
-            "cpus": os.cpu_count()}
+    return {**envrecord.host(), "auto_compact_window_pinned": envrecord.window(),
+            "env_launch_shell": sorted(envrecord._named(os.environ)), "effort_passed": dict(run_session.EFFORT, default="medium", override=os.environ.get("BENCH_EFFORT")),
+            "owner_settings_effort": own}
 
 
 def frozen_commit():
