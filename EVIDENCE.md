@@ -507,3 +507,14 @@ before reuse.
 reference laid over the base service, failed because the reference files still import the reversal hooks the
 base has stripped out. On the golden build, and stripped the same way as the base, both references pass their
 15 checks. The test needs a new queue entry that names the tree.
+
+## Flaw search in the meals and budget checks (MB2)
+
+`MB2-RESULTS.md`. **`meals` hides more check flaws; none was found in `budget`.** One floor, ceiling and planned
+build per domain ($7.40 of $10). Matched of 15: `meals` 3, 11 and 9; `budget` 4, 15 and 10. No base check broke.
+Of 15 failed decisions in the ceiling and planned builds, 5 were check flaws and 10 planning misses. All four
+failures of the `meals` ceiling were flaws: the checks call `PUT /diet` without the `diet` field the contract
+asks for, want `bought` and `top_up` in a shape nobody states, and assume a `PUT` keeps allergies it leaves out.
+With those patched on a scratch copy (post-hoc) the three `meals` builds match 3, 15 and 10. One build each,
+classified by one reader, and only checks that a build tripped were looked at.
+
