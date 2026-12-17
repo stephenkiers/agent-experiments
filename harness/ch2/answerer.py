@@ -8,11 +8,13 @@ gate      `answerer.py gate [strict|lenient]` runs the fixed test questions thre
 
 Departure from the plan, recorded: the plan says one question at a time. A round is answered in one
 call to keep the cost down; the marker still judges every answer by its own question."""
-import json, sys
+import json, os, sys
 from pathlib import Path
 import common as c
 
 MODEL = "opus"
+# Dollars held in the ledger (and passed as --max-budget-usd) for each answerer or marker call.
+BUDGET = os.environ.get("BENCH_ANSWERER_BUDGET", "4")
 RULES = """You are playing a person: a volunteer at a walking club who has asked a developer for a small
 service. Below are a note on what you want and why, and a record of the decisions you have made.
 A developer will put questions to you. Answer as that person would in conversation.
@@ -115,7 +117,7 @@ def answer(questions, earlier=(), mode="strict", what="answerer"):
         prompt += "Earlier in this conversation you were asked and answered:\n\n" + "\n\n".join(
             f"Q: {q}\nA: {a}" for q, a in earlier) + "\n\n"
     prompt += "The developer's questions:\n\n" + numbered(questions)
-    value, records = c.ask_json(prompt, MODEL, system(mode), what, budget="4")
+    value, records = c.ask_json(prompt, MODEL, system(mode), what, budget=BUDGET)
     answers = [""] * len(questions)
     for item in value or []:
         if isinstance(item, dict) and isinstance(item.get("n"), int) and 1 <= item["n"] <= len(questions):
@@ -129,7 +131,7 @@ def mark(pairs, what="marker"):
         return [], []
     prompt = "The decisions:\n\n" + (c.HIDDEN / "DECISIONS.md").read_text() + "\n\nThe record to mark:\n\n" + \
         "\n\n".join(f"{i}. QUESTION: {q}\n   ANSWER: {a}" for i, (q, a) in enumerate(pairs, 1))
-    value, records = c.ask_json(prompt, MODEL, MARKER, what, budget="4")
+    value, records = c.ask_json(prompt, MODEL, MARKER, what, budget=BUDGET)
     marks = [{"asked": [], "revealed": [], "leak": [], "unmarked": True} for _ in pairs]
     for item in value or []:
         if isinstance(item, dict) and isinstance(item.get("n"), int) and 1 <= item["n"] <= len(pairs):

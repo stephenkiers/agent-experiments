@@ -51,6 +51,20 @@ except c.CapReached:
             self.assertEqual(py("import common as c; print(c.spent())", tmp, BENCH_EXP="B").stdout.strip(), "0.0")
 
 
+    def test_answerer_allowance_is_settable(self):
+        code = """
+import common as c, answerer, json
+answerer.answer(["May a guest come?"])
+answerer.mark([("May a guest come?", "Yes.")])
+print(json.dumps([r["usd"] for r in map(json.loads, open(c.LEDGER)) if r.get("kind") == "reserve"]))
+"""
+        for env, want in (({}, 4.0), ({"BENCH_ANSWERER_BUDGET": "1"}, 1.0)):
+            with tempfile.TemporaryDirectory() as tmp:
+                p = py(code, tmp, BENCH_PRODUCT="cabins", **env)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(json.loads(p.stdout), [want, want])
+
+
 class Records(unittest.TestCase):
     def test_ceiling_record_has_no_bench_words(self):
         code = """
