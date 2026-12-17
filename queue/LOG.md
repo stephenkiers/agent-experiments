@@ -4,3 +4,4 @@ One line per finished test: date, id, result, spend, where the results are.
 
 - 2026-12-17 · N2 · done · $22.22 of $25 · neither the seat nor feeding moved coverage beyond noise, near ceiling · EVIDENCE.md (N2); raw results private
 - 2026-12-17 · B2 · done · $11.51 of $30 · Opus did not guess better than Sonnet on a thin or empty record · CHAPTER-2-RUN-15.md
+- 2026-12-17 · BIG0 · done · $0.56 of $5 · BIG1 designed, pilot estimated $117, full run $204 · queue/designs/BIG1-DESIGN.md
