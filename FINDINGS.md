@@ -47,6 +47,7 @@ from `NEXT-EXPERIMENTS-2.json`, run on a real repository. They are not rounds 12
 | Slop, part A | Does planning make builds bloated? | **Not by any measure taken without a model.** A blind reader flagged more in planned builds, but mostly features the client had asked for. The owner's rating is still pending. | 28–100 builds | `SLOP-RESULTS.md` |
 | Round 13, Q1 | What do eight small changes in a row do to a clean service, with and without a tidy step? | **Nothing broke, and tidying didn't pay.** No earlier check failed after any of the 48 changes. Code grew modestly with no copies. The tidy step cost 38% more and gave neither shorter nor better-scored code. | 3 pairs | `CHAPTER-2-RUN-13.md` |
 | Round 14, B1 | Sonnet or Opus as the builder, in one session or five tickets? | **Same fit, different price.** All eight builds matched the same 35 of 40. Cost per build: Sonnet in one session $1.01, Opus in one session $2.97, Opus in five tickets $9.01. Tickets and Opus wrote longer code, mostly tests. | 2 per cell | `CHAPTER-2-RUN-14.md` |
+| Round 15, B2 | Does a stronger builder (Opus) help when the record of what the client wants is thin or absent? | **It does not guess better.** Thin record: Sonnet 22.3, Opus 24.0, both matching the same six unrecorded decisions. No record: Sonnet 10.5, Opus 9.5. Opus cost 2.6–3.2×. | 3 thin, 2 none | `CHAPTER-2-RUN-15.md` |
 
 ## Real-repository experiments
 

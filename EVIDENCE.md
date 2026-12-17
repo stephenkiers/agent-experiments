@@ -424,6 +424,24 @@ cell, every builder given the same stored record of what the client wants. $33.7
 - Limits: one small product built from nothing, with a long written record; one cut; two builds
   per cell. The worth of the extra tests was not measured.
 
+## Chapter 2, fifteenth round (B2): builder model against a thin record
+
+`CHAPTER-2-RUN-15.md`. Sonnet or Opus as the builder, one session, no questions, given a thin record
+(one asker's) or none. Three builds each with the thin record, two each with none, one anchor with the
+full record. $11.51.
+
+| Record | Sonnet, matched of 40 | Opus | Cost per build, Sonnet / Opus |
+|---|---|---|---|
+| Full (anchor) | 35 | not run | $0.86 |
+| Thin | 22, 22, 23 | 24, 24, 24 | $0.60 / $1.91 |
+| None | 10, 11 | 10, 9 | $0.44 / $1.12 |
+
+- Opus did not guess better. All six thin builds matched the same six decisions the record did not
+  settle, and with no record Opus was not ahead.
+- Its 1.7 of 40 with the thin record came from decisions the record held and Sonnet built wrongly.
+  That is inside the noise margin, and the reading was made after the run.
+- Limits: one small product built from nothing; one thin record; two or three builds per arm.
+
 ## Outside the bench: pipeline against single agent on real tickets
 
 `experiments/pipeline-vs-single-agent/`. Not a bench run: real tickets in real repositories, built

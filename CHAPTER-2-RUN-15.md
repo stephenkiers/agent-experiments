@@ -86,3 +86,84 @@ or more, a stronger builder partly stands in for asking.
 - From the stored exchanges, the thin record settles 21 of the 40 decisions and the full record 33.
   "Unsettled matched" below counts matched decisions the client never revealed in that record.
 - The runner adds no predictions of its own.
+
+## Results (2026-12-17)
+
+Eleven builds, every arm as planned, all finished. $11.51 of $30, all of it build sessions.
+
+**Finding.** With a thin record Opus matched 24, 24, 24 of 40 and Sonnet 22, 22, 23. With no record
+it matched 10, 9 and Sonnet 10, 11. A stronger builder did not guess better: in every thin-record
+build both models matched the same six decisions the record did not settle. The small gain was on
+decisions the record did contain and Sonnet built wrongly. It is under the 2 of 40 that counts as
+noise, and under the spec's bar of 3.
+
+| Arm | Decisions matched (of 40) | Default checks (of 5) | Contract | Unsettled matched | Code lines | Test lines | Cost per build | Session seconds |
+|---|---|---|---|---|---|---|---|---|
+| `full-sonnet` | 35 | 5 | pass | 3 of 7 | 1,664 | 229 | $0.86 | 358 |
+| `thin-sonnet` | 22, 22, 23 | 5, 5, 5 | pass | 6, 6, 6 of 19 | 1,045 / 1,037 / 1,167 | 242 / 224 / 255 | $0.57 / $0.58 / $0.65 | 234 / 240 / 270 |
+| `thin-opus` | 24, 24, 24 | 5, 5, 5 | pass | 6, 6, 6 of 19 | 1,320 / 1,358 / 1,291 | 366 / 398 / 363 | $1.79 / $1.96 / $1.98 | 470 / 493 / 528 |
+| `none-sonnet` | 10, 11 | 5, 5 | pass | 10, 11 of 40 | 894 / 910 | 234 / 256 | $0.44 / $0.43 | 189 / 174 |
+| `none-opus` | 10, 9 | 5, 5 | pass | 10, 9 of 40 | 951 / 1,002 | 233 / 277 | $0.97 / $1.28 | 237 / 892 |
+
+Runs 0333 to 0343. No asking, so the client read and answered no words. No judge read. From the
+first start to the last finish: 03:22 to 04:10.
+
+**Which unsettled decisions were matched.** An unsettled decision is one the client never revealed
+in the exchanges behind the record (`b2.py report` lists them per run).
+
+- Full record: C1, C6, C9.
+- Thin record, all six builds of both models: F1, E1, E4, C5, C7, C12.
+- No record: F1, F4, E1, E4, C1, C5, C7, C9, C12 in all four builds; also F6 (three builds: both
+  Sonnet, one Opus) and C11 (one Sonnet).
+
+**Where the thin pair differed** (builds that matched, of 3):
+
+| Decision | What it is | In the thin record? | Sonnet | Opus |
+|---|---|---|---|---|
+| A1 | Times shown in the club's time zone | yes | 1 | 3 |
+| C2 | Email organisers when a place is still empty before the start | yes | 1 | 3 |
+| A4 | The reminder, including how to drop out | yes | 2 | 3 |
+
+There was no decision Sonnet matched in more thin builds than Opus. The failures both models shared
+in every thin build: A3, A5, C3, C6, C8, C10, C13, E3, E5, E6, E7 and S1 to S5.
+
+**Cost.** Opus cost 3.2 times Sonnet with the thin record and 2.6 times with none.
+
+### Predictions
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | `full-sonnet` matches 34 to 36 | Held: 35 |
+| 2 | `thin-sonnet` matches 20 to 24 | Held: 22, 22, 23 |
+| 3 | `thin-opus` within 2 of `thin-sonnet` | Held: means 24.0 and 22.3, a difference of 1.7 |
+| 4 | `none-opus` 1 to 3 more than `none-sonnet`; both between 9 and 16 | Wrong on the first part: means 9.5 and 10.5, Opus 1 lower. The range held |
+| 5 | Opus costs 2.5 to 3.5 times Sonnet in both pairs | Held: 3.2 and 2.6 |
+| 6 | Opus trees at least 15% longer in both pairs | Wrong in the bare pair: code lines +22% thin, +8% none (with tests +28% and +7%) |
+| 7 | What Opus matches and Sonnet misses is ordinary practice | Wrong: the differences (A1, C2, A4) are the client's own choices, written in the record |
+| 8 | No session at its limit or in error | Held |
+
+The spec's reading applies: prediction 3 held and prediction 4 showed less, so at the two record
+qualities where the builder has to guess, the builder model is not where fit is bought. The money
+belongs in the asking stage.
+
+### Departures
+
+- None in arms, repeats, limits or cap. No session was killed and no run was rerun.
+- The two differences from `b1.py` in the runner's notes above were set before the first run.
+- The judge did not run; the spec asks for none.
+- Load average at the start of the three rounds (anchor, thin pair, bare pair) was 1.6, 2.1 and 1.6
+  on 16 cores (15-minute figures 7.7, 5.6 and 2.6).
+
+### Limits after the run
+
+- One small product built from nothing, one thin record, two or three builds per arm. Ticket size
+  was not varied.
+- Every thin build of one model scored within 1 of the others, so the 1.7 difference looks steady,
+  but it is three builds against three on one record. It was not rerun on a later day. That the gain
+  comes from building recorded decisions correctly is read from the results afterwards, not
+  predicted.
+- Sonnet's one-record misses (A1, C2) may be particular to how this record words them.
+- "Unsettled" rests on the stage 1 marker's judgement of what each answer revealed.
+- One `none-opus` session took 892 seconds against 237 for the other on a quiet machine; the cause
+  was not looked into.
+- Both models ran at `medium` effort.
