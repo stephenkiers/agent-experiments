@@ -24,7 +24,7 @@ usage:
   ticket_size.py --smoke                   run one condition end to end on fake models and fake checks (no spend)
   ticket_size.py                           run it (spends money; needs the domain files to exist)
   options: --exp ID  --cap USD  --conditions cabins,meals,budget,all3  --arm panel  --mode strict
-           --planned N  --out DIR  --summary-only"""
+           --planned N  --out DIR  --summary-only  --est gate=N,floor=N,ceiling=N,stage1=N,build=N"""
 import argparse, datetime, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -58,6 +58,16 @@ PLANNED = {"cabins": 2, "meals": 2, "budget": 2, "all3": 3}
 # per-build ceiling (BENCH_BUILD_CEILING, default 5.0) bounds what one build can really cost.
 EST = {"gate": 1.2, "floor": 2.5, "ceiling": 3.0, "stage1": 1.6, "build": 3.5,
        "all3": {"gate": 1.5, "floor": 3.5, "ceiling": 4.0, "stage1": 2.2, "build": 4.5}}
+
+
+def override_estimates(text):
+    """--est "gate=0.7,floor=0.8,...": replace the per-step planning guesses, for conditions whose real
+    prices are known. Applies to the single-domain conditions and to all3 alike."""
+    for item in [x for x in text.split(",") if x]:
+        step, _, usd = item.partition("=")
+        if step not in EST or step == "all3":
+            raise SystemExit(f"--est: unknown step {step!r}")
+        EST[step] = EST["all3"][step] = float(usd)
 
 
 def estimate(cond, step):
@@ -420,7 +430,10 @@ def main():
     ap.add_argument("--mode", default="strict", help="the answerer mode (default strict)")
     ap.add_argument("--planned", type=int, help="planned runs per condition (default 2; all3 3)")
     ap.add_argument("--out")
+    ap.add_argument("--est", help="override step estimates in dollars, e.g. gate=0.7,floor=0.8,ceiling=1.0")
     args = ap.parse_args()
+    if args.est:
+        override_estimates(args.est)
     conditions = [x for x in args.conditions.split(",") if x]
     if args.smoke:
         conditions = [x for x in conditions if x != "all3"][:1] or ["cabins"]
