@@ -12,6 +12,9 @@ REPO = Path(__file__).resolve().parent.parent
 SANDBOX_SETTINGS = REPO / "harness" / "sandbox-settings.json"
 PREFIXES = ("CLAUDE", "ANTHROPIC_", "BENCH_")
 WINDOW_VAR = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+# Set on every session: the CLI offers its advisor tool even under --restricted. Documented at
+# https://code.claude.com/docs/en/advisor
+NO_ADVISOR_VAR = "CLAUDE_CODE_DISABLE_ADVISOR_TOOL"
 # Also change how a session behaves, without the prefixes.
 BEHAVIOUR = ("DISABLE_AUTO_COMPACT", "DISABLE_COMPACT", "MAX_THINKING_TOKENS", "DISABLE_INTERLEAVED_THINKING",
              "DISABLE_PROMPT_CACHING", "MAX_MCP_OUTPUT_TOKENS", "BASH_DEFAULT_TIMEOUT_MS", "BASH_MAX_TIMEOUT_MS")
@@ -24,7 +27,7 @@ AUTH = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTH
         "CLAUDE_CODE_API_KEY_HELPER_TTL_MS", "CLAUDE_CODE_TMPDIR")
 AUTH_PREFIXES = ("ANTHROPIC_BEDROCK_", "ANTHROPIC_VERTEX_", "ANTHROPIC_FOUNDRY_")
 # The only variables whose values are recorded.
-VALUES = (WINDOW_VAR, "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
+VALUES = (WINDOW_VAR, NO_ADVISOR_VAR, "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
           "CLAUDE_CODE_SUBAGENT_MODEL", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
           "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
           "BENCH_EFFORT", "BENCH_EXP", "BENCH_CAP", "BENCH_PRODUCT", "BENCH_CODEX_MODEL",
@@ -49,8 +52,9 @@ def _removed(name):
 
 def child_env(compact_window=None):
     """The environment a Claude session is started with: the launching shell's, less any CLAUDE_* or
-    ANTHROPIC_* variable not needed to sign in, plus the pinned window if there is one."""
+    ANTHROPIC_* variable not needed to sign in, with the advisor tool off, plus the pinned window if there is one."""
     env = {k: v for k, v in os.environ.items() if not _removed(k)}
+    env[NO_ADVISOR_VAR] = "1"
     if window(compact_window):
         env[WINDOW_VAR] = str(window(compact_window))
     return env
@@ -203,6 +207,7 @@ def claude_block(cmd, result=None, compact_window=None):
              "effort_passed": cmd[cmd.index("--effort") + 1] if "--effort" in cmd else None,
              "context_window": {m: u.get("contextWindow") for m, u in usage.items()},
              "auto_compact_window_pinned": window(compact_window),
+             "advisor_tool_disabled": env.get(NO_ADVISOR_VAR) == "1",
              "flags": _flags(cmd), "settings": _settings(cmd),
              "env_launch_shell": sorted(_named(os.environ)),
              "env_removed": sorted(k for k in os.environ if _removed(k) and env.get(k) != os.environ[k]),

@@ -61,6 +61,11 @@ Sessions no longer inherit `CLAUDE*` or `ANTHROPIC_*` variables from your shell,
 needed to log in. To pin the auto-compact window, set `BENCH_COMPACT_WINDOW=<tokens>` or pass
 `--compact-window` to `run_session.py`. Unset means the CLI's own default.
 
+Every session also starts with `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`
+([documented](https://code.claude.com/docs/en/advisor)), recorded as `advisor_tool_disabled`. The CLI
+offered its advisor tool even under `--restricted`: nearly every matched transcript from before this
+names an advisor model, with no calls to it (`analysis/environment/summary.json`).
+
 ### Runs from before this was recorded
 
 `python3 harness/environment_backfill.py` rebuilds what it can from run folders and local
