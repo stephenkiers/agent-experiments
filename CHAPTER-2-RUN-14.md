@@ -84,3 +84,78 @@ down, neither a stronger builder nor finer tickets buys fit, and both cost more.
 - The hidden checks measure fit to the client's decisions, not how maintainable the code is; the
   judge read is the only measure of that, and it moves by a point between reads.
 - The two models run at the harness's pinned effort for each, which may not be the same setting.
+  (Checked after the run: both ran at `medium`.)
+
+## Results (2026-12-16)
+
+Eight builds, two per cell, all finished. $33.76 of $40: $0.18 for the cut, $31.57 for the build
+sessions, $2.01 for eight judge reads.
+
+**Finding.** Every one of the eight builds matched the same 35 of the 40 decisions and failed the
+same five checks. Neither the builder model nor the ticket size moved the fit by a single check.
+What moved was the price: the same fit cost $1.01 with Sonnet in one session and $9.01 with Opus in
+five tickets.
+
+| Cell | Decisions matched (of 40), two builds | Checks passed (of 46) | Code lines | Test lines | Cost per build | Session minutes | Judge (of 20) |
+|---|---|---|---|---|---|---|---|
+| `sonnet`/`one` | 35, 35 | 41, 41 | 1,654 / 1,791 | 230 / 332 | $0.97 / $1.05 | 9.9 / 7.0 | 15 / 16 |
+| `opus`/`one` | 35, 35 | 41, 41 | 1,944 / 2,190 | 476 / 389 | $2.88 / $3.05 | 42.7 / 23.0 | 13 / 15 |
+| `sonnet`/`five` | 35, 35 | 41, 41 | 2,375 / 2,121 | 974 / 747 | $2.90 / $2.69 | 76.1 / 12.7 | 15 / 16 |
+| `opus`/`five` | 35, 35 | 41, 41 | 3,582 / 3,643 | 2,082 / 1,917 | $9.09 / $8.94 | 85.3 / 37.6 | 16 / 15 |
+
+Runs 0325 to 0332. All five default checks and the contract check passed in every build. No
+session ended at a limit or with an error.
+
+**The five missed checks are the record's, not the builder's.** All eight builds failed C2, C3,
+C13, S2 and E6. In the stored run the record came from (0090), C2, C3 and C13 were never asked
+about, S2 was asked and still missed, and E6 was not asked and the stored build happened to guess
+it (that build scored 36). A builder can only build what the record says: the four decisions
+missing from it were missed by every builder, and the one lucky guess was not repeated.
+
+**Cost.** Opus cost 2.9 times Sonnet in one session and 3.2 times in five tickets. Five tickets
+cost 2.8 times one session with Sonnet and 3.0 times with Opus. The two multiply: `opus`/`five`
+cost 8.9 times `sonnet`/`one`.
+
+**Size of the tree.** Five-ticket trees were longer than one-session trees (Sonnet +31% code,
+Opus +75%), and Opus trees were longer than Sonnet trees (+20% in one session, +61% in five
+tickets). Most of the extra is tests: `opus`/`five` wrote about 2,000 lines of tests against
+about 280 for `sonnet`/`one`. None of it showed in the hidden checks or the judge read.
+
+**Judge.** 13 to 16 of 20 across the eight trees, cell means 14.0 to 15.5. The read moves by a
+point between reads, so no cell is separated from another.
+
+### Predictions
+
+| # | Prediction | Result |
+|---|---|---|
+| 1 | Builder model does not move the fit (within 2) | Held: difference 0 |
+| 2 | Ticket size does not move the fit (within 2) | Held: difference 0 |
+| 3 | Best cell minus worst is 3 or less | Held: 0 |
+| 4 | Opus costs 3 to 6 times Sonnet | Held for five tickets (3.2 times); just under for one session (2.9 times) |
+| 5 | Five tickets cost 1.5 to 3 times one session | Held for Sonnet (2.8 times); at the top edge for Opus (3.0 times) |
+| 6 | Five tickets take at least 1.5 times the session seconds | Held in all four pairs (1.6 to 7.7 times), but see the load note below |
+| 7 | Five-ticket trees at least 10% longer | Held: +31% and +75% |
+| 8 | Opus trees within 15% of Sonnet's length, and at least 1 judge point higher | Wrong on both: Opus trees were 20% and 61% longer, and scored 1.5 points lower in one session and level in five tickets |
+| 9 | No session at its limit or in error | Held |
+
+### Departures
+
+- Round 1 ran while the machine was under heavy load from other work (load average 50 to 180 on
+  a machine that is normally under 10); round 2 ran at 10 to 30. Round 1's session minutes are
+  two to six times round 2's for that reason. Minutes are shown but should not be compared across
+  rounds; cost, lines and checks are not affected.
+- Before any run, the harness was changed to charge a session killed at its time limit its whole
+  spending limit, since such a session reports no cost. No session was killed, so the rule was
+  never used.
+- Session time limit was 60 minutes for every cell.
+
+### Limits after the run
+
+- The result is a flat line: eight builds with the same score. That says the record decided the
+  fit here; it does not say a stronger builder never helps. This product is small, was built from
+  nothing, and came with a 35,000-character record of what the client wants. With a thinner
+  record, or a change to a large codebase, the builder has more to work out alone.
+- The hidden checks cannot see what the extra Opus test lines are worth. They may catch later
+  regressions; this round did not measure that.
+- One cut, two builds per cell, one product, one record.
+- Both models ran at `medium` effort. Other settings were not tried.

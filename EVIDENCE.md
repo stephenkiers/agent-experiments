@@ -407,3 +407,18 @@ same-day baseline run, one product, no build made.
 How far to trust it: eight small additive changes on a tree that began clean, with tests and a
 contract. It does not show what happens over a long run or from a messy start. Three pairs, one
 product, Sonnet builders, one check per change, all written by the runner.
+
+## Chapter 2, fourteenth round (B1): builder model against ticket size
+
+`CHAPTER-2-RUN-14.md`. Sonnet or Opus as the builder, one session or five tickets, two builds per
+cell, every builder given the same stored record of what the client wants. $33.76.
+
+- All eight builds matched the same 35 of 40 decisions and failed the same five checks. Four of
+  the five were decisions the stored record never captured; the fifth was a lucky guess in the
+  stored build that no builder repeated.
+- Same fit, different price: $1.01 a build for Sonnet in one session, $2.97 for Opus in one
+  session, $2.79 for Sonnet in five tickets, $9.01 for Opus in five tickets.
+- Five-ticket trees were 31% to 75% longer and Opus trees 20% to 61% longer, mostly tests. The
+  blind judge read did not separate any cell (13 to 16 of 20).
+- Limits: one small product built from nothing, with a long written record; one cut; two builds
+  per cell. The worth of the extra tests was not measured.
