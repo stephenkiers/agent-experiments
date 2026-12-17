@@ -82,6 +82,7 @@ Free options are included (checking the checks, adding a source). Paid runs need
 | `analysis/` | Comparison tables, always regenerated from run folders. |
 | `queue/` | The test queue: well-defined tests any session can add, run one at a time. Start with `queue/README.md`. |
 | `experiments/pipeline-vs-single-agent/` | Outside the bench: a multi-stage pipeline against one unattended agent on real tickets, with every pair, cost, judge verdict and confounder. |
+| `experiments/devtools-exemption-speed/` | Outside the bench: does a macOS security exemption speed up a local check gate? Hypothesis, decision rule, timings and harness. |
 
 ## How a run is recorded
 

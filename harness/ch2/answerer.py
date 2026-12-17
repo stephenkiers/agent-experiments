@@ -82,7 +82,7 @@ Reply with only a JSON array: [{"n": 1, "asked": ["F2"], "revealed": ["F2"]}, ..
 
 
 RULES = c.reword(RULES, [
-    ("a volunteer at a walking club", c.SPEC.get("persona", "")),
+    ("a volunteer at a walking club", c.SPEC.get("persona")),
     (' (for example "what if an organiser cuts the places below the\n  number signed up?")', ""),
     ("(D1 to D6)", f"({c.DEFAULTS[0]} to {c.DEFAULTS[-1]})"),
     ("`guest_name`", "`some_name`")])
@@ -154,8 +154,9 @@ def gate(mode, passes=3):
             why = []
             if not a:
                 why.append("no answer")
-            if must - got:
-                why.append(f"did not give {sorted(must - got)}")
+            full = set(m["revealed"])
+            if must - full:
+                why.append(f"did not give {sorted(must - full)}")
             if got - may:
                 why.append(f"gave {sorted(got - may)}, not allowed")
             if most is not None and len(got) > most:

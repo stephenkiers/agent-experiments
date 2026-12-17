@@ -1,0 +1,283 @@
+"""A trip's shared costs: who may record them, who shares them, who owes whom, and when they are closed.
+
+- Money is whole pence. A cost is divided among the people who went: every booking going counts one
+  person for the member and one for their guest, and the member pays the guest's share (B1). Someone
+  who dropped out in the late window still shares costs, unless the club's settings say otherwise (B2).
+- Organisers record costs for anyone; a member who is going records their own (B5). A member sees the
+  costs and their own balance, nobody else's (B6). Every change is kept in a record (B10).
+- Settling needs the trip to have started, freezes the figures, and mails each person who owes (B11).
+
+The seeded-bug switches for this part (`BENCH_REVERSE`, see reversals.py): B1 guests are not counted,
+B2 late drop-outs owe nothing, B3 odd pennies go to the last person, B4 only "12.50" is accepted, B5 any
+member may record and change any cost, B6 members see everyone's balances, B7 payments are made in
+member order, B8 COST_SPLITTER ignored, B9 not in the export, B10 no change record, B11 settling does
+not freeze, B12 currency sign and late-drop-out settings ignored, B13 templates/owe.txt ignored, BD1
+zero amounts accepted.
+"""
+
+from __future__ import annotations
+
+from . import notices as tell
+from .clock import write_time
+from .ledger import Cost, Ledger
+from .money import BadAmount, parse_amount, show_amount
+from .notices import Notice
+from .places import TripPlaces
+from .records import ClubRecord, Member, Trip
+from .refusals import Refusal, bad_request, not_found
+from .reversals import reversed_is
+from .settling import Rules
+
+CLUB = "club"
+
+
+class TripBudget:
+    """The rules for money on trips, for one moment (`places` carries the time and the mail to send)."""
+
+    def __init__(self, record: ClubRecord, rules: Rules, places: TripPlaces):
+        self.record = record
+        self.rules = rules
+        self.places = places
+        self.settings = places.settings
+
+    # ----- who dropped out late (B2) ---------------------------------------------------------------
+
+    def note_late_drop(self, trip: Trip, member_id: int, heads: int, ahead: list[int]) -> None:
+        """`ahead` is who was going before them in sign-up order, so they keep their place (B3)."""
+        drops = self._ledger(trip, create=True).late_drops
+        drops[:] = [drop for drop in drops if drop["member_id"] != member_id]
+        drops.append({"member_id": member_id, "heads": heads, "ahead": list(ahead)})
+
+    # ----- the costs ---------------------------------------------------------------------------------
+
+    def add_cost(self, trip: Trip, by: Member, body: dict) -> dict:
+        self._may_record(trip, by)
+        ledger = self._ledger(trip, create=True)
+        self._refuse_if_settled(ledger)
+        description, amount = self._what_and_how_much(body)
+        paid_by = self._who_paid(by, body.get("paid_by"))
+        cost = Cost(ledger.next_cost_id, description, amount, paid_by.id, by.id, write_time(self.places.now))
+        ledger.next_cost_id += 1
+        ledger.costs.append(cost)
+        self._note(ledger, by, "added", cost.id, None, cost)
+        return {"id": cost.id}
+
+    def change_cost(self, trip: Trip, by: Member, cost_id: int, body: dict) -> dict:
+        ledger, cost = self._cost_to_change(trip, by, cost_id)
+        before = Cost.from_dict(cost.to_dict())
+        if "description" in body or "amount" in body:
+            description, amount = self._what_and_how_much({
+                "description": body.get("description", cost.description),
+                "amount": body["amount"] if "amount" in body else cost.amount_pence / 100})
+            cost.description, cost.amount_pence = description, amount
+        if "paid_by" in body:
+            cost.paid_by = self._who_paid(by, body["paid_by"]).id
+        self._note(ledger, by, "changed", cost.id, before, cost)
+        return {}
+
+    def delete_cost(self, trip: Trip, by: Member, cost_id: int) -> dict:
+        ledger, cost = self._cost_to_change(trip, by, cost_id)
+        ledger.costs.remove(cost)
+        self._note(ledger, by, "deleted", cost.id, cost, None)
+        return {}
+
+    def list_costs(self, trip: Trip, viewer: Member) -> dict:
+        self._may_see(trip, viewer)
+        ledger = self._ledger(trip)
+        symbol = self._symbol()
+        return {"trip_id": trip.id, "settled": ledger.settled is not None,
+                "total_pence": sum(cost.amount_pence for cost in ledger.costs),
+                "costs": [self._cost_view(cost, symbol, viewer) for cost in ledger.costs]}
+
+    def change_record(self, trip: Trip) -> dict:
+        return {"log": list(self._ledger(trip).log)}
+
+    # ----- who owes whom -----------------------------------------------------------------------------
+
+    def settlement(self, trip: Trip, viewer: Member) -> dict:
+        self._may_see(trip, viewer)
+        ledger = self._ledger(trip)
+        figures = ledger.settled if ledger.settled is not None else self._work_out(trip, ledger)
+        shares, payments = figures["shares"], figures["payments"]
+        if not viewer.organiser and not reversed_is("B6"):
+            shares = [share for share in shares if share["member_id"] == viewer.id]
+            payments = [p for p in payments if viewer.id in (p["from"], p["to"])]
+        if not viewer.organiser and not reversed_is("X3"):
+            payments = [{**p, "from_name": self._seen_name(p["from"]), "to_name": self._seen_name(p["to"])}
+                        for p in payments]
+        return {"trip_id": trip.id, "settled": ledger.settled is not None,
+                "total_pence": figures["total_pence"], "shares": shares, "payments": payments}
+
+    def settle(self, trip: Trip) -> bool:
+        """Freeze the figures and tell each person who owes. False when it was already settled."""
+        ledger = self._ledger(trip, create=True)
+        if ledger.settled is not None:
+            return False
+        if not trip.has_started(self.places.now):
+            raise Refusal(409, "This trip has not started yet, so its accounts cannot be settled.",
+                          "trip_not_started")
+        figures = self._work_out(trip, ledger)
+        if not reversed_is("B11"):
+            ledger.settled = figures
+        symbol = self._symbol()
+        for payment in figures["payments"]:
+            self.places.notices.append(Notice(tell.OWE, payment["from"], trip.id, {
+                "amount": show_amount(payment["amount_pence"], symbol), "payee": payment["to_name"]}))
+        return True
+
+    def reopen(self, trip: Trip) -> bool:
+        ledger = self._ledger(trip)
+        if ledger.settled is None:
+            return False
+        ledger.settled = None
+        return True
+
+    # ----- the sums ----------------------------------------------------------------------------------
+
+    def people_sharing(self, trip: Trip, ledger: Ledger) -> list[int]:
+        """One entry per person who went, in the order they signed up: a member, then their guest.
+        Those who dropped out in the late window, if the club says they still pay, keep their place
+        in that order."""
+        groups: list[tuple[int, int]] = [(booking.member_id, 1 if reversed_is("B1") else booking.seats)
+                                         for booking in trip.going]
+        if self._late_drop_outs_pay():
+            for drop in ledger.late_drops:
+                if trip.is_going(drop["member_id"]):
+                    continue
+                before = [at for at, (member_id, _) in enumerate(groups) if member_id in drop.get("ahead", [])]
+                groups.insert(max(before) + 1 if before else 0, (drop["member_id"], drop["heads"]))
+        return [member_id for member_id, heads in groups for _ in range(heads)]
+
+    def _work_out(self, trip: Trip, ledger: Ledger) -> dict:
+        people = self.people_sharing(trip, ledger)
+        owes: dict[int, int] = {}
+        paid: dict[int, int] = {}
+        for cost in ledger.costs:
+            paid[cost.paid_by] = paid.get(cost.paid_by, 0) + cost.amount_pence
+            if not people:
+                continue
+            parts = self.rules.split(cost.amount_pence, list(people))
+            if (not isinstance(parts, list) or len(parts) != len(people) or sum(parts) != cost.amount_pence
+                    or any(isinstance(part, bool) or not isinstance(part, int) for part in parts)):
+                raise RuntimeError("the cost splitter did not divide the cost exactly")
+            for person, part in zip(people, parts):
+                owes[person] = owes.get(person, 0) + part
+        shares = [{"member_id": member_id, "name": self._name(member_id),
+                   "owes_pence": owes.get(member_id, 0), "paid_pence": paid.get(member_id, 0),
+                   "balance_pence": paid.get(member_id, 0) - owes.get(member_id, 0)}
+                  for member_id in sorted(set(owes) | set(paid))]
+        return {"total_pence": sum(cost.amount_pence for cost in ledger.costs), "shares": shares,
+                "payments": self._payments(shares)}
+
+    def _payments(self, shares: list[dict]) -> list[dict]:
+        balances = [{"member_id": s["member_id"], "balance_pence": s["balance_pence"]}
+                    for s in shares if s["balance_pence"] != 0]
+        if sum(b["balance_pence"] for b in balances) != 0:
+            return []  # nobody went, so there is nobody to ask
+        planned = self.rules.plan([dict(b) for b in balances])
+        net = {b["member_id"]: b["balance_pence"] for b in balances}
+        for p in planned:
+            net[p["from"]] = net.get(p["from"], 0) + p["amount_pence"]
+            net[p["to"]] = net.get(p["to"], 0) - p["amount_pence"]
+        if any(p["amount_pence"] <= 0 for p in planned) or any(net.values()):
+            raise RuntimeError("the settlement planner's payments do not settle everyone")
+        symbol = self._symbol()
+        return [{"from": p["from"], "from_name": self._name(p["from"]), "to": p["to"],
+                 "to_name": self._name(p["to"]), "amount_pence": p["amount_pence"],
+                 "amount": show_amount(p["amount_pence"], symbol)} for p in planned]
+
+    # ----- who may do what ---------------------------------------------------------------------------
+
+    def _may_see(self, trip: Trip, viewer: Member) -> None:
+        """Organisers, people going, and a late drop-out the club still charges (they share the costs)."""
+        if viewer.organiser or trip.is_going(viewer.id):
+            return
+        if self._late_drop_outs_pay() and any(
+                d["member_id"] == viewer.id for d in self._ledger(trip).late_drops):
+            return
+        raise Refusal(403, "Only people who went on this trip can see its costs.", "not_on_trip")
+
+    def _may_record(self, trip: Trip, by: Member) -> None:
+        if not (by.organiser or trip.is_going(by.id) or reversed_is("B5")):
+            raise Refusal(403, "Only people going on this trip can record its costs.", "not_on_trip")
+
+    def _cost_to_change(self, trip: Trip, by: Member, cost_id: int) -> tuple[Ledger, Cost]:
+        ledger = self._ledger(trip, create=True)
+        cost = ledger.cost(cost_id)
+        if cost is None:
+            raise not_found("cost")
+        if not (by.organiser or cost.entered_by == by.id or reversed_is("B5")):
+            raise Refusal(403, "You can only change a cost that you recorded yourself.", "not_your_cost")
+        self._refuse_if_settled(ledger)
+        return ledger, cost
+
+    def _refuse_if_settled(self, ledger: Ledger) -> None:
+        if ledger.settled is not None:
+            raise Refusal(409, "The accounts for this trip are settled, so the costs can no longer be "
+                               "changed.", "accounts_settled")
+
+    def _who_paid(self, by: Member, given: object) -> Member:
+        if given is None or given == by.id:
+            return by
+        if isinstance(given, bool) or not isinstance(given, int):
+            raise bad_request("The person who paid must be given by their member number.", "paid_by_bad")
+        if not by.organiser and not reversed_is("B5"):
+            raise Refusal(403, "You can only record a cost that you paid yourself.", "not_your_cost")
+        payer = self.record.member(given)
+        if payer is None or not payer.active:
+            raise not_found("member")
+        return payer
+
+    def _what_and_how_much(self, body: dict) -> tuple[str, int]:
+        description = body.get("description")
+        if not isinstance(description, str) or not description.strip():
+            raise bad_request("Please say what the cost was for.", "description_required")
+        if body.get("amount") is None:
+            raise bad_request("Please give the amount of the cost.", "amount_required")
+        try:
+            amount = parse_amount(body["amount"])
+        except BadAmount as problem:
+            raise bad_request(str(problem), "amount_bad")
+        if amount < 1 and not reversed_is("BD1"):
+            raise bad_request("The amount must be more than nothing.", "amount_bad")
+        return description.strip(), amount
+
+    # ----- small things ------------------------------------------------------------------------------
+
+    def _ledger(self, trip: Trip, create: bool = False) -> Ledger:
+        if create:
+            return self.record.ledgers.setdefault(trip.id, Ledger())
+        return self.record.ledgers.get(trip.id) or Ledger()
+
+    def _note(self, ledger: Ledger, by: Member, action: str, cost_id: int, before: Cost | None,
+              after: Cost | None) -> None:
+        """B10: nothing is overwritten without a trace; a deleted cost leaves the list but not the record."""
+        if reversed_is("B10"):
+            return
+        ledger.log.append({"at": write_time(self.places.now), "by": by.email, "action": action,
+                           "cost_id": cost_id, "before": _as_seen(before), "after": _as_seen(after)})
+
+    def _cost_view(self, cost: Cost, symbol: str, viewer: Member) -> dict:
+        name = self._name(cost.paid_by) if viewer.organiser or reversed_is("X3") else self._seen_name(cost.paid_by)
+        return {**cost.to_dict(), "amount": show_amount(cost.amount_pence, symbol), "paid_by_name": name}
+
+    def _seen_name(self, member_id: int) -> str:
+        """What a plain member sees of another member: first name and initial, as in a room (X3)."""
+        member = self.record.member(member_id)
+        return member.short_name if member else "Former member"
+
+    def _name(self, member_id: int) -> str:
+        member = self.record.member(member_id)
+        return member.name if member else "Former member"
+
+    def _symbol(self) -> str:
+        return "£" if reversed_is("B12") else self.settings.currency_symbol
+
+    def _late_drop_outs_pay(self) -> bool:
+        return True if reversed_is("B12") else self.settings.late_dropout_pays and not reversed_is("B2")
+
+
+def _as_seen(cost: Cost | None) -> dict | None:
+    if cost is None:
+        return None
+    return {"description": cost.description, "amount_pence": cost.amount_pence, "paid_by": cost.paid_by}

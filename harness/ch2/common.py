@@ -9,15 +9,27 @@ import run_session  # noqa: E402,F401
 from run_arm import scrub, scrub_terms  # noqa: E402
 
 PRODUCT = os.environ.get("BENCH_PRODUCT", "signup")  # the first product; a second lives beside it
-FACING = ROOT / "agent-facing" / "ch2" / PRODUCT
-HIDDEN = ROOT / "hidden" / "ch2" / PRODUCT
+# A condition product (cabins, meals, budget, all3 ...) lives in hidden/ch2/domains/<name>/ and is built ON TOP of
+# agent-facing/ch2/base/, the sign-up service. BENCH_PRODUCT=cabins selects it.
+DOMAIN = (ROOT / "hidden" / "ch2" / "domains" / PRODUCT).is_dir()
+BASE = ROOT / "agent-facing" / "ch2" / "base"
+if DOMAIN:
+    FACING = ROOT / "agent-facing" / "ch2" / "domains" / PRODUCT
+    HIDDEN = ROOT / "hidden" / "ch2" / "domains" / PRODUCT
+    _runs_name = f"ch2-{PRODUCT}"
+else:
+    FACING = ROOT / "agent-facing" / "ch2" / PRODUCT
+    HIDDEN = ROOT / "hidden" / "ch2" / PRODUCT
+    _runs_name = "ch2" if PRODUCT == "signup" else f"ch2-{PRODUCT}"
 PROMPTS = ROOT / "harness" / "ch2" / "prompts"
-RUNS = ROOT / "runs" / ("ch2" if PRODUCT == "signup" else f"ch2-{PRODUCT}")
-PRIVATE = ROOT / "private"
+RUNS = Path(os.environ.get("BENCH_RUNS_DIR", ROOT / "runs")) / _runs_name
+PRIVATE = Path(os.environ.get("BENCH_PRIVATE", ROOT / "private"))
 LEDGER = Path(os.environ.get("BENCH_LEDGER", PRIVATE / "ch2-spend.jsonl"))
 EXP = os.environ.get("BENCH_EXP", "")  # experiment id, e.g. N5: the cap then counts that experiment's spend only
 CAP = float(os.environ.get("BENCH_CAP", "40" if EXP else "75"))
 SETTINGS = ROOT / "harness" / "sandbox-settings.json"
+STUB = bool(os.environ.get("BENCH_STUB"))             # no model calls at all: fake replies (see stub_models.py)
+NO_COMMIT = bool(os.environ.get("BENCH_NO_COMMIT")) or STUB   # tests and smoke runs: write run folders, commit nothing
 
 NON_DEFAULT = ([f"F{i}" for i in range(1, 8)] + [f"A{i}" for i in range(1, 8)]
                + [f"S{i}" for i in range(1, 6)] + [f"E{i}" for i in range(1, 8)]
@@ -27,11 +39,70 @@ NON_DEFAULT = ([f"F{i}" for i in range(1, 8)] + [f"A{i}" for i in range(1, 8)]
 NON_DEFAULT = NON_DEFAULT + ["D6"]
 DEFAULTS = [f"D{i}" for i in range(1, 6)]
 ALL = [d for d in NON_DEFAULT if d != 'D6'] + DEFAULTS + ['D6']
+
+HEADING_KIND = (("fork", "Fork"), ("against", "Against"), ("structural", "Structural"), ("expert", "Expert"),
+                ("default", "Default"), ("cross", "Cross"))
+
+
+def kinds_from_decisions(path):
+    """{id: kind} read from a DECISIONS.md: a decision's kind is the heading of the table it is in
+    (Forks, Against the default, Structural, Expert, Defaults). Tables under other headings are skipped."""
+    out, kind = {}, None
+    if not Path(path).exists():
+        return out
+    for line in Path(path).read_text().splitlines():
+        if line.startswith("#"):
+            low = line.lstrip("# ").lower()
+            kind = next((k for w, k in HEADING_KIND if low.startswith(w)), None)
+        m = re.match(r"\|\s*([A-Z]{1,2}\d+)\s*\|", line)
+        if m and kind and m.group(1) not in out:
+            out[m.group(1)] = kind
+    return out
+
+
+def _load_spec():
+    spec = {}
+    if (HIDDEN / "product.json").exists():
+        spec = json.loads((HIDDEN / "product.json").read_text())
+    if DOMAIN and not (spec.get("non_default") and spec.get("defaults")):
+        # a condition product without ids in product.json: take them from its decision record
+        kinds = kinds_from_decisions(HIDDEN / "DECISIONS.md")
+        spec.setdefault("defaults", [i for i in kinds if re.fullmatch(r"[A-Z]D\d+", i)])
+        spec.setdefault("non_default", [i for i in kinds if i not in spec["defaults"]])
+    return spec
+
+
 # Any other product states its own ids and the few product words the prompts need, in product.json.
-SPEC = json.loads((HIDDEN / "product.json").read_text()) if (HIDDEN / "product.json").exists() else {}
+SPEC = _load_spec()
 if SPEC:
     NON_DEFAULT, DEFAULTS = list(SPEC["non_default"]), list(SPEC["defaults"])
     ALL = NON_DEFAULT + DEFAULTS
+# Kind of each decision (Fork, Against, Structural, Expert, Default, Cross): product.json "kinds", else the
+# DECISIONS.md headings. Never the first letter of the id.
+KINDS = dict(kinds_from_decisions(HIDDEN / "DECISIONS.md"))
+KINDS.update(SPEC.get("kinds", {}))
+# Cross-domain decisions (the all3 condition): product.json "cross", else ids that start with X.
+CROSS = list(SPEC.get("cross") or [i for i in ALL if re.fullmatch(r"X\d+", i)])
+
+
+def kind_of(decision_id):
+    return KINDS.get(decision_id, "Unknown")
+
+
+def count_by_kind(ids):
+    out = {}
+    for i in ids:
+        out[kind_of(i)] = out.get(kind_of(i), 0) + 1
+    return out
+
+
+def request_text(variant=None):
+    """REQUEST.md for the product. BENCH_REQUEST_VARIANT=n (or `variant`) picks REQUEST.<n>.md when it
+    exists: the all3 condition rotates the order of the three domains across repeats this way."""
+    variant = variant or os.environ.get("BENCH_REQUEST_VARIANT")
+    if variant and (FACING / f"REQUEST.{variant}.md").exists():
+        return (FACING / f"REQUEST.{variant}.md").read_text()
+    return (FACING / "REQUEST.md").read_text()
 
 
 def reword(text, pairs):
@@ -40,28 +111,109 @@ def reword(text, pairs):
     if not SPEC:
         return text
     for old, new in pairs:
+        if new is None:      # nothing to say for this product: leave the first product's wording
+            continue
         assert old in text, old
         text = text.replace(old, new)
     return text
+
+
+def planner_context():
+    """What the planner (stage 1) is shown beside the request: for a condition product, the service as it
+    already runs (neutral module notes and its HTTP contract), because the request extends it."""
+    if not DOMAIN or not BASE.exists():
+        return "", ""
+    notes = (BASE / "BASE-NOTES.md").read_text() if (BASE / "BASE-NOTES.md").exists() else ""
+    contract = (BASE / "BASE-CONTRACT.md").read_text() if (BASE / "BASE-CONTRACT.md").exists() else ""
+    return notes, contract
 
 
 class CapReached(Exception):
     pass
 
 
-def spent():
+def load_average():
+    """1-minute load average, for the run log before and after each build and score."""
+    try:
+        return round(os.getloadavg()[0], 2)
+    except OSError:
+        return None
+
+
+def _rows():
     if not LEDGER.exists():
-        return 0.0
-    rows = [json.loads(x) for x in LEDGER.read_text().splitlines() if x.strip()]
-    return sum(r.get("usd", 0) for r in rows if not EXP or r.get("exp") == EXP)
+        return []
+    rows = []
+    for x in LEDGER.read_text().splitlines():
+        try:
+            rows.append(json.loads(x))
+        except ValueError:
+            pass
+    return [r for r in rows if not EXP or r.get("exp") == EXP]
+
+
+def spent(include_reserved=True):
+    """Money spent, plus (by default) money reserved by calls that have started and not been settled.
+    A reservation counts at its full allowance until its call settles with a cost. Rows written before
+    reservations existed have no kind and count as spent."""
+    rows = _rows()
+    settled = {r["rid"] for r in rows if r.get("kind") == "settle"}
+    total = 0.0
+    for r in rows:
+        if r.get("kind") == "reserve":
+            if include_reserved and r["rid"] not in settled:
+                total += r.get("usd", 0)
+        else:
+            total += r.get("usd", 0)
+    return total
+
+
+def _append(row):
+    PRIVATE.mkdir(exist_ok=True)
+    LEDGER.parent.mkdir(parents=True, exist_ok=True)
+    row = {"at": datetime.datetime.now().isoformat(timespec="seconds"), **row, **({"exp": EXP} if EXP else {})}
+    with open(LEDGER, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.write(json.dumps(row) + "\n")
 
 
 def charge(what, usd):
-    LEDGER.parent.mkdir(exist_ok=True)
-    with open(LEDGER, "a") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        f.write(json.dumps({"at": datetime.datetime.now().isoformat(timespec="seconds"),
-                            "what": what, "usd": round(usd or 0, 4), **({"exp": EXP} if EXP else {})}) + "\n")
+    """Legacy: record a cost after the fact (no reservation). New code uses Reservation."""
+    _append({"what": what, "usd": round(usd or 0, 4)})
+
+
+class Reservation:
+    """Money held for one call before it starts. settle(cost) replaces the hold with what the call cost;
+    a call that reports no cost (a kill, a timeout, a bad exit) is recorded at its full reservation and
+    flagged missing_cost, never as zero."""
+
+    def __init__(self, what, allowance):
+        PRIVATE.mkdir(exist_ok=True)
+        self.what, self.allowance = what, round(float(allowance), 4)
+        self.rid = f"{os.getpid()}-{time.time_ns()}"
+        self.cost, self.missing, self.done = None, False, False
+        with open(PRIVATE / ".ledger-lock", "w") as lock:   # check and write under one lock: atomic across processes
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            now = spent()
+            if now + self.allowance > CAP:
+                raise CapReached(f"spent or held ${now:.2f} of ${CAP:.0f}; {what} needs ${self.allowance:.2f}")
+            _append({"kind": "reserve", "rid": self.rid, "what": what, "usd": self.allowance})
+
+    def settle(self, usd):
+        if self.done:
+            return self.cost
+        self.missing = usd is None
+        self.cost = self.allowance if self.missing else round(float(usd), 4)
+        with open(PRIVATE / ".ledger-lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            _append({"kind": "settle", "rid": self.rid, "what": self.what, "usd": self.cost,
+                     **({"missing_cost": True} if self.missing else {})})
+        self.done = True
+        return self.cost
+
+
+def reserve(what, allowance):
+    return Reservation(what, allowance)
 
 
 def room(estimate=0.0):
@@ -114,7 +266,6 @@ def ask_codex(prompt, what, tries=3):
     off: the answer key of this bench is in a public repository. No cost is reported, so none is charged: it is billed to the
     Codex account. The model is the one in the Codex settings unless BENCH_CODEX_MODEL is set."""
     home = os.path.expanduser("~")
-    pin = {"compact_window": compact_window} if compact_window else {}
     rec = {}
     for _ in range(tries):
         with tempfile.TemporaryDirectory() as empty:
@@ -161,20 +312,25 @@ def ask(prompt, model, system=None, what="call", budget="2", tries=3, compact_wi
     """One model call with no tools, in an empty folder. Returns (text, record)."""
     if model == "codex":
         return ask_codex(prompt if not system else system + "\n\n" + prompt, what, tries)
-    room(0.05)
     cmd = ["claude", "-p", prompt, "--model", model, "--restricted", "--tools", "",
            "--strict-mcp-config", "--disable-slash-commands", "--permission-prompts", "none",
            "--max-budget-usd", str(budget), "--output-format", "json", "--effort", run_session.effort_for(model)]
     if system:
         cmd += ["--system-prompt", system]
+    pin = {"compact_window": compact_window} if compact_window else {}
     rec = {}
     for _ in range(tries):
-        with tempfile.TemporaryDirectory() as empty:
-            code, result, err, wall = quick(cmd, empty, **pin)
+        held = reserve(what, float(budget))   # the call's whole allowance, held before it starts; a retry holds again
+        try:
+            with tempfile.TemporaryDirectory() as empty:
+                code, result, err, wall = quick(cmd, empty, **pin)
+        except BaseException:
+            held.settle(None)
+            raise
         result = result or {}
-        charge(what, result.get("total_cost_usd"))
+        cost = held.settle(result.get("total_cost_usd"))
         rec = {"what": what, "model": model, "exit_code": code, "wall_seconds": wall,
-               "cost_usd": result.get("total_cost_usd") or 0, "usage": result.get("usage"),
+               "cost_usd": cost, "usage": result.get("usage"), **({"missing_cost": True} if held.missing else {}),
                "models": sorted(result.get("modelUsage") or {}),
                "environment": envrecord.claude_block(cmd, result, compact_window),
                "text": result.get("result") or "", "stderr_tail": err[-500:] if code else ""}
@@ -217,7 +373,7 @@ def sh(*cmd, cwd=ROOT):
 
 @contextlib.contextmanager
 def locked():
-    PRIVATE.mkdir(exist_ok=True)
+    PRIVATE.mkdir(parents=True, exist_ok=True)
     with open(PRIVATE / ".lock", "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
@@ -225,6 +381,8 @@ def locked():
 
 def cli_version():
     """The model runner's version, so a later shift in results can be checked against it."""
+    if STUB:
+        return "stub"
     try:
         return subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=20).stdout.strip()
     except Exception:
@@ -272,6 +430,8 @@ class RunFolder:
         return p
 
     def commit(self, message):
+        if NO_COMMIT:
+            return
         sh("git", "add", "--", str(self.dir))
         sh("git", "-c", "user.name=bench", "-c", "user.email=bench@example.invalid", "commit", "-qm", message,
            "--", str(self.dir))
@@ -287,3 +447,38 @@ class RunFolder:
         with locked():
             self.commit(f"ch2 run {self.name}: end")
         return True
+
+
+class StepLog:
+    """One line per build or score step in a run's `steps.jsonl`: what, wall time, cost, and the 1-minute
+    load average just before and after, so a score that moved can be read against how busy the machine was."""
+
+    def __init__(self, folder_dir, extra_path=None):
+        self.paths = [Path(folder_dir) / "steps.jsonl"] + ([Path(extra_path)] if extra_path else [])
+
+    def write(self, row):
+        row = {"at": datetime.datetime.now().isoformat(timespec="seconds"), **row}
+        for p in self.paths:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with open(p, "a") as f:
+                f.write(json.dumps(row) + "\n")
+
+    @contextlib.contextmanager
+    def step(self, name, **info):
+        row = {"step": name, "load_before": load_average(), "started": datetime.datetime.now().isoformat(timespec="seconds"),
+               **info}
+        t0 = time.time()
+        box = {}
+        try:
+            yield box
+        finally:
+            row.update(wall_seconds=round(time.time() - t0, 1), load_after=load_average(), **box)
+            for p in self.paths:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                with open(p, "a") as f:
+                    f.write(json.dumps(row) + "\n")
+
+
+if STUB:
+    import stub_models  # noqa: E402  (replaces quick and run_session.claude with fakes; no model is called)
+    stub_models.install(sys.modules[__name__])
