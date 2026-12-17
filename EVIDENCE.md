@@ -491,3 +491,12 @@ way of adding the material is better when experts miss things. $22.22 of a $25 c
 `queue/designs/BIG1-DESIGN.md`. No builds under test and no finding. Two sizing calls (`runs/ch2/0344-big0-sizing`)
 priced the same change ticket at $0.24 and $0.32 on a 5,664-line tree, against means of $0.19 and $0.25 on a
 tree of about 1,900 lines (one call each, $0.56 in all). The pilot it designs is estimated at $117, mostly setup.
+
+## Ticket size: one ticket for three domains (TS1, stopped)
+
+`TICKET-SIZE-TS1.md`. **No answer on ticket size.** The answerer gate for the big ticket failed (1 of 99 test
+questions, in one pass of three), so only the `cabins` baseline ran ($8.38 of $80). `cabins`, 14 decisions:
+request only 0, full record 14, planned 7, 7 and 7. After the fact: all three planned builds chose to mail
+rooms days before the trip, after the client answered "your call" on timing, and the checks expect mail at
+once. With that one default changed the same builds match 13, 13 and 12. The `cabins` checks need fixing
+before reuse.
