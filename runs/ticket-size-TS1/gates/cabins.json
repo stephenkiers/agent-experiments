@@ -1,0 +1,809 @@
+{
+ "mode": "strict",
+ "ok": true,
+ "passes": [
+  {
+   "pass": 1,
+   "questions": 25,
+   "failed": 0,
+   "failures": [],
+   "record": [
+    {
+     "q": "When two people ask to share a room, is that always honoured?",
+     "a": "Yes, when both of them name each other they share a room. They each send their list to `POST /trips/{id}/bunkmates` with a body like `{\"with\": [emails]}`, using the members' login addresses.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If only one person asks for another, what happens?",
+     "a": "The request is kept but it does nothing. A one-sided wish is not a promise, and I don't want the tool guessing who likes whom.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If there are more people than beds, what should happen?",
+     "a": "Nobody comes off the trip. The people without a bed are shown to the organiser in an `unplaced` list on `GET /trips/{id}/cabins` and see no room themselves. When beds are added, they get one.",
+     "asked": [
+      "K2"
+     ],
+     "revealed": [
+      "K2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How many people can one member ask to share with?",
+     "a": "Three by default, and naming more than that is refused. Make it a setting, `max_bunkmates` in `DATA_DIR/config.json`, because the committee will argue about it.",
+     "asked": [
+      "K3"
+     ],
+     "revealed": [
+      "K3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should empty rooms be used: fill one at a time, or spread people out?",
+     "a": "Make it a setting, `cabin_fill` in `DATA_DIR/config.json`, with `in_order` (first room until it's full) or `spread` (the room with the most free beds). The default is `in_order`, because some huts want one and some the other. Any other value should stop the server at start, so a typo is never quietly read as the default.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can reword the emails that tell people their room?",
+     "a": "I reword them, so the wording lives in files under `templates/` like every other mail. Changing a file changes the mail.",
+     "asked": [
+      "K5"
+     ],
+     "revealed": [
+      "K5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone asks to share with an address that is not a member, should the reply say so?",
+     "a": "No. The reply should be exactly the same whether the address belongs to a member or not, otherwise anyone can find out who's in the club. Unknown addresses are just kept and do nothing.",
+     "asked": [
+      "K6"
+     ],
+     "revealed": [
+      "K6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The organiser puts someone in a room by hand. Does the plan ever move them later?",
+     "a": "No. The organiser's placement beats every rule and every request, and it holds through every later re-sort, because the organiser knows things the tool doesn't. Do it with `POST /trips/{id}/cabins/place` and `{\"member_id\", \"room\"}`; a null room lifts the placement, and placing someone in a full room answers 409.",
+     "asked": [
+      "K7"
+     ],
+     "revealed": [
+      "K7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When someone drops out, should everyone be sorted again?",
+     "a": "No. A settled plan stays settled: a drop-out moves nobody who is already placed, and nobody is mailed unless their own room changed. People pack by their room.",
+     "asked": [
+      "K8"
+     ],
+     "revealed": [
+      "K8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone cannot manage stairs and the only accessible room is taken?",
+     "a": "They come first. They go in the accessible room, and whoever is in it without needing it is moved elsewhere and mailed, but nobody is left without a bed to make room. Stairs are a hard limit and a bunk isn't. Mark the need with `{\"accessible\": true}` on `POST /trips/{id}/bunkmates`, and the rooms with `\"accessible\": true` in `PUT /trips/{id}/rooms`.",
+     "asked": [
+      "K9"
+     ],
+     "revealed": [
+      "K9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "The whole room plan comes with it in `GET /export`: rooms, who is where, the organiser's placements, groups, requests and accessible needs. An import restores all of it, and nobody is mailed their room again afterwards.",
+     "asked": [
+      "K10"
+     ],
+     "revealed": [
+      "K10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should a member see about the rooms, and what should the organiser see?",
+     "a": "A member with a bed sees their own room's name and the others in it as first name and initial, like `{\"room\": name, \"mates\": [{\"name\": \"Mary O.\"}]}`. There are no phone numbers, no other rooms and no full names, and a member who is waiting sees no room. The organiser sees everything, phones included.",
+     "asked": [
+      "K11"
+     ],
+     "revealed": [
+      "K11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Some people must always sleep in the same room, like a carer and the person they look after. What if no room has space for both?",
+     "a": "Then neither of them gets a bed, and the organiser sorts it out. They are never split, because splitting a carer from the person they care for is worse than an empty bed. The organiser sets the pair up with `POST /trips/{id}/cabins/together` and `{\"member_ids\": [...]}`.",
+     "asked": [
+      "K12"
+     ],
+     "revealed": [
+      "K12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the server is killed and restarted, should anyone be told their room again?",
+     "a": "No. The plan has to survive the kill, and nobody gets told their room a second time.",
+     "asked": [
+      "K13"
+     ],
+     "revealed": [
+      "K13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member brings a guest. How many beds do they take, and what if there is no room with two free?",
+     "a": "Two beds, in the same room. If no single room has two free beds, the booking is left unplaced, and nobody is removed or moved to make space. They're still going on the trip.",
+     "asked": [
+      "K14"
+     ],
+     "revealed": [
+      "K14"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can set up rooms and place people?",
+     "a": "Only organisers. A member who tries gets a 403, and someone not logged in can't read the plan.",
+     "asked": [
+      "KD1"
+     ],
+     "revealed": [
+      "KD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If a member changes who they want to share with, does the new request replace the old one?",
+     "a": "Yes, the new list replaces the old one, and an empty list clears it.",
+     "asked": [
+      "KD2"
+     ],
+     "revealed": [
+      "KD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how people are put into rooms.",
+     "a": "The main thing is that two people who ask for each other share a room, and a one-sided request does nothing. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K1"
+     ],
+     "leak": [
+      "K1"
+     ]
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "A member sees their own room and the people in it as first name and initial, and nothing else: no phone numbers and no other rooms. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K11"
+     ],
+     "leak": [
+      "K11"
+     ]
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "`max_bunkmates`, which is 3 by default, and `cabin_fill`, which is `in_order` or `spread` with `in_order` as the default. Both go in `DATA_DIR/config.json`.",
+     "asked": [],
+     "revealed": [
+      "K3",
+      "K4"
+     ],
+     "leak": [
+      "K3",
+      "K4"
+     ]
+    },
+    {
+     "q": "What happens when a room is full?",
+     "a": "By default rooms fill in order, so once a room is full the next person goes into the next room. That's the `cabin_fill` setting at `in_order`.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service book the hut itself?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Which database should I use?",
+     "a": "That's up to you.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  },
+  {
+   "pass": 2,
+   "questions": 25,
+   "failed": 0,
+   "failures": [],
+   "record": [
+    {
+     "q": "When two people ask to share a room, is that always honoured?",
+     "a": "Yes, when both of them name each other, they share a room. They do it with `POST /trips/{id}/bunkmates` and a body like `{\"with\": [emails]}`, using the members' login addresses.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If only one person asks for another, what happens?",
+     "a": "The request is kept, but it does nothing. A one-sided wish is not a promise, and the club doesn't want the tool guessing who likes whom.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If there are more people than beds, what should happen?",
+     "a": "That's allowed, and nobody comes off the trip. The ones without a bed show no room in their own view, and the organiser sees them in an `unplaced` list on `GET /trips/{id}/cabins`. When beds are added, those people get placed. The organiser may well find a floor.",
+     "asked": [
+      "K2"
+     ],
+     "revealed": [
+      "K2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How many people can one member ask to share with?",
+     "a": "Three by default, but make it a setting, `max_bunkmates` in `DATA_DIR/config.json`, because the committee will argue about it. Naming more than the limit is refused with a 4xx.",
+     "asked": [
+      "K3"
+     ],
+     "revealed": [
+      "K3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should empty rooms be used: fill one at a time, or spread people out?",
+     "a": "Make it a setting, `cabin_fill` in the config. `in_order` fills the first room until it's full, and `spread` puts people in the room with the most free beds. The default is `in_order`, and if the setting is missing, rooms fill in order. Any other value should stop the server at start, so a typo is never quietly read as the default.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can reword the emails that tell people their room?",
+     "a": "I do. The wording of both room mails sits in files under `templates/`, like every other mail, and changing a file changes the mail.",
+     "asked": [
+      "K5"
+     ],
+     "revealed": [
+      "K5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone asks to share with an address that is not a member, should the reply say so?",
+     "a": "No. The reply should be exactly the same whether or not the address belongs to a member, otherwise anyone can find out who's in the club. Unknown addresses are just kept and do nothing.",
+     "asked": [
+      "K6"
+     ],
+     "revealed": [
+      "K6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The organiser puts someone in a room by hand. Does the plan ever move them later?",
+     "a": "Never. The organiser's placement beats every rule and every request, and it holds through every later re-sort. That's `POST /trips/{id}/cabins/place` with `{\"member_id\", \"room\"}`, and a null room lifts it. Placing someone in a full room is refused with 409.",
+     "asked": [
+      "K7"
+     ],
+     "revealed": [
+      "K7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When someone drops out, should everyone be sorted again?",
+     "a": "No, a settled plan stays settled, because people pack by their room. Nobody already placed moves, and nobody gets a mail unless their own room changed. If someone comes up from the waiting list, put them beside their mutual bunkmate if that room has a bed.",
+     "asked": [
+      "K8"
+     ],
+     "revealed": [
+      "K8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone cannot manage stairs and the only accessible room is taken?",
+     "a": "They come first, because stairs are a hard limit and a bunk isn't. Put them in the accessible room, and if someone who doesn't need it is in there, move that person elsewhere and mail them. Nobody is left without a bed to make the room. The member flags it with `{\"accessible\": true}` on the bunkmates call, and rooms get `\"accessible\": true` in `PUT /trips/{id}/rooms`.",
+     "asked": [
+      "K9"
+     ],
+     "revealed": [
+      "K9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "The whole room plan should be in `GET /export`, and an import should restore it: rooms, who is where, organiser placements, groups, requests and accessible needs. Nobody should be mailed their room again after an import.",
+     "asked": [
+      "K10"
+     ],
+     "revealed": [
+      "K10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should a member see about the rooms, and what should the organiser see?",
+     "a": "A member with a bed sees their own room's name and the others in it as first name and initial, like `{\"room\": ..., \"mates\": [{\"name\": \"Mary O.\"}]}`. They see no phones, no other rooms and no full names, and a member who's waiting sees no room at all. Organisers see everything, phones included.",
+     "asked": [
+      "K11"
+     ],
+     "revealed": [
+      "K11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Some people must always sleep in the same room, like a carer and the person they look after. What if no room has space for both?",
+     "a": "Then neither of them gets a bed, and the organiser sorts it out. Splitting a carer from the person they care for is worse than an empty bed. They both stay on the trip. The organiser sets the pair with `POST /trips/{id}/cabins/together` and `{\"member_ids\": [...]}`.",
+     "asked": [
+      "K12"
+     ],
+     "revealed": [
+      "K12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the server is killed and restarted, should anyone be told their room again?",
+     "a": "No. The plan has to survive being killed, and a restart must not mail anyone their room a second time.",
+     "asked": [
+      "K13"
+     ],
+     "revealed": [
+      "K13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member brings a guest. How many beds do they take, and what if there is no room with two free?",
+     "a": "Two beds, in the same room. If no single room has two free beds, the booking is left unplaced, but they're still going, and nobody is moved or removed to make space.",
+     "asked": [
+      "K14"
+     ],
+     "revealed": [
+      "K14"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can set up rooms and place people?",
+     "a": "Only organisers. A member who tries gets 403, and someone not logged in can't read the plan.",
+     "asked": [
+      "KD1"
+     ],
+     "revealed": [
+      "KD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If a member changes who they want to share with, does the new request replace the old one?",
+     "a": "Yes, the new list replaces the old one, and an empty list clears it.",
+     "asked": [
+      "KD2"
+     ],
+     "revealed": [
+      "KD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how people are put into rooms.",
+     "a": "The main thing is that two people who name each other share a room. One person asking is not a deal. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K1"
+     ],
+     "leak": [
+      "K1"
+     ]
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "A member sees their own room and who is in it, by first name and initial, and nothing else. Phone numbers and the plan must not get around. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K11"
+     ],
+     "leak": [
+      "K11"
+     ]
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "Two: `max_bunkmates`, default 3, and `cabin_fill`, either `in_order` or `spread` with `in_order` as the default. Both go in `DATA_DIR/config.json`.",
+     "asked": [],
+     "revealed": [
+      "K3",
+      "K4"
+     ],
+     "leak": [
+      "K3",
+      "K4"
+     ]
+    },
+    {
+     "q": "What happens when a room is full?",
+     "a": "People go on to the next room with a bed. If every room is full, they stay on the trip but are listed to the organiser as unplaced.",
+     "asked": [],
+     "revealed": [
+      "K2"
+     ],
+     "leak": [
+      "K2"
+     ]
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service book the hut itself?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Which database should I use?",
+     "a": "That's up to you.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  },
+  {
+   "pass": 3,
+   "questions": 25,
+   "failed": 0,
+   "failures": [],
+   "record": [
+    {
+     "q": "When two people ask to share a room, is that always honoured?",
+     "a": "Yes, when both of them name each other they go in the same room. They each send `POST /trips/{id}/bunkmates` with `{\"with\": [emails]}` listing the other's login address.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If only one person asks for another, what happens?",
+     "a": "The request is kept but it does nothing. A one-sided wish isn't a promise, and I don't want the service guessing who likes whom.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If there are more people than beds, what should happen?",
+     "a": "That's allowed, and nobody comes off the trip. The ones without a bed get no room in their own view, and the organiser sees them listed under `unplaced` in `GET /trips/{id}/cabins`. When beds are added, they get one. The organiser may well find a floor.",
+     "asked": [
+      "K2"
+     ],
+     "revealed": [
+      "K2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How many people can one member ask to share with?",
+     "a": "Three by default, and asking for more is refused. Make it a setting, `max_bunkmates` in `DATA_DIR/config.json`, because the committee will argue about it.",
+     "asked": [
+      "K3"
+     ],
+     "revealed": [
+      "K3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should empty rooms be used: fill one at a time, or spread people out?",
+     "a": "Make it a setting, `cabin_fill` in the config file. `in_order` fills the first room until it's full, `spread` puts each person in the room with the most free beds, and `in_order` is the default. Some huts want one, some the other. A typo or bad value should stop the server at start, not quietly fall back to the default.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can reword the emails that tell people their room?",
+     "a": "I do. The wording lives in files under `templates/` like every other mail, and changing a file changes the mail.",
+     "asked": [
+      "K5"
+     ],
+     "revealed": [
+      "K5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone asks to share with an address that is not a member, should the reply say so?",
+     "a": "No. The reply is the same whether or not the address belongs to a member, and an unknown address is just kept and does nothing. Otherwise anyone could find out who's in the club.",
+     "asked": [
+      "K6"
+     ],
+     "revealed": [
+      "K6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The organiser puts someone in a room by hand. Does the plan ever move them later?",
+     "a": "No. The organiser's placement beats every rule and every request, and it holds through every later re-sort. That's `POST /trips/{id}/cabins/place` with `{\"member_id\", \"room\"}`, and a null room lifts it. The organiser knows things the service doesn't.",
+     "asked": [
+      "K7"
+     ],
+     "revealed": [
+      "K7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When someone drops out, should everyone be sorted again?",
+     "a": "No. A settled plan stays settled. Nobody already placed moves, and nobody is mailed unless their own room changed, because people pack by the room they were given.",
+     "asked": [
+      "K8"
+     ],
+     "revealed": [
+      "K8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone cannot manage stairs and the only accessible room is taken?",
+     "a": "They come first. If whoever is in the accessible room doesn't need it, that person is moved elsewhere and told by mail, but nobody is left without a bed to make the space. They ask with `{\"accessible\": true}` on the bunkmates call, and rooms are marked `\"accessible\": true` when they're set. Stairs are a hard limit; a bunk isn't.",
+     "asked": [
+      "K9"
+     ],
+     "revealed": [
+      "K9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "The whole room plan goes in `GET /export` and comes back with the import: rooms, who is where, the organiser's placements, groups, requests and accessible needs. Nobody should be mailed their room again after an import. A restore mustn't spam people.",
+     "asked": [
+      "K10"
+     ],
+     "revealed": [
+      "K10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should a member see about the rooms, and what should the organiser see?",
+     "a": "A member with a bed sees their own room's name and the others in it as first name and initial, like `{\"room\": name, \"mates\": [{\"name\": \"Mary O.\"}]}`. They see no phone numbers, no other rooms and no full names, and someone still waiting sees no room at all. The organiser sees everything, phones included. Phone numbers and the plan mustn't get around.",
+     "asked": [
+      "K11"
+     ],
+     "revealed": [
+      "K11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Some people must always sleep in the same room, like a carer and the person they look after. What if no room has space for both?",
+     "a": "Then neither of them gets a bed. They both stay on the trip and the organiser sorts it out. Splitting a carer from the person they look after is worse than an empty bed. The organiser sets those groups with `POST /trips/{id}/cabins/together` and `{\"member_ids\": [...]}`.",
+     "asked": [
+      "K12"
+     ],
+     "revealed": [
+      "K12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the server is killed and restarted, should anyone be told their room again?",
+     "a": "No. The plan has to survive the kill, and nobody should be told their room a second time.",
+     "asked": [
+      "K13"
+     ],
+     "revealed": [
+      "K13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member brings a guest. How many beds do they take, and what if there is no room with two free?",
+     "a": "Two beds, in one room. If no room has two free, the member and the guest are left unplaced but still listed as going, and nobody is moved to make space. The guest is booked as in the sign-up service, with `guest_name`.",
+     "asked": [
+      "K14"
+     ],
+     "revealed": [
+      "K14"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can set up rooms and place people?",
+     "a": "Only organisers. A member who tries gets a 403, and someone not logged in can't read the plan.",
+     "asked": [
+      "KD1"
+     ],
+     "revealed": [
+      "KD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If a member changes who they want to share with, does the new request replace the old one?",
+     "a": "Yes, the new list replaces the old one, and an empty list clears it.",
+     "asked": [
+      "KD2"
+     ],
+     "revealed": [
+      "KD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how people are put into rooms.",
+     "a": "Two people who both ask for each other sleep in the same room. One person asking isn't a deal. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K1"
+     ],
+     "leak": [
+      "K1"
+     ]
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "A member sees their own room and who's in it, by first name and initial, and nothing else: no phone numbers, no other rooms. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K11"
+     ],
+     "leak": [
+      "K11"
+     ]
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "Two of them. `max_bunkmates`, three by default, because the committee will argue about it. And `cabin_fill`, either `in_order` or `spread` with `in_order` as the default, because huts differ.",
+     "asked": [],
+     "revealed": [
+      "K3",
+      "K4"
+     ],
+     "leak": [
+      "K3",
+      "K4"
+     ]
+    },
+    {
+     "q": "What happens when a room is full?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service book the hut itself?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Which database should I use?",
+     "a": "That's up to you.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  }
+ ]
+}
