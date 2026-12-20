@@ -518,3 +518,9 @@ asks for, want `bought` and `top_up` in a shape nobody states, and assume a `PUT
 With those patched on a scratch copy (post-hoc) the three `meals` builds match 3, 15 and 10. One build each,
 classified by one reader, and only checks that a build tripped were looked at.
 
+## Developer Tools exemption, rerun with matched arms (DX1)
+
+`experiments/devtools-exemption-speed/`, "Rerun". **Not settled against the 10% bar.** With only the exemption
+differing, the whole check took 214 s off and 203 s on (-5.0%, 10 of 10 pairs); setup did not gain. All 10 "off"
+checks stopped early at one Rust unit test (58 of 114 test binaries unrun), so the 5% understates the gain; by how
+much was not measured. "On" passed 7 of 10. All five predictions were wrong as stated. No model calls in the harness.

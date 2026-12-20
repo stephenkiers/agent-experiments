@@ -17,6 +17,8 @@ write and run many new scripts and binaries, so the scan could be a real cost.
 
 ## Result
 
+*First run. A [rerun with matched arms](#rerun-2026-12-19-both-arms-started-the-same-way) measured 5%.*
+
 **On a quiet machine, the private app's full check was 13% faster with the exemption (10 of 10
 pairs). That passes the 10% bar. The security half of the rule has not been decided.**
 
@@ -67,9 +69,35 @@ The exemption covers everything the exempt app starts: package install scripts, 
 binaries and code an agent has just written all run without that first-run scan. This experiment
 measured speed only. It did not measure or estimate the added risk.
 
-## Next
+## Rerun (2026-12-19, both arms started the same way)
 
-Rerun with both arms started the same way, so that only the exemption differs, and keep the logs.
+Both arms were `tmux` servers running the same commands with the same clean environment, file-descriptor
+limit and commit. Only the exemption differed. Same machine and private app, 10 pairs, medians, all logs
+kept (in private).
+
+| Measure | Off | On | Median per-pair change | Pairs faster with it on |
+|---|---|---|---|---|
+| Whole check | 214 s | 203 s | **-5.0%** (-7.1 to -3.4) | 10/10 |
+| Setup script | 64 s | 65 s | +1.9% (-0.8 to +13.6) | 3/10 |
+| Scanner CPU during the check | 25 s | 11 s | -58% | 10/10 |
+| Run one new script | 106 ms | 5 ms | | |
+| Checks passed | 0 of 10 | 7 of 10 | | |
+
+- **This is not a like-for-like gain.** Every "off" check stopped at the same Rust unit test, so 58 of the
+  114 Rust test binaries never ran with the exemption off. The full gain is probably larger than 5%.
+- **Whether it reaches 10% is not settled.** Those binaries report about 16 s of test time in the "on" logs.
+  Adding all of it to "off" gives about 12%. That is an estimate made after seeing the results: it assumes
+  all 16 s would lengthen the check.
+- The 3 failed "on" checks stopped in a shell test. Their other steps, including all Rust tests, finished,
+  and their times are in line with the passing ones. Without them: -5.4% (7 pairs).
+- **Two things from the first run did not show up.** The shell-test step took about the same in both arms
+  (47 s and 46 s, 6 pairs), not 45% less, and setup was not faster. Why is not known. "Off" also ran the
+  check much faster than in the first run (214 s against 261 s).
+- Predictions (made before the run): all five were wrong as stated. Off probes were 103 to 123 ms, not
+  above 150; scanner CPU fell 58%, not 80%; the check gained 5%, not 8 to 16% (though 10 of 10 pairs were
+  faster); setup did not gain; and 3 "on" checks failed where at most 1 was predicted.
+- Limits: one machine, one private code base, one commit, one night. The security risk is still not
+  assessed.
 
 ## Data
 
