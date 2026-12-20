@@ -1,0 +1,93 @@
+diff --git a/CHANGE.md b/CHANGE.md
+new file mode 100644
+index 0000000..f61f6b8
+--- /dev/null
++++ b/CHANGE.md
+@@ -0,0 +1,10 @@
++# Change 1: a meeting point for each trip
++
++Organisers want to say where a walk meets, for example "Car park by the church".
++
++- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
++- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
++  that is not text, or is too long, is refused with a 4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
++- `GET /export` carries it. An export file made before this change must still load with
++  `IMPORT_FILE`; its trips simply have no meeting point.
+diff --git a/README.md b/README.md
+index a5bfe1c..d5f9914 100644
+--- a/README.md
++++ b/README.md
+@@ -45,7 +45,8 @@ is then retried. Set a network timeout: a call that never returns holds up all l
+ - `GET /members`, `PATCH /members/{id}` (`name`, `phone`, `email`, `organiser`, `hidden`),
+   `POST /members/{id}/erase`
+ - `POST /trips/{id}/accept`, `GET /trips?past=true`, `GET /log`, `GET /mail/failures`
+-- Trips also take `meeting_point`, `description` and, on change, `contacts`.
++- Trips also take `meeting_point` (one line, up to 200 characters; `""` clears it), `description`
++  and, on change, `contacts`.
+ - `signup`, `dropout` and `accept` take `member_id` from organisers. `signup` takes
+   `guest_name`, `dropout` takes `guest_only`, `cancel` takes `reason`.
+ - Refusals are `{"error": code, "message": text}`.
+diff --git a/club/trips.py b/club/trips.py
+index 0052ab3..2f1c3b3 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -31,7 +31,7 @@ def clean_fields(body, now):
+     if "places" in body:
+         fields["places"] = clean_places(body["places"])
+     if "meeting_point" in body:
+-        fields["meeting_point"] = clean_text(body["meeting_point"], "meeting point", limit=500)
++        fields["meeting_point"] = clean_text(body["meeting_point"], "meeting point", limit=200)
+     if "description" in body:
+         description = body["description"]
+         if not isinstance(description, str) or len(description) > 5000:
+diff --git a/tests/test_service.py b/tests/test_service.py
+index dc291a7..c10ada7 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -166,6 +166,45 @@ class BookingTests(Base):
+         self.refused("trip_started", "POST", trip + "/dropout", ann)
+ 
+ 
++class MeetingPointTests(Base):
++    def points(self, trip):
++        """The meeting point as the single trip and as the list show it."""
++        (listed,) = self.call("GET", "/trips", self.boss)["trips"]
++        return self.call("GET", trip, self.boss)["meeting_point"], listed["meeting_point"]
++
++    def test_set_changed_and_cleared(self):
++        trip = self.trip()
++        self.assertEqual(self.points(trip), ("", ""))
++        self.call("PATCH", trip, self.boss, {"meeting_point": " Car park\nby the church "})
++        self.assertEqual(self.points(trip), ("Car park by the church",) * 2)
++        self.call("PATCH", trip, self.boss, {"title": "Ridge walk"})
++        self.assertEqual(self.points(trip), ("Car park by the church",) * 2)
++        self.call("PATCH", trip, self.boss, {"meeting_point": ""})
++        self.assertEqual(self.points(trip), ("", ""))
++
++    def test_given_on_create_and_named_in_email(self):
++        made = self.call("POST", "/trips", self.boss, {
++            "title": "Hill walk", "starts_at": clock.stamp(START), "places": 1,
++            "meeting_point": "x" * 200})
++        trip = f"/trips/{made['id']}"
++        self.assertEqual(self.points(trip), ("x" * 200,) * 2)
++        _, ann = self.member("ann")
++        self.call("POST", trip + "/signup", ann)
++        (body,) = [m["body"] for m in self.outbox().values() if m["kind"] == "going"]
++        self.assertIn("Meeting point: " + "x" * 200, body)
++
++    def test_too_long_or_not_text_is_refused_and_nothing_changes(self):
++        trip = self.trip()
++        self.call("PATCH", trip, self.boss, {"meeting_point": "Station"})
++        new = {"title": "Other", "starts_at": clock.stamp(START), "places": 1}
++        for value in ("x" * 201, None, 5, ["Station"]):
++            with self.subTest(value=value):
++                self.refused("bad_request", "PATCH", trip, self.boss, {"meeting_point": value})
++                self.refused("bad_request", "POST", "/trips", self.boss,
++                             {**new, "meeting_point": value})
++        self.assertEqual(self.points(trip), ("Station",) * 2)
++
++
+ class ReminderTests(Base):
+     def test_sent_at_nine_club_time_once_even_after_restart(self):
+         trip = self.trip()

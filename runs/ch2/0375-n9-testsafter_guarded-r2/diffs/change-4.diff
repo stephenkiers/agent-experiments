@@ -1,0 +1,128 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/club/members.py b/club/members.py
+index 50cf139..eb3d8e4 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -79,6 +79,8 @@ def change(app, conn, member_id, body, actor, now):
+     if not actor["organiser"]:
+         if member_id != actor["id"] or set(body) & {"email", "organiser", "hidden"}:
+             raise Refused("not_allowed", "You can only change your own name and phone number.")
++    if not row["active"]:
++        raise Refused("not_found", "That person is no longer a member.")
+     changes = {}
+     if "name" in body:
+         changes["name"] = clean_text(body["name"], "name", required=True)
+@@ -100,8 +102,13 @@ def change(app, conn, member_id, body, actor, now):
+     if changes.get("email_key", row["email_key"]) != row["email_key"]:
+         # Links sent to the old address must stop working.
+         conn.execute("DELETE FROM login_tokens WHERE member_id = ?", (member_id,))
++        # Unsent mail follows the member, except login emails, whose links are now dead.
++        conn.execute("DELETE FROM mail WHERE member_id = ? AND kind = 'login'", (member_id,))
+     columns = ", ".join(f"{column} = ?" for column in changes)  # names are fixed above
+     conn.execute(f"UPDATE members SET {columns} WHERE id = ?", (*changes.values(), member_id))
++    if "email" in changes:
++        conn.execute("UPDATE mail SET recipient = ? WHERE member_id = ?",
++                     (changes["email"], member_id))
+     booking.record(conn, now, actor["id"], "member_changed", member_id)
+ 
+ 
+diff --git a/tests/test_service.py b/tests/test_service.py
+index 1d4af59..c6c031d 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -430,6 +430,72 @@ class MyTripsTests(Base):
+         self.refused("not_logged_in", "GET", "/me/trips")
+ 
+ 
++class ChangeDetailsTests(Base):
++    def test_organiser_corrects_details_and_bookings_stay(self):
++        trip = self.trip()
++        ann_id, ann = self.member("ann")
++        self.call("POST", trip + "/signup", ann)
++        path = f"/members/{ann_id}"
++        self.assertEqual(handle(self.app, "PATCH", path, self.boss,
++                                {"name": "Anne Owen", "phone": "0800",
++                                 "email": "anne@club.example"})[0], 200)
++        me = self.call("GET", "/me", ann)
++        self.assertEqual((me["name"], me["phone"], me["email"]),
++                         ("Anne Owen", "0800", "anne@club.example"))
++        self.assertEqual(self.call("GET", trip, ann)["me"], {"status": "going"})
++
++    def test_values_are_checked_and_addresses_stay_unique(self):
++        ann_id, _ = self.member("ann")
++        self.member("bob")
++        path = f"/members/{ann_id}"
++        for body in ({"name": "  "}, {"email": "nonsense"}, {"phone": 7}):
++            self.refused("bad_request", "PATCH", path, self.boss, body)
++        self.refused("duplicate_email", "PATCH", path, self.boss,
++                     {"email": " BOB@Club.example "})
++        self.call("PATCH", path, self.boss, {"email": "Ann@Club.example"})
++
++    def test_missing_or_removed_member_is_not_found(self):
++        ann_id, _ = self.member("ann")
++        self.call("DELETE", f"/members/{ann_id}", self.boss)
++        for member_id in (ann_id, 999):
++            self.refused("not_found", "PATCH", f"/members/{member_id}", self.boss,
++                         {"name": "New"})
++
++    def test_login_moves_to_the_new_address(self):
++        ann_id, _ = self.member("ann")
++        self.new_mail()
++        self.call("POST", "/login/request", body={"email": "ann@club.example"})
++        (name,) = set(self.outbox()) - self.seen
++        old_token = self.outbox()[name]["body"].split("token=")[1].split()[0]
++        self.new_mail()
++        self.call("PATCH", f"/members/{ann_id}", self.boss, {"email": "anne@club.example"})
++        self.refused("not_logged_in", "POST", "/login", "", {"token": old_token})
++        self.call("POST", "/login/request", body={"email": "ann@club.example"})
++        self.assertEqual(self.new_mail(), [])
++        self.login("anne@club.example")
++
++    def test_unsent_mail_follows_the_new_address(self):
++        sent, down = [], [True]
++
++        def send(message):
++            if down[0]:
++                raise OSError("mail is down")
++            sent.append((message["kind"], message["to"]))
++
++        sys.modules["flaky_mail"] = types.SimpleNamespace(send=send)
++        self.addCleanup(sys.modules.pop, "flaky_mail")
++        self.mail_sender = "flaky_mail"
++        self.start()
++        made = self.call("POST", "/members", self.boss,
++                         {"email": "ann@club.example", "name": "Ann"})
++        self.call("POST", "/login/request", body={"email": "ann@club.example"})
++        self.app.mailer.deliver_due()
++        self.call("PATCH", f"/members/{made['id']}", self.boss, {"email": "anne@club.example"})
++        down[0] = False
++        self.pass_time(NOW + timedelta(hours=1))
++        self.assertEqual(sent, [("welcome", "anne@club.example")])
++
++
+ class MailAndSettingsTests(Base):
+     def test_broken_template_falls_back_and_is_logged(self):
+         (self.templates / "welcome.txt").write_text("Subject: Hi\n\n$nonsense\n")

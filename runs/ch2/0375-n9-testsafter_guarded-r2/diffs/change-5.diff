@@ -1,0 +1,204 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index c0f33f1..81faaeb 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,11 @@
+-# Change 4: correct a member's details
++# Change 5: close sign-ups before the start
+ 
+-People change phone and email address. Today the only way is to remove and add them again.
++Some clubs need the final numbers the night before.
+ 
+-- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
+-- Each value is checked as it is when a member is added. An email address that another member
+-  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
+-  plain `message`. A member may keep their own address, written differently.
+-- A member who does not exist, or has been removed, answers 404.
+-- After a change of address, login links go to the new address and the old address can no
+-  longer be used to log in. The member's bookings stay as they are.
++- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
++  default is 0, which means sign-ups stay open until the trip starts, as now.
++- When it is above 0, a sign-up made less than that many hours before the trip starts is
++  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
++  offered place.
++- A value that is not a number, or is below 0, stops the server from starting, like a mistake
++  in any other setting.
+diff --git a/README.md b/README.md
+index 608a24d..e05a5c6 100644
+--- a/README.md
++++ b/README.md
+@@ -21,6 +21,9 @@ The back end for trip sign-ups. Python 3.9 or later, standard library only.
+ ## Looking after it
+ 
+ - Settings are in `DATA_DIR/config.json`, written on first start. Restart after changing them.
++- `signup_closes_hours` (default 0: open until the start) stops new sign-ups and new guests that
++  many hours before a trip, organisers' sign-ups included. Dropping out, accepting an offered
++  place and moving up from the waiting list carry on.
+ - **Nothing alerts you if the server stops.** Check that `GET /health` answers, and read
+   `DATA_DIR/error.log`. Organisers should check `GET /mail/failures` now and then.
+ - **There are no backups.** Copy `DATA_DIR` regularly. After restoring an old copy, recent
+diff --git a/club/booking.py b/club/booking.py
+index ffe1efd..2a565cd 100644
+--- a/club/booking.py
++++ b/club/booking.py
+@@ -100,6 +100,14 @@ def check_open(trip, now):
+         raise Refused("trip_started", "This trip has already started.")
+ 
+ 
++def check_signups_open(app, trip, now):
++    """Refuse once the start is nearer than `signup_closes_hours` (0: never early)."""
++    seconds_left = (clock.parse(trip["starts_at"]) - now).total_seconds()
++    # Compared as numbers: a very large setting would overflow a timedelta.
++    if seconds_left < app.settings["signup_closes_hours"] * 3600:
++        raise Refused("signups_closed", "Sign-ups for this trip have closed.")
++
++
+ def guest_line(guest_name):
+     return f"Your guest {guest_name} is included." if guest_name else ""
+ 
+@@ -110,6 +118,9 @@ def sign_up(app, conn, trip_id, member_id, guest_name, actor_id, now):
+     signup = get_signup(conn, trip_id, member_id)
+     if guest_name and app.settings["guest_limit"] < 1:
+         raise Refused("guest_limit", "Guests cannot be brought on trips.")
++    # A new booking or a new guest adds to the numbers. Repeating a sign-up does not.
++    if signup is None or (guest_name and not signup["guest_name"]):
++        check_signups_open(app, trip, now)
+ 
+     if signup is None:
+         needed = 2 if guest_name else 1
+diff --git a/club/config.py b/club/config.py
+index d62672c..b4d54a7 100644
+--- a/club/config.py
++++ b/club/config.py
+@@ -1,6 +1,7 @@
+ """The club's settings, kept in DATA_DIR/config.json and read once at start."""
+ 
+ import json
++import math
+ import re
+ from zoneinfo import ZoneInfo
+ 
+@@ -19,6 +20,7 @@ DEFAULTS = {
+     "session_days": 90,
+     "login_links_per_hour": 3,
+     "mail_retry_hours": 24,
++    "signup_closes_hours": 0,
+ }
+ 
+ # Smallest and largest value of each whole-number setting.
+@@ -60,6 +62,11 @@ def load(data_dir):
+         value = settings[name]
+         if type(value) is not int or not low <= value <= high:
+             raise ConfigError(f"{path}: {name} must be a whole number from {low} to {high}")
++    closes = settings["signup_closes_hours"]
++    # JSON as Python reads it allows NaN and Infinity, which are not numbers of hours.
++    if (type(closes) not in (int, float) or closes < 0
++            or (type(closes) is float and not math.isfinite(closes))):
++        raise ConfigError(f"{path}: signup_closes_hours must be a number, 0 or more")
+     contact = settings["club_contact"]
+     if contact is not None and not (isinstance(contact, str) and EMAIL_PATTERN.match(contact)):
+         raise ConfigError(f"{path}: club_contact must be an email address or null")
+diff --git a/club/errors.py b/club/errors.py
+index eea0a7b..e04986e 100644
+--- a/club/errors.py
++++ b/club/errors.py
+@@ -9,6 +9,7 @@ STATUS = {
+     "last_organiser": 409,
+     "trip_started": 409,
+     "trip_cancelled": 409,
++    "signups_closed": 409,
+     "no_room_for_guest": 409,
+     "guest_limit": 409,
+     "not_waiting": 409,
+diff --git a/tests/test_service.py b/tests/test_service.py
+index c6c031d..c4f5870 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -496,6 +496,87 @@ class ChangeDetailsTests(Base):
+         self.assertEqual(sent, [("welcome", "anne@club.example")])
+ 
+ 
++class SignupClosingTests(Base):
++    CLOSES = START - timedelta(hours=36)
++
++    def configure(self, value):
++        (self.data / "config.json").write_text(json.dumps({"signup_closes_hours": value}))
++        self.start()
++
++    def test_open_until_the_start_by_default(self):
++        trip = self.trip()
++        _, ann = self.member("ann")
++        self.set_now(START - timedelta(seconds=1))
++        self.assertEqual(self.call("POST", trip + "/signup", ann), {"status": "going"})
++
++    def test_refused_only_when_less_than_that_long_before_the_start(self):
++        self.configure(36)
++        trip = self.trip(places=5)
++        _, ann = self.member("ann")
++        bob_id, bob = self.member("bob")
++        self.set_now(self.CLOSES)
++        self.assertEqual(self.call("POST", trip + "/signup", ann), {"status": "going"})
++        self.set_now(self.CLOSES + timedelta(seconds=1))
++        self.new_mail()
++        self.refused("signups_closed", "POST", trip + "/signup", bob)
++        self.refused("signups_closed", "POST", trip + "/signup", self.boss, {"member_id": bob_id})
++        self.assertEqual(self.call("GET", trip, ann)["places_taken"], 1)
++        self.assertEqual(self.new_mail(), [])
++        self.set_now(START)
++        self.refused("trip_started", "POST", trip + "/signup", bob)
++
++    def test_repeating_is_harmless_but_a_guest_cannot_be_added(self):
++        self.configure(36)
++        trip = self.trip(places=5)
++        _, ann = self.member("ann")
++        _, bob = self.member("bob")
++        self.call("POST", trip + "/signup", ann)
++        self.call("POST", trip + "/signup", bob, {"guest_name": "Guy"})
++        self.set_now(self.CLOSES + timedelta(hours=1))
++        self.assertEqual(self.call("POST", trip + "/signup", ann), {"status": "going"})
++        self.assertEqual(self.call("POST", trip + "/signup", bob, {"guest_name": "guy"}),
++                         {"status": "going"})
++        self.refused("signups_closed", "POST", trip + "/signup", ann, {"guest_name": "Gil"})
++        self.assertEqual(self.call("GET", trip, ann)["places_taken"], 3)
++
++    def test_dropping_out_and_accepting_still_work(self):
++        self.configure(36)
++        trip = self.trip()
++        _, ann = self.member("ann")
++        _, bob = self.member("bob")
++        self.call("POST", trip + "/signup", ann)
++        self.call("POST", trip + "/signup", bob)
++        self.set_now(START - timedelta(hours=12))
++        self.assertEqual(self.call("POST", trip + "/dropout", ann), {"status": "not_going"})
++        self.assertEqual(self.call("POST", trip + "/accept", bob), {"status": "going"})
++
++    def test_waiting_list_still_moves_up(self):
++        self.configure(36)
++        trip = self.trip()
++        _, ann = self.member("ann")
++        _, bob = self.member("bob")
++        self.call("POST", trip + "/signup", ann)
++        self.call("POST", trip + "/signup", bob)
++        self.set_now(START - timedelta(hours=30))
++        self.call("POST", trip + "/dropout", ann)
++        self.assertEqual(self.call("GET", trip, bob)["me"], {"status": "going"})
++
++    def test_fractions_and_very_large_numbers_are_accepted(self):
++        _, ann = self.member("ann")
++        trip = self.trip()
++        self.configure(10**400)
++        self.refused("signups_closed", "POST", trip + "/signup", ann)
++        self.configure(1.5)
++        self.set_now(START - timedelta(hours=1.5))
++        self.assertEqual(self.call("POST", trip + "/signup", ann), {"status": "going"})
++
++    def test_bad_value_stops_the_start(self):
++        for value in (-1, -0.5, "12", None, True, [], float("nan"), float("inf")):
++            with self.subTest(value=value):
++                with self.assertRaisesRegex(ConfigError, "signup_closes_hours"):
++                    self.configure(value)
++
++
+ class MailAndSettingsTests(Base):
+     def test_broken_template_falls_back_and_is_logged(self):
+         (self.templates / "welcome.txt").write_text("Subject: Hi\n\n$nonsense\n")

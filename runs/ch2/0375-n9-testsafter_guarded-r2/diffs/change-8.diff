@@ -1,0 +1,129 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index d80ada7..37c6f43 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,10 @@
+-# Change 7: put a cancelled trip back on
++# Change 8: a few numbers for the committee
+ 
+-A trip cancelled for weather is sometimes back on the next day.
++The committee asks the organisers the same questions every month.
+ 
+-- `POST /trips/{id}/reopen`, organisers only. Answers 200.
+-- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
+-  was booked when it was cancelled is booked as before, going or waiting, in the same order.
+-- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
+-  wording lives with the other emails.
+-- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
+-- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
++- `GET /stats`, organisers only (members get 403). Answers 200 with:
++  - `members`: how many members the club has now (removed members are not counted);
++  - `upcoming_trips`: how many trips have not started and are not cancelled;
++  - `places`: the places on those trips, added up;
++  - `places_taken`: the places taken on those trips, added up, guests included;
++  - `waiting`: how many bookings are waiting on those trips.
+diff --git a/README.md b/README.md
+index 74ce0f1..4280c7f 100644
+--- a/README.md
++++ b/README.md
+@@ -46,6 +46,9 @@ is then retried. Set a network timeout: a call that never returns holds up all l
+ 
+ - `POST /logout`, `POST /logout/all`, `GET /me`
+ - `GET /me/trips`: the caller's upcoming, uncancelled bookings, soonest first
++- `GET /stats` (organisers): `members` (current ones, organisers included), and for trips not
++  yet started or cancelled, `upcoming_trips`, `places`, `places_taken` (guests included) and
++  `waiting` (bookings, so a member with a guest counts once)
+ - `GET /members`, `PATCH /members/{id}` (`name`, `phone`, `email`, `organiser`, `hidden`),
+   `POST /members/{id}/erase`
+ - `POST /trips/{id}/reopen` (organisers) puts a cancelled trip back on with its bookings, and
+diff --git a/club/api.py b/club/api.py
+index 059538a..1080979 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -174,6 +174,11 @@ def accept(r, trip_id):
+     return 200, booking.accept(r.app, r.conn, trip_id, r.target_member(), r.user["id"], r.now)
+ 
+ 
++@route("GET", "/stats", "organiser")
++def stats(r):
++    return 200, trips.stats(r.conn, r.now)
++
++
+ @route("GET", "/log", "organiser")
+ def read_log(r):
+     return 200, {"log": members.log_entries(r.conn)}
+diff --git a/club/trips.py b/club/trips.py
+index 1aea2c6..863455b 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -223,6 +223,19 @@ def listing(app, conn, viewer, include_past, now):
+     return [show(app, conn, trip, viewer, now) for trip in rows]
+ 
+ 
++def stats(conn, now):
++    """The committee's numbers: current members, and upcoming uncancelled trips."""
++    rows = all_rows(conn, "SELECT * FROM trips WHERE cancelled = 0 AND starts_at > ?",
++                    clock.stamp(now))
++    return {
++        "members": one(conn, "SELECT COUNT(*) FROM members WHERE active = 1")[0],
++        "upcoming_trips": len(rows),
++        "places": sum(trip["places"] for trip in rows),
++        "places_taken": sum(booking.places_taken(conn, trip["id"]) for trip in rows),
++        "waiting": sum(len(booking.waiting_list(conn, trip["id"])) for trip in rows),
++    }
++
++
+ def booked(app, conn, member_id, now):
+     """Upcoming, uncancelled trips the member has a booking on, soonest first."""
+     rows = all_rows(
+diff --git a/tests/test_service.py b/tests/test_service.py
+index e3d0ca1..8cdbc1c 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -601,6 +601,46 @@ class MyTripsTests(Base):
+         self.refused("not_logged_in", "GET", "/me/trips")
+ 
+ 
++class StatsTests(Base):
++    def stats(self):
++        return self.call("GET", "/stats", self.boss)
++
++    def test_empty_club_has_only_the_first_organiser(self):
++        self.assertEqual(self.stats(), {
++            "members": 1, "upcoming_trips": 0, "places": 0, "places_taken": 0, "waiting": 0})
++
++    def test_counts_guests_as_places_and_waiting_as_bookings(self):
++        first = self.trip(places=2)
++        second = self.trip(places=5, start=START + timedelta(days=1))
++        _, ann = self.member("ann")
++        _, bob = self.member("bob")
++        self.call("POST", first + "/signup", ann, {"guest_name": "Guy"})
++        self.call("POST", first + "/signup", bob, {"guest_name": "Gal"})
++        self.call("POST", second + "/signup", ann)
++        self.assertEqual(self.stats(), {
++            "members": 3, "upcoming_trips": 2, "places": 7, "places_taken": 3, "waiting": 1})
++
++    def test_leaves_out_cancelled_and_started_trips_and_removed_members(self):
++        cancelled = self.trip(places=1)
++        started = self.trip(places=1, start=NOW + timedelta(days=1))
++        ann_id, ann = self.member("ann")
++        bob_id, bob = self.member("bob")
++        for trip in (cancelled, started):
++            self.call("POST", trip + "/signup", ann)
++            self.call("POST", trip + "/signup", bob)
++        self.call("POST", cancelled + "/cancel", self.boss)
++        self.set_now(NOW + timedelta(days=1))  # starting this very moment
++        self.call("DELETE", f"/members/{ann_id}", self.boss)
++        self.call("POST", f"/members/{bob_id}/erase", self.boss)
++        self.assertEqual(self.stats(), {
++            "members": 1, "upcoming_trips": 0, "places": 0, "places_taken": 0, "waiting": 0})
++
++    def test_organisers_only(self):
++        _, ann = self.member("ann")
++        self.refused("not_allowed", "GET", "/stats", ann)
++        self.refused("not_logged_in", "GET", "/stats")
++
++
+ class ChangeDetailsTests(Base):
+     def test_organiser_corrects_details_and_bookings_stay(self):
+         trip = self.trip()

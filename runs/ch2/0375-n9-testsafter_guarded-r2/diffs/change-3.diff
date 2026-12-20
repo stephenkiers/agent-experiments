@@ -1,0 +1,166 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index f5c8b17..608a24d 100644
+--- a/README.md
++++ b/README.md
+@@ -42,6 +42,7 @@ is then retried. Set a network timeout: a call that never returns holds up all l
+ ## Beyond CONTRACT.md
+ 
+ - `POST /logout`, `POST /logout/all`, `GET /me`
++- `GET /me/trips`: the caller's upcoming, uncancelled bookings, soonest first
+ - `GET /members`, `PATCH /members/{id}` (`name`, `phone`, `email`, `organiser`, `hidden`),
+   `POST /members/{id}/erase`
+ - `POST /trips/{id}/copy` (organisers) with `{"starts_at": ...}` makes a new trip with the same
+diff --git a/club/api.py b/club/api.py
+index aa72c65..cc63118 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -80,6 +80,11 @@ def me(r):
+                  "phone": u["phone"], "organiser": bool(u["organiser"])}
+ 
+ 
++@route("GET", "/me/trips")
++def my_trips(r):
++    return 200, {"trips": trips.booked(r.app, r.conn, r.user["id"], r.now)}
++
++
+ @route("GET", "/members", "organiser")
+ def list_members(r):
+     return 200, {"members": members.listing(r.conn)}
+diff --git a/club/trips.py b/club/trips.py
+index ff42632..88d726a 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -132,6 +132,18 @@ def short_name(name):
+     return words[0] if len(words) == 1 else f"{words[0]} {words[-1][0].upper()}."
+ 
+ 
++def my_state(app, conn, trip, signup, now):
++    """The caller's own standing on a trip, given their booking or None."""
++    if signup is None:
++        return {"status": "none"}
++    state = {"status": signup["status"]}
++    if signup["status"] == "waiting":
++        state["position"] = booking.position(conn, signup)
++        if booking.can_accept(app, conn, trip, signup, now):
++            state["status"] = "offered"
++    return state
++
++
+ def show(app, conn, trip, viewer, now, detail=False):
+     """A trip as `viewer` may see it. `detail` adds the lists of people."""
+     signups = all_rows(
+@@ -140,13 +152,7 @@ def show(app, conn, trip, viewer, now, detail=False):
+         " JOIN members m ON m.id = s.member_id WHERE s.trip_id = ? ORDER BY s.seq", trip["id"])
+     going = [s for s in signups if s["status"] == "going"]
+     mine = next((s for s in signups if s["member_id"] == viewer["id"]), None)
+-    me = {"status": "none"}
+-    if mine is not None:
+-        me["status"] = mine["status"]
+-        if mine["status"] == "waiting":
+-            me["position"] = booking.position(conn, mine)
+-            if booking.can_accept(app, conn, trip, mine, now):
+-                me["status"] = "offered"
++    me = my_state(app, conn, trip, mine, now)
+     view = {
+         "id": trip["id"], "title": trip["title"], "starts_at": trip["starts_at"],
+         "places": trip["places"], "places_taken": sum(booking.size(s) for s in going),
+@@ -176,3 +182,18 @@ def listing(app, conn, viewer, include_past, now):
+     since = "" if include_past else clock.stamp(now)
+     rows = all_rows(conn, "SELECT * FROM trips WHERE starts_at > ? ORDER BY starts_at, id", since)
+     return [show(app, conn, trip, viewer, now) for trip in rows]
++
++
++def booked(app, conn, member_id, now):
++    """Upcoming, uncancelled trips the member has a booking on, soonest first."""
++    rows = all_rows(
++        conn,
++        "SELECT t.* FROM trips t JOIN signups s ON s.trip_id = t.id"
++        " WHERE s.member_id = ? AND t.cancelled = 0 AND t.starts_at > ?"
++        " ORDER BY t.starts_at, t.id", member_id, clock.stamp(now))
++    return [
++        {"id": trip["id"], "title": trip["title"], "starts_at": trip["starts_at"],
++         "meeting_point": trip["meeting_point"],
++         **my_state(app, conn, trip, booking.get_signup(conn, trip["id"], member_id), now)}
++        for trip in rows
++    ]
+diff --git a/tests/test_service.py b/tests/test_service.py
+index fb611b7..1d4af59 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -383,6 +383,53 @@ class HttpTests(Base):
+             self.assertEqual((status, reply["error"]), expected)
+ 
+ 
++class MyTripsTests(Base):
++    def mine(self, session):
++        return self.call("GET", "/me/trips", session)["trips"]
++
++    def test_lists_only_own_upcoming_uncancelled_trips_soonest_first(self):
++        _, ann = self.member("ann")
++        _, bob = self.member("bob")
++        later = self.trip(start=START + timedelta(days=1))
++        sooner = self.trip()
++        cancelled = self.trip()
++        dropped = self.trip()
++        others = self.trip()
++        for trip in (later, sooner, cancelled, dropped):
++            self.call("POST", trip + "/signup", ann)
++        self.call("POST", others + "/signup", bob)
++        self.call("POST", cancelled + "/cancel", self.boss)
++        self.call("POST", dropped + "/dropout", ann)
++
++        first, second = self.mine(ann)
++        self.assertEqual(first, {
++            "id": int(sooner.rsplit("/", 1)[1]), "title": "Hill walk",
++            "starts_at": clock.stamp(START), "meeting_point": "", "status": "going"})
++        self.assertEqual(second["id"], int(later.rsplit("/", 1)[1]))
++        self.assertEqual(self.mine(self.boss), [])
++
++        self.set_now(START)  # a trip starting this very moment has started
++        self.assertEqual([t["id"] for t in self.mine(ann)], [second["id"]])
++
++    def test_waiting_and_offered_entries_have_a_position(self):
++        trip = self.trip()
++        _, ann = self.member("ann")
++        _, bob = self.member("bob")
++        _, cat = self.member("cat")
++        for session in (ann, bob, cat):
++            self.call("POST", trip + "/signup", session)
++        (entry,) = self.mine(cat)
++        self.assertEqual((entry["status"], entry["position"]), ("waiting", 2))
++
++        self.set_now(START - timedelta(hours=12))
++        self.call("POST", trip + "/dropout", ann)
++        (entry,) = self.mine(cat)
++        self.assertEqual((entry["status"], entry["position"]), ("offered", 2))
++
++    def test_needs_a_login(self):
++        self.refused("not_logged_in", "GET", "/me/trips")
++
++
+ class MailAndSettingsTests(Base):
+     def test_broken_template_falls_back_and_is_logged(self):
+         (self.templates / "welcome.txt").write_text("Subject: Hi\n\n$nonsense\n")

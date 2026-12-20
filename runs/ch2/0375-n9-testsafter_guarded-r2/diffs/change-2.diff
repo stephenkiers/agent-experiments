@@ -1,0 +1,149 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index f61f6b8..150d8be 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 1: a meeting point for each trip
++# Change 2: copy a trip
+ 
+-Organisers want to say where a walk meets, for example "Car park by the church".
++Many walks repeat. Organisers want to set up the next one from the last one.
+ 
+-- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
+-- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
+-  that is not text, or is too long, is refused with a 4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
+-- `GET /export` carries it. An export file made before this change must still load with
+-  `IMPORT_FILE`; its trips simply have no meeting point.
++- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
++  `{"id": <the new trip>}`.
++- The new trip has the same title, places, meeting point and contacts as the one copied, and
++  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
++- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
++  `message`. Copying a trip that does not exist answers 404.
+diff --git a/README.md b/README.md
+index d5f9914..f5c8b17 100644
+--- a/README.md
++++ b/README.md
+@@ -44,6 +44,8 @@ is then retried. Set a network timeout: a call that never returns holds up all l
+ - `POST /logout`, `POST /logout/all`, `GET /me`
+ - `GET /members`, `PATCH /members/{id}` (`name`, `phone`, `email`, `organiser`, `hidden`),
+   `POST /members/{id}/erase`
++- `POST /trips/{id}/copy` (organisers) with `{"starts_at": ...}` makes a new trip with the same
++  title, places, meeting point, description and contacts, and nobody booked on it.
+ - `POST /trips/{id}/accept`, `GET /trips?past=true`, `GET /log`, `GET /mail/failures`
+ - Trips also take `meeting_point` (one line, up to 200 characters; `""` clears it), `description`
+   and, on change, `contacts`.
+diff --git a/club/api.py b/club/api.py
+index 8974cf3..aa72c65 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -137,6 +137,11 @@ def cancel_trip(r, trip_id):
+     return 200, {}
+ 
+ 
++@route("POST", "/trips/{id}/copy", "organiser")
++def copy_trip(r, trip_id):
++    return 201, {"id": trips.copy(r.conn, trip_id, r.body, r.user["id"], r.now)}
++
++
+ @route("POST", "/trips/{id}/signup")
+ def signup(r, trip_id):
+     guest = r.body.get("guest_name")
+diff --git a/club/trips.py b/club/trips.py
+index 2f1c3b3..ff42632 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -70,6 +70,21 @@ def create(app, conn, body, actor_id, now):
+     return trip_id
+ 
+ 
++def copy(conn, trip_id, body, actor_id, now):
++    """A new trip like an old one, at a new time, with nobody booked on it."""
++    old = booking.get_trip(conn, trip_id)
++    if "starts_at" not in body:
++        raise bad("A trip needs a starts_at.")
++    new_id = conn.execute(
++        "INSERT INTO trips (title, starts_at, places, meeting_point, description)"
++        " VALUES (?,?,?,?,?)",
++        (old["title"], clean_start(body["starts_at"], now), old["places"],
++         old["meeting_point"], old["description"])).lastrowid
++    set_contacts(conn, new_id, [row["id"] for row in notify.contact_rows(conn, trip_id)])
++    booking.record(conn, now, actor_id, "trip_created", trip_id=new_id)
++    return new_id
++
++
+ def change(app, conn, trip_id, body, actor_id, now):
+     old = booking.get_trip(conn, trip_id)
+     booking.check_open(old, now)
+diff --git a/tests/test_service.py b/tests/test_service.py
+index c10ada7..fb611b7 100644
+--- a/tests/test_service.py
++++ b/tests/test_service.py
+@@ -205,6 +205,66 @@ class MeetingPointTests(Base):
+         self.assertEqual(self.points(trip), ("Station",) * 2)
+ 
+ 
++class CopyTripTests(Base):
++    def copy(self, trip, start=START + timedelta(days=7)):
++        made = self.call("POST", trip + "/copy", self.boss, {"starts_at": clock.stamp(start)})
++        return f"/trips/{made['id']}"
++
++    def view(self, trip):
++        return self.call("GET", trip, self.boss)
++
++    def test_details_are_copied_and_bookings_are_not(self):
++        other = self.call("POST", "/members", self.boss, {
++            "email": "lee@club.example", "name": "Lee", "organiser": True})["id"]
++        trip = self.trip(places=1)
++        self.call("PATCH", trip, self.boss, {
++            "meeting_point": "Station", "description": "Bring lunch", "contacts": [other]})
++        _, ann = self.member("ann")
++        _, bob = self.member("bob")
++        self.call("POST", trip + "/signup", ann)
++        self.call("POST", trip + "/signup", bob)
++        before = self.view(trip)
++        self.new_mail()
++
++        new = self.copy(trip)
++        copied = self.view(new)
++        for field in ("title", "places", "meeting_point", "description", "contacts"):
++            self.assertEqual(copied[field], before[field], field)
++        self.assertEqual(copied["contacts"], [other])
++        self.assertEqual(copied["starts_at"], clock.stamp(START + timedelta(days=7)))
++        self.assertEqual(
++            (copied["places_taken"], copied["going"], copied["waiting"]), (0, [], []))
++        self.assertEqual(self.view(trip), before)
++        self.assertEqual(self.new_mail(), [])
++        entry = self.call("GET", "/log", self.boss)["log"][-1]
++        self.assertEqual((entry["action"], entry["by"], entry["trip_id"]),
++                         ("trip_created", "boss@club.example", copied["id"]))
++        self.assertEqual(self.call("POST", new + "/signup", bob), {"status": "going"})
++
++    def test_copy_of_a_cancelled_or_past_trip_is_open(self):
++        cancelled = self.trip()
++        self.call("POST", cancelled + "/cancel", self.boss, {"reason": "Flood"})
++        copied = self.view(self.copy(cancelled))
++        self.assertEqual((copied["cancelled"], copied["cancel_reason"]), (False, None))
++        past = self.trip()
++        self.pass_time(START + timedelta(days=1))
++        self.assertEqual(self.view(self.copy(past))["title"], "Hill walk")
++
++    def test_refusals_create_nothing(self):
++        trip = self.trip()
++        _, ann = self.member("ann")
++        later = {"starts_at": clock.stamp(START)}
++        for body in ({}, {"starts_at": None}, {"starts_at": "soon"},
++                     {"starts_at": clock.stamp(NOW)},
++                     {"starts_at": clock.stamp(NOW - timedelta(days=1))}):
++            with self.subTest(body=body):
++                self.refused("bad_request", "POST", trip + "/copy", self.boss, body)
++        self.refused("not_found", "POST", "/trips/999/copy", self.boss, later)
++        self.refused("not_allowed", "POST", trip + "/copy", ann, later)
++        self.refused("not_logged_in", "POST", trip + "/copy", "", later)
++        self.assertEqual(len(self.call("GET", "/trips?past=true", self.boss)["trips"]), 1)
++
++
+ class ReminderTests(Base):
+     def test_sent_at_nine_club_time_once_even_after_restart(self):
+         trip = self.trip()
