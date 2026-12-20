@@ -1,0 +1,163 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index 311bb72..8fd1ed4 100644
+--- a/README.md
++++ b/README.md
+@@ -68,8 +68,11 @@ file is broken, the original wording (`club/default_templates/`) is sent and `er
+ | `POST /trips/{id}/accept` | member | Take an offered or late free place. |
+ | `DELETE /trips/{id}/guest` | member | Remove only the guest. |
+ | `GET /trips?past=true` | logged in | Include past trips. |
++| `GET /me/trips` | logged in | The caller's own bookings on trips not yet started or cancelled, soonest first. |
+ | `GET /log`, `GET /mail/failures` | organiser | History, and unsent email. |
+ 
++- `GET /me/trips` replies `{"trips": [...]}`, each with `id`, `title`, `starts_at`, `meeting_point` and
++  `status` (`going`, `waiting` or `offered`). Unless `going`, it also has `position` in the waiting list.
+ - `POST /trips/{id}/copy` (organisers), body `{"starts_at": ...}`, sets up a new trip like that one and
+   replies 201 `{"id": ...}`. Title, description, places, meeting point and contacts are copied;
+   bookings and cancellation are not. Past and cancelled trips can be copied. It sends no email.
+diff --git a/club/trips.py b/club/trips.py
+index 6393355..d474105 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -182,6 +182,23 @@ def _me(ctx, trip, member_id):
+     return me
+ 
+ 
++def mine(ctx, viewer):
++    """The trips still to come that the viewer is booked on, soonest first."""
++    rows = ctx.all(
++        """SELECT t.* FROM trips t JOIN bookings b ON b.trip_id = t.id
++           WHERE b.member_id = ? AND t.cancelled = 0 AND t.starts_at > ?
++           ORDER BY t.starts_at, t.id""", viewer["id"], times.store(ctx.now))
++    found = []
++    for trip in rows:
++        entry = {name: trip[name] for name in ("id", "title", "starts_at", "meeting_point")}
++        entry["status"] = _me(ctx, trip, viewer["id"])["status"]
++        if entry["status"] != "going":  # "offered" is still in the queue
++            booking = bookings.get_booking(ctx, trip["id"], viewer["id"])
++            entry["position"] = bookings.position(ctx, booking)
++        found.append(entry)
++    return {"trips": found}
++
++
+ def detail(ctx, viewer, trip_id):
+     trip = bookings.get_trip(ctx, trip_id)
+     view = _summary(ctx, viewer, trip)
+diff --git a/club/web.py b/club/web.py
+index c56be84..ef69678 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -97,6 +97,11 @@ def erase_member(call, member_id):
+     return 200, {}
+ 
+ 
++@route("GET", "/me/trips")
++def my_trips(call):
++    return 200, trips.mine(call.ctx, call.user)
++
++
+ @route("GET", "/trips")
+ def list_trips(call):
+     include_past = call.query.get("past", [""])[0].lower() == "true"
+diff --git a/tests/test_my_trips.py b/tests/test_my_trips.py
+new file mode 100644
+index 0000000..6b42f44
+--- /dev/null
++++ b/tests/test_my_trips.py
+@@ -0,0 +1,74 @@
++import unittest
++
++from support import LATE, TRIP_STARTS, ServerTest
++
++
++class MyTrips(ServerTest):
++    def mine(self, who):
++        return self.ok("GET", "/me/trips", who[1])["trips"]
++
++    def summary(self, who):
++        return [(t["id"], t["status"], t.get("position")) for t in self.mine(who)]
++
++    def test_own_bookings_soonest_first(self):
++        mary, sam = self.member("Mary Jones"), self.member("Sam Taylor")
++        later = self.trip(starts_at="2027-06-01T08:00:00Z")
++        soon = self.trip()
++        self.trip()  # nobody books this one
++        self.assertEqual(self.mine(mary), [])
++        self.signup(later, mary)
++        self.signup(soon, sam)
++        self.signup(soon, mary)
++        self.ok("PATCH", f"/trips/{soon}", self.chief, {"meeting_point": "Station"})
++        self.assertEqual(self.mine(mary), [
++            {"id": soon, "title": "Ridge walk", "starts_at": TRIP_STARTS,
++             "meeting_point": "Station", "status": "waiting", "position": 1},
++            {"id": later, "title": "Ridge walk", "starts_at": "2027-06-01T08:00:00Z",
++             "meeting_point": "", "status": "going"}])
++        self.assertEqual(self.summary(sam), [(soon, "going", None)])
++
++    def test_cancelled_started_and_dropped_trips_are_left_out(self):
++        mary = self.member("Mary Jones")
++        started, cancelled, dropped = self.trip(), self.trip(), self.trip()
++        kept = self.trip(starts_at="2027-06-01T08:00:00Z")
++        for trip in (started, cancelled, dropped, kept):
++            self.signup(trip, mary)
++        self.ok("POST", f"/trips/{cancelled}/cancel", self.chief)
++        self.drop(dropped, mary)
++        self.assertEqual([t["id"] for t in self.mine(mary)], [started, kept])
++        self.clock(TRIP_STARTS)
++        self.assertEqual([t["id"] for t in self.mine(mary)], [kept])
++
++    def test_offer_keeps_its_place_in_the_queue(self):
++        people = [self.member(name) for name in ("Ann A", "Bob B", "Cat C", "Dan D")]
++        ann, bob, cat, dan = people
++        trip = self.trip(places=2)
++        self.signup(trip, ann)
++        self.signup(trip, bob)
++        self.signup(trip, cat, guest="Gus")
++        self.signup(trip, dan, guest="Gil")
++        self.drop(trip, ann)
++        self.assertEqual(self.summary(cat), [(trip, "offered", 1)])
++        self.assertEqual(self.summary(dan), [(trip, "waiting", 2)])
++        self.clock("2027-05-02T13:00:00Z")  # Cat's offer has run out
++        self.assertEqual(self.summary(cat), [(trip, "waiting", 1)])
++        self.assertEqual(self.summary(dan), [(trip, "offered", 2)])
++
++    def test_late_free_place_is_offered_to_everyone_waiting(self):
++        ann, bob, cat = (self.member(n) for n in ("Ann A", "Bob B", "Cat C"))
++        trip = self.trip()
++        for who in (ann, bob, cat):
++            self.signup(trip, who)
++        self.clock(LATE)
++        self.drop(trip, ann)
++        self.assertEqual(self.summary(bob), [(trip, "offered", 1)])
++        self.assertEqual(self.summary(cat), [(trip, "offered", 2)])
++
++    def test_login_is_needed(self):
++        status, reply = self.call("GET", "/me/trips")
++        self.assertEqual(status, 401)
++        self.assertIn("message", reply)
++
++
++if __name__ == "__main__":
++    unittest.main()
