@@ -9,6 +9,7 @@ has. Set BENCH_EXP, BENCH_CAP and BENCH_LEDGER as for harness/big1p.py."""
 import json, shutil, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent / "ch2"))
 import common as c
 import slop
 import stage2
