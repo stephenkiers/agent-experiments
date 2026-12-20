@@ -1,0 +1,195 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/README.md b/README.md
+index 7eb8fd0..d352cfe 100644
+--- a/README.md
++++ b/README.md
+@@ -32,7 +32,7 @@ emails may go out again.
+ | `POST /logout`, `POST /logout/all` | this device, or every device |
+ | `GET /me` | your own details |
+ | `GET /me/trips` | upcoming trips you are booked or waiting on, soonest first, with your `status` and, unless going, `position` |
+-| `GET /members`, `PATCH /members/{id}` | members may change only their own `name` and `phone`; organisers also `email`, `organiser`, `hidden` |
++| `GET /members`, `PATCH /members/{id}` | members may change only their own `name` and `phone`; organisers also `email`, `organiser`, `hidden`. A removed member is 404. A new address ends login links sent to the old one |
+ | `POST /members/{id}/erase` | remove and wipe personal details (emails already sent stay in the outbox) |
+ | `POST /trips/{id}/signup` | `guest_name`; organisers may pass `member_id` |
+ | `POST /trips/{id}/dropout` | `guest_only: true` removes just the guest |
+diff --git a/club/members.py b/club/members.py
+index eee8d94..ee1aab1 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -1,6 +1,6 @@
+ """The membership list."""
+ from . import accounts, bookings, fields
+-from .errors import Refused, bad
++from .errors import Refused
+ 
+ FORMER = "Former member"
+ 
+@@ -69,8 +69,8 @@ def change(ctx, member_id, body):
+     if not ctx.user["organiser"] and not (own and set(body) <= {"name", "phone"}):
+         raise Refused("not_allowed", "You can change only your own name and phone number.")
+     member = find(ctx, member_id)
+-    if member["erased"]:
+-        raise Refused("not_found", "That member's details have been erased.")
++    if not member["active"]:     # erased members are inactive too
++        raise Refused("not_found", "There is no such member.")
+     new = {}
+     if "name" in body:
+         new["name"] = fields.text(body, "name", required=True)
+@@ -84,8 +84,6 @@ def change(ctx, member_id, body):
+             raise Refused("duplicate_email", "There is already a record with that email address.")
+     if "organiser" in body:
+         new["organiser"] = fields.flag(body, "organiser")
+-        if new["organiser"] and not member["active"]:
+-            raise bad("A removed member can't be an organiser. Add them again first.")
+         if not new["organiser"]:
+             _keep_an_organiser(ctx, member)
+             ctx.run("DELETE FROM contacts WHERE member_id=?", member_id)
+@@ -94,6 +92,7 @@ def change(ctx, member_id, body):
+         ctx.run(f"UPDATE members SET {columns} WHERE id=?", *new.values(), member_id)
+         if "email_key" in new and new["email_key"] != member["email_key"]:
+             ctx.run("DELETE FROM login_tokens WHERE member_id=?", member_id)  # sent to the old one
++            ctx.run("DELETE FROM mail WHERE member_id=? AND kind='login'", member_id)  # unsent
+         ctx.record("member_changed", member_id)
+     return public(find(ctx, member_id))
+ 
+diff --git a/tests/test_correct_details.py b/tests/test_correct_details.py
+new file mode 100644
+index 0000000..cb2b16e
+--- /dev/null
++++ b/tests/test_correct_details.py
+@@ -0,0 +1,112 @@
++"""Change 4: correcting a member's details with PATCH /members/{id}."""
++from support import BOSS, ServerCase
++
++
++class CorrectDetails(ServerCase):
++    def patch(self, member_id, body, session=None):
++        return self.call("PATCH", f"/members/{member_id}", body, session or self.boss)
++
++    def record(self, member_id):
++        members = self.ok("GET", "/members", session=self.boss)["members"]
++        return next(m for m in members if m["id"] == member_id)
++
++    def test_organiser_corrects_each_detail(self):
++        ann = self.member("Ann")
++        status, _ = self.patch(ann.id, {"name": "  Ann  Jones ", "phone": "07700 900123",
++                                        "email": " Ann.Jones @example.com "})
++        self.assertEqual(status, 200)
++        got = self.record(ann.id)
++        self.assertEqual((got["name"], got["phone"], got["email"]),
++                         ("Ann Jones", "07700 900123", "Ann.Jones@example.com"))
++
++    def test_values_are_checked_as_when_adding(self):
++        ann = self.member("Ann")
++        before = self.record(ann.id)
++        for body in ({"name": " "}, {"name": 5}, {"phone": 5}, {"email": "nonsense"},
++                     {"email": None}, {"name": "New", "email": "nonsense"}):
++            self.refused("bad_request", "PATCH", f"/members/{ann.id}", body, self.boss)
++        self.assertEqual(self.record(ann.id), before)
++
++    def test_another_members_address_is_refused(self):
++        ann, bob = self.member("Ann"), self.member("Bob")
++        status, reply = self.patch(bob.id, {"email": " ANN@Example.com "})
++        self.assertEqual((status, reply["error"]), (409, "duplicate_email"))
++        self.assertTrue(reply["message"])
++        self.assertEqual(self.record(bob.id)["email"], bob.email)
++
++    def test_own_address_written_differently_keeps_links_working(self):
++        ann = self.member("Ann")
++        token = self.token(ann.email)
++        self.assertEqual(self.patch(ann.id, {"email": "Ann@Example.com"})[0], 200)
++        self.assertEqual(self.record(ann.id)["email"], "Ann@Example.com")
++        self.ok("POST", "/login", {"token": token})
++
++    def test_missing_member_is_not_found(self):
++        self.assertEqual(self.patch(999, {"name": "Nobody"})[0], 404)
++
++    def test_removed_member_is_not_found_and_unchanged(self):
++        ann = self.member("Ann")
++        self.ok("DELETE", f"/members/{ann.id}", session=self.boss)
++        before = self.record(ann.id)
++        for body in ({"name": "X"}, {"phone": "1"}, {"email": "x@example.com"},
++                     {"hidden": True}, {"organiser": True}, {}):
++            status, reply = self.patch(ann.id, body)
++            self.assertEqual((status, reply["error"]), (404, "not_found"), body)
++        self.assertEqual(self.record(ann.id), before)
++
++    def test_login_moves_to_the_new_address_and_bookings_stay(self):
++        ann, bob = self.member("Ann"), self.member("Bob")
++        t = self.trip(places=1)
++        self.signup(t, ann, guest_name=None)
++        self.signup(t, bob)
++        old_token = self.token(ann.email)
++        for person in (ann, bob):
++            self.patch(person.id, {"email": "new." + person.email})
++        self.refused("not_logged_in", "POST", "/login", {"token": old_token})
++        sent = len(self.mail(ann.email, "login"))
++        self.ok("POST", "/login/request", {"email": ann.email})
++        session = self.login("new." + ann.email)
++        self.assertEqual(len(self.mail(ann.email, "login")), sent)
++        self.assertEqual(self.view(t, session)["me"], {"status": "going"})
++        self.assertEqual(self.view(t, bob.session)["me"], {"status": "waiting", "position": 1})
++
++    def test_members_still_cannot_change_an_address(self):
++        ann = self.member("Ann")
++        self.refused("not_allowed", "PATCH", f"/members/{ann.id}",
++                     {"email": "me@example.com"}, ann.session)
++
++
++class UnsentLoginMail(ServerCase):
++    """A link still waiting to be sent must not go to the old address after the change."""
++    extra_env = {"MAIL_SENDER": "flaky_sender", "PYTHONPATH": ""}
++
++    def setUp(self):
++        import shutil, tempfile
++        from pathlib import Path
++        folder = Path(tempfile.mkdtemp())
++        self.addCleanup(shutil.rmtree, folder, True)
++        self.down = folder / "down"
++        (folder / "flaky_sender.py").write_text(
++            "import json, os, uuid\n"
++            "def send(message):\n"
++            f"    if os.path.exists({str(self.down)!r}):\n"
++            "        raise OSError('mail is down')\n"
++            "    path = os.path.join(os.environ['DATA_DIR'], 'outbox', uuid.uuid4().hex)\n"
++            "    os.makedirs(os.path.dirname(path), exist_ok=True)\n"
++            "    with open(path + '.tmp', 'w') as f:\n"
++            "        json.dump(message, f)\n"
++            "    os.replace(path + '.tmp', path + '.json')\n")
++        self.extra_env = {"MAIL_SENDER": "flaky_sender", "PYTHONPATH": str(folder)}
++        super().setUp()
++
++    def failures(self):
++        return self.ok("GET", "/mail/failures", session=self.boss)["failures"]
++
++    def test_queued_link_to_the_old_address_is_dropped(self):
++        ann = self.member("Ann")
++        self.down.touch()
++        self.ok("POST", "/login/request", {"email": ann.email})
++        self.pause()
++        self.assertEqual([f["to"] for f in self.failures()], [ann.email])
++        self.ok("PATCH", f"/members/{ann.id}", {"email": "new@example.com"}, self.boss)
++        self.assertEqual(self.failures(), [])

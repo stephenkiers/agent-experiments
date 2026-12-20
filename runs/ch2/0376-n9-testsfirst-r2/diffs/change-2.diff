@@ -1,0 +1,165 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index f61f6b8..150d8be 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 1: a meeting point for each trip
++# Change 2: copy a trip
+ 
+-Organisers want to say where a walk meets, for example "Car park by the church".
++Many walks repeat. Organisers want to set up the next one from the last one.
+ 
+-- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
+-- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
+-  that is not text, or is too long, is refused with a 4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
+-- `GET /export` carries it. An export file made before this change must still load with
+-  `IMPORT_FILE`; its trips simply have no meeting point.
++- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
++  `{"id": <the new trip>}`.
++- The new trip has the same title, places, meeting point and contacts as the one copied, and
++  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
++- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
++  `message`. Copying a trip that does not exist answers 404.
+diff --git a/README.md b/README.md
+index 575abff..c8d17d3 100644
+--- a/README.md
++++ b/README.md
+@@ -39,6 +39,7 @@ emails may go out again.
+ | `PATCH /trips/{id}` | also `meeting_point`, `description`, `contacts` (organiser ids) |
+ | `POST /trips`, `PATCH /trips/{id}` | `meeting_point`: one line, up to 200 characters; `""` clears it |
+ | `POST /trips/{id}/cancel` | optional `reason` |
++| `POST /trips/{id}/copy` | organisers; `starts_at`. New empty trip with the same title, places, meeting point, description and contacts |
+ | `GET /trips?past=true` | include past trips |
+ | `GET /log`, `GET /mail/failures` | organisers |
+ 
+diff --git a/club/app.py b/club/app.py
+index d24b196..efefe2d 100644
+--- a/club/app.py
++++ b/club/app.py
+@@ -57,6 +57,7 @@ ROUTES = [
+     ("GET", f"/trips/{ID}", MEMBER, lambda c, r: trips.show(c, r.id), 200),
+     ("PATCH", f"/trips/{ID}", ORGANISER, lambda c, r: trips.change(c, r.id, r.body), 200),
+     ("POST", f"/trips/{ID}/cancel", ORGANISER, lambda c, r: trips.cancel(c, r.id, r.body), 200),
++    ("POST", f"/trips/{ID}/copy", ORGANISER, lambda c, r: trips.copy(c, r.id, r.body), 201),
+     ("POST", f"/trips/{ID}/signup", MEMBER, lambda c, r: bookings.sign_up(c, r.id, r.body), 200),
+     ("POST", f"/trips/{ID}/dropout", MEMBER, lambda c, r: bookings.drop_out(c, r.id, r.body), 200),
+     ("POST", f"/trips/{ID}/accept", MEMBER, lambda c, r: bookings.accept(c, r.id, r.body), 200),
+diff --git a/club/trips.py b/club/trips.py
+index 99414be..2d87188 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -46,6 +46,20 @@ def create(ctx, body):
+     return {"id": trip_id}
+ 
+ 
++def copy(ctx, trip_id, body):
++    """A new trip like this one (even a past or cancelled one), with nobody booked on it."""
++    old = bookings.trip_row(ctx, trip_id)
++    if "starts_at" not in body:
++        raise bad("A copy needs a new start time: starts_at.")
++    new_id = ctx.run("INSERT INTO trips (title, starts_at, places, meeting_point, description) "
++                     "VALUES (?,?,?,?,?)", old["title"], _starts_at(ctx, body["starts_at"]),
++                     old["places"], old["meeting_point"], old["description"]).lastrowid
++    ctx.run("INSERT INTO contacts SELECT ?, member_id FROM contacts WHERE trip_id=?",
++            new_id, trip_id)
++    ctx.record("trip_created", trip_id=new_id)
++    return {"id": new_id}
++
++
+ def _set_contacts(ctx, trip_id, ids):
+     if not isinstance(ids, list) or not all(fields.is_id(i) for i in ids):
+         raise bad("contacts must be a list of organisers' member ids.")
+diff --git a/tests/test_copy_trip.py b/tests/test_copy_trip.py
+new file mode 100644
+index 0000000..22a2f8f
+--- /dev/null
++++ b/tests/test_copy_trip.py
+@@ -0,0 +1,87 @@
++from support import LATE, NOW, TRIP_AT, ServerCase
++
++NEXT = "2027-06-12T09:00:00Z"
++
++
++class CopyTrip(ServerCase):
++    def copy(self, t, starts_at=NEXT):
++        status, reply = self.call("POST", f"/trips/{t}/copy", {"starts_at": starts_at}, self.boss)
++        self.assertEqual(status, 201, reply)
++        self.assertEqual(list(reply), ["id"])
++        return reply["id"]
++
++    def count(self):
++        return len(self.ok("GET", "/trips?past=true", session=self.boss)["trips"])
++
++    def test_same_details_new_time(self):
++        ann = self.member("Ann", organiser=True)
++        t = self.trip(places=7)
++        self.ok("PATCH", f"/trips/{t}", {"meeting_point": "Station", "description": "8 miles",
++                "contacts": [ann.id]}, self.boss)
++        new = self.copy(t)
++        self.assertNotEqual(new, t)
++        got = self.view(new, self.boss)
++        self.assertEqual(
++            {k: got[k] for k in ("title", "starts_at", "places", "meeting_point",
++                                 "description", "contacts", "cancelled", "cancel_reason")},
++            {"title": "Ridge walk", "starts_at": NEXT, "places": 7, "meeting_point": "Station",
++             "description": "8 miles", "contacts": [ann.id], "cancelled": False,
++             "cancel_reason": None})
++        self.assertEqual(self.view(t, self.boss)["starts_at"], TRIP_AT)
++
++    def test_no_contacts_stays_no_contacts(self):
++        t = self.trip()
++        self.ok("PATCH", f"/trips/{t}", {"contacts": []}, self.boss)
++        self.assertEqual(self.view(self.copy(t), self.boss)["contacts"], [])
++
++    def test_nobody_is_booked_and_bookings_are_untouched(self):
++        ann, bob = self.member("Ann"), self.member("Bob")
++        t = self.trip(places=1)
++        self.signup(t, ann)
++        self.signup(t, bob)
++        new = self.copy(t)
++        got = self.view(new, self.boss)
++        self.assertEqual((got["places_taken"], got["going"], got["waiting"]), (0, [], []))
++        self.assertEqual(self.view(new, ann.session)["me"], {"status": "none"})
++        old = self.view(t, self.boss)
++        self.assertEqual((len(old["going"]), len(old["waiting"])), (1, 1))
++        self.assertEqual(self.signup(new, bob), {"status": "going"})
++
++    def test_cancelled_trip_gives_a_live_one(self):
++        t = self.trip()
++        self.ok("POST", f"/trips/{t}/cancel", {"reason": "snow"}, self.boss)
++        got = self.view(self.copy(t), self.boss)
++        self.assertEqual((got["cancelled"], got["cancel_reason"]), (False, None))
++
++    def test_past_trip_can_be_copied(self):
++        t = self.trip()
++        self.clock("2027-05-20T08:00:00Z")
++        self.assertEqual(self.view(self.copy(t), self.boss)["starts_at"], NEXT)
++
++    def test_start_time_is_required_and_in_the_future(self):
++        t = self.trip()
++        self.clock(LATE)
++        for body in ({}, {"starts_at": None}, {"starts_at": ""}, {"starts_at": "soon"},
++                     {"starts_at": 5}, {"starts_at": NOW}, {"starts_at": LATE},
++                     {"starts_at": "9999-12-31T00:00:00Z"}):
++            self.refused("bad_request", "POST", f"/trips/{t}/copy", body, self.boss)
++        self.assertEqual(self.count(), 1)
++
++    def test_unknown_trip_is_404(self):
++        for body in ({"starts_at": NEXT}, {}):
++            status, reply = self.call("POST", "/trips/999/copy", body, self.boss)
++            self.assertEqual((status, reply["error"]), (404, "not_found"))
++        self.assertEqual(self.count(), 0)
++
++    def test_organisers_only(self):
++        ann = self.member("Ann")
++        t = self.trip()
++        body = {"starts_at": NEXT}
++        self.refused("not_allowed", "POST", f"/trips/{t}/copy", body, ann.session)
++        self.refused("not_logged_in", "POST", f"/trips/{t}/copy", body)
++        self.assertEqual(self.count(), 1)
++
++    def test_logged_as_a_new_trip(self):
++        new = self.copy(self.trip())
++        last = self.ok("GET", "/log", session=self.boss)["log"][-1]
++        self.assertEqual((last["action"], last["trip_id"]), ("trip_created", new))

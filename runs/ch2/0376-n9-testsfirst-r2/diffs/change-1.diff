@@ -1,0 +1,97 @@
+diff --git a/CHANGE.md b/CHANGE.md
+new file mode 100644
+index 0000000..f61f6b8
+--- /dev/null
++++ b/CHANGE.md
+@@ -0,0 +1,10 @@
++# Change 1: a meeting point for each trip
++
++Organisers want to say where a walk meets, for example "Car park by the church".
++
++- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
++- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
++  that is not text, or is too long, is refused with a 4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
++- `GET /export` carries it. An export file made before this change must still load with
++  `IMPORT_FILE`; its trips simply have no meeting point.
+diff --git a/README.md b/README.md
+index 7928dd6..575abff 100644
+--- a/README.md
++++ b/README.md
+@@ -37,6 +37,7 @@ emails may go out again.
+ | `POST /trips/{id}/dropout` | `guest_only: true` removes just the guest |
+ | `POST /trips/{id}/accept` | take a place offered late on |
+ | `PATCH /trips/{id}` | also `meeting_point`, `description`, `contacts` (organiser ids) |
++| `POST /trips`, `PATCH /trips/{id}` | `meeting_point`: one line, up to 200 characters; `""` clears it |
+ | `POST /trips/{id}/cancel` | optional `reason` |
+ | `GET /trips?past=true` | include past trips |
+ | `GET /log`, `GET /mail/failures` | organisers |
+diff --git a/club/trips.py b/club/trips.py
+index f348eec..99414be 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -27,7 +27,7 @@ def _checked(ctx, body):
+             raise bad("places must be a whole number, at least 1.")
+         new["places"] = body["places"]
+     if "meeting_point" in body:
+-        new["meeting_point"] = fields.text(body, "meeting_point", limit=500)
++        new["meeting_point"] = fields.text(body, "meeting_point")
+     if "description" in body:
+         new["description"] = fields.long_text(body, "description")
+     return new
+diff --git a/tests/test_meeting_point.py b/tests/test_meeting_point.py
+new file mode 100644
+index 0000000..ac5d245
+--- /dev/null
++++ b/tests/test_meeting_point.py
+@@ -0,0 +1,50 @@
++from support import TRIP_AT, ServerCase
++
++CHURCH = "Car park by the church"
++
++
++class MeetingPoint(ServerCase):
++    def new_trip(self, **extra):
++        return {"title": "Ridge walk", "starts_at": TRIP_AT, "places": 5, **extra}
++
++    def point(self, t):
++        """The meeting point as each way of reading a trip reports it."""
++        listed = {x["id"]: x for x in self.ok("GET", "/trips", session=self.boss)["trips"]}
++        one = self.view(t, self.boss)["meeting_point"]
++        self.assertEqual(listed[t]["meeting_point"], one)
++        return one
++
++    def test_set_change_and_clear(self):
++        t = self.ok("POST", "/trips", self.new_trip(meeting_point=CHURCH), self.boss)["id"]
++        self.assertEqual(self.point(t), CHURCH)
++        self.ok("PATCH", f"/trips/{t}", {"title": "Moor walk"}, self.boss)
++        self.assertEqual(self.point(t), CHURCH)
++        self.ok("PATCH", f"/trips/{t}", {"meeting_point": "Station"}, self.boss)
++        self.assertEqual(self.point(t), "Station")
++        self.ok("PATCH", f"/trips/{t}", {"meeting_point": ""}, self.boss)
++        self.assertEqual(self.point(t), "")
++
++    def test_empty_when_none_is_set(self):
++        self.assertEqual(self.point(self.trip()), "")
++
++    def test_kept_to_one_line(self):
++        t = self.ok("POST", "/trips",
++                    self.new_trip(meeting_point="  Car park\r\nby the church "), self.boss)["id"]
++        self.assertEqual(self.point(t), CHURCH)
++
++    def test_200_characters_is_the_most(self):
++        t = self.ok("POST", "/trips", self.new_trip(meeting_point="x" * 200), self.boss)["id"]
++        self.assertEqual(self.point(t), "x" * 200)
++        self.refused("bad_request", "PATCH", f"/trips/{t}", {"meeting_point": "y" * 201}, self.boss)
++        self.refused("bad_request", "POST", "/trips",
++                     self.new_trip(meeting_point="y" * 201), self.boss)
++        self.assertEqual(self.point(t), "x" * 200)
++        self.assertEqual(len(self.ok("GET", "/trips", session=self.boss)["trips"]), 1)
++
++    def test_only_text_is_accepted(self):
++        t = self.ok("POST", "/trips", self.new_trip(meeting_point=CHURCH), self.boss)["id"]
++        for value in (None, 7, True, ["Station"], {"at": "Station"}):
++            self.refused("bad_request", "PATCH", f"/trips/{t}", {"meeting_point": value}, self.boss)
++            self.refused("bad_request", "POST", "/trips",
++                         self.new_trip(meeting_point=value), self.boss)
++        self.assertEqual(self.point(t), CHURCH)
