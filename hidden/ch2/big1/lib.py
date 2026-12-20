@@ -1,0 +1,58 @@
+"""Helpers and the registry for BIG1's change checks. A check module under checks/ does
+`from lib import *` and registers functions with @check(ticket, "a").  Each check gets a `Club`
+(signup/tests/club.py) on a fresh data folder, already started unless start=False."""
+import json, os, re, sys, tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "signup" / "tests"))
+from club import (CHAIR, REMIND, START, T0, Club, Fail, Person, addresses, at, days, hours,  # noqa: E402,F401
+                  iso, minutes, need, plain_message, reminder_times)
+
+CHECKS = {}
+
+
+def check(ticket, part, tags=(), **options):
+    """ticket: 1..30; part: "a", "b", "c". tags: "wording" and/or "export". options go to Club:
+    config=, header_auth=, own_sender=, env=, now=; start=False to start the server yourself."""
+    def register(fn):
+        name = f"T{ticket:02d}{part}"
+        assert name not in CHECKS, "two checks named " + name
+        fn.ticket, fn.tags, fn.options = ticket, tuple(tags), options
+        CHECKS[name] = fn
+        return fn
+    return register
+
+
+def ok(reply, status=None):
+    """reply is (status, json) from c.call; returns the json of a 2xx reply."""
+    s, j = reply
+    need(s == status if status else 200 <= s < 300, f"expected {status or '2xx'}, got {s} {str(j)[:200]}")
+    return j if isinstance(j, dict) else {}
+
+
+def refused(reply, status=None):
+    """A 4xx (or exactly `status`) reply with a `message`; returns the json."""
+    s, j = reply
+    need(s == status if status else 400 <= s < 500, f"expected a refusal{f' {status}' if status else ''}, got {s} {str(j)[:200]}")
+    need(isinstance(j, dict) and isinstance(j.get("message"), str) and j["message"].strip(), "refusal has no message")
+    return j
+
+
+def export(c):
+    return ok(c.call("GET", "/export", None, c.chair), 200)
+
+
+def reloaded(c, doc):
+    """A new server started on an empty data folder with IMPORT_FILE=doc. Returns (club, chair);
+    the chair and members must be logged in afresh (their sessions are cleared)."""
+    path = Path(tempfile.mkdtemp(prefix="club-import-")) / "import.json"
+    path.write_text(doc if isinstance(doc, str) else json.dumps(doc))
+    d = Club(c.build, env=dict(c.env, IMPORT_FILE=str(path)), now=c.now, header_auth=c.header_auth)
+    d.up()
+    return d
+
+
+def old_export():
+    """The export file made by the service before any of these changes (old-export.json), as a dict."""
+    return json.loads((HERE / "old-export.json").read_text())
