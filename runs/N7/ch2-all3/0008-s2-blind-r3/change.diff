@@ -1,0 +1,524 @@
+diff --git a/club/cabins.py b/club/cabins.py
+index 46a604d..497f83d 100644
+--- a/club/cabins.py
++++ b/club/cabins.py
+@@ -120,7 +120,7 @@ def pin(trip: Trip, body: dict) -> None:
+             trip.pins.pop(member, None)
+         return
+     target = _room_named(trip, room)
+-    others = sum(booking.seats for booking in trip.going
++    others = sum(_beds_held(trip, booking) for booking in trip.going
+                  if trip.beds.get(booking.member_id) == target.name and booking.member_id not in unit.members)
+     if unit.seats > target.beds - others:
+         if len(unit.members) > 1:
+@@ -156,9 +156,26 @@ def keep_together(trip: Trip, record: ClubRecord, body: dict) -> None:
+     if len({trip.pins[member] for member in merged if member in trip.pins}) > 1:
+         raise Refusal(409, "Some of them are pinned to different rooms, so they cannot be kept together.",
+                       "pins_clash")
++    if not _any_room_holds(trip, merged):
++        raise Refusal(409, "No room has enough beds for all of them together, so nothing has changed.",
++                      "group_too_big")
+     trip.groups = kept + [sorted(merged)]
+ 
+ 
++def _any_room_holds(trip: Trip, group: set[int]) -> bool:
++    """Is there a room that could hold this whole group, with the others already in it left as they are?"""
++    seats = sum(booking.seats for booking in trip.going if booking.member_id in group)
++    accessible = any(member in trip.needs_access for member in group)
++    for room in trip.rooms:
++        if accessible and not room.accessible:
++            continue
++        others = sum(_beds_held(trip, booking) for booking in trip.going
++                     if trip.beds.get(booking.member_id) == room.name and booking.member_id not in group)
++        if room.beds - others >= seats:
++            return True
++    return False
++
++
+ def organiser_view(trip: Trip, record: ClubRecord) -> dict:
+     going = _by_order(trip.going)
+     rooms = []
+@@ -166,19 +183,20 @@ def organiser_view(trip: Trip, record: ClubRecord) -> dict:
+         here = [booking for booking in going if trip.beds.get(booking.member_id) == room.name]
+         rooms.append({
+             "name": room.name, "beds": room.beds, "accessible": room.accessible,
+-            "free": room.beds - sum(booking.seats for booking in here),
++            "free": room.beds - sum(_beds_held(trip, booking) for booking in here),
+             "occupants": [_occupant(trip, record, booking) for booking in here],
+         })
+     unplaced = [_occupant(trip, record, booking) for booking in going if booking.member_id not in trip.beds]
+-    return {"rooms": rooms, "unplaced": unplaced}
++    unplaced += [_occupant(trip, record, booking) for booking in going
++                 if booking.member_id in trip.beds and booking.member_id in trip.guests_unplaced]
++    return {"rooms": rooms, "unplaced": unplaced, "unmet_requests": _unmet_requests(trip, record)}
+ 
+ 
+ def member_view(trip: Trip, record: ClubRecord, viewer_id: int) -> dict:
+     room = trip.beds.get(viewer_id) if trip.is_going(viewer_id) else None
+     if room is None:
+         return {"room": None, "mates": []}
+-    mates = [{"name": _short(record, booking.member_id)} for booking in _by_order(trip.going)
+-             if booking.member_id != viewer_id and trip.beds.get(booking.member_id) == room]
++    mates = [{"name": name} for name in _housemates(trip, record, trip.beds, viewer_id, room)]
+     return {"room": room, "mates": mates}
+ 
+ 
+@@ -201,25 +219,38 @@ def settle(trip: Trip, record: ClubRecord, notices: list[Notice], fill: str) ->
+     _place_pinned(plan)
+     _keep_settled(plan, previous)
+     _seat_accessible(plan)
+-    _seat_the_rest(plan, _mutual_partners(trip, record))
++    partners = _mutual_partners(trip, record)
++    index_of = {member: index for index, unit in enumerate(units) for member in unit.members}
++    _seat_pairs(plan, partners, index_of)
++    _seat_the_rest(plan, partners)
++    _join_partners(plan, partners, index_of)
+     assignment: dict[int, str] = {}
++    guests_out: list[int] = []
+     for index, unit in enumerate(units):
+         room = plan.placed.get(index)
+         if room is not None:
+             for member in unit.members:
+                 assignment[member] = room
++            if index in plan.lean:
++                guests_out += [booking.member_id for booking in unit.bookings if booking.guest_name]
+     trip.beds = assignment
++    trip.guests_unplaced = sorted(guests_out)
+     _tell_of_rooms(trip, record, notices, assignment)
+ 
+ 
+ class _Plan:
+-    """The beds handed out so far in one settling: which unit is in which room, and how full each room is."""
++    """The beds handed out so far in one settling: which unit is in which room, and how full each room is.
++
++    `used` is how many beds each placed unit holds. A unit in `lean` holds its members' beds but not
++    its guest's (K14): the guest is left unplaced rather than anyone being moved out."""
+ 
+     def __init__(self, rooms: dict[str, Room], units: list[_Unit], fill: str):
+         self.rooms = rooms
+         self.units = units
+         self.fill = fill
+         self.placed: dict[int, str] = {}
++        self.used: dict[int, int] = {}
++        self.lean: set[int] = set()
+         self.occupied = {name: 0 for name in rooms}
+ 
+     def free(self, room: str) -> int:
+@@ -228,13 +259,25 @@ class _Plan:
+     def fits(self, room: str, unit: _Unit) -> bool:
+         return self.free(room) >= unit.seats
+ 
+-    def put(self, index: int, room: str) -> None:
++    def put(self, index: int, room: str, seats: int | None = None) -> None:
++        seats = self.units[index].seats if seats is None else seats
+         self.placed[index] = room
+-        self.occupied[room] += self.units[index].seats
++        self.used[index] = seats
++        self.occupied[room] += seats
+ 
+     def lift(self, index: int) -> None:
+         room = self.placed.pop(index)
+-        self.occupied[room] -= self.units[index].seats
++        self.occupied[room] -= self.used.pop(index)
++        self.lean.discard(index)
++
++    def grow(self, index: int) -> None:
++        """Give a lean unit its guest's bed, if there is one."""
++        room = self.placed[index]
++        extra = self.units[index].seats - self.used[index]
++        if self.free(room) >= extra:
++            self.occupied[room] += extra
++            self.used[index] += extra
++            self.lean.discard(index)
+ 
+     def choose(self, options: list[str]) -> str:
+         """Where to put someone among rooms that all have room: the first, or the emptiest (K4)."""
+@@ -245,11 +288,11 @@ class _Plan:
+     def room_names(self, accessible: bool) -> list[str]:
+         return [name for name, room in self.rooms.items() if room.accessible == accessible]
+ 
+-    def snapshot(self) -> tuple[dict[int, str], dict[str, int]]:
+-        return dict(self.placed), dict(self.occupied)
++    def snapshot(self) -> tuple[dict[int, str], dict[str, int], dict[int, int], set[int]]:
++        return dict(self.placed), dict(self.occupied), dict(self.used), set(self.lean)
+ 
+-    def restore(self, saved: tuple[dict[int, str], dict[str, int]]) -> None:
+-        self.placed, self.occupied = saved
++    def restore(self, saved: tuple[dict[int, str], dict[str, int], dict[int, int], set[int]]) -> None:
++        self.placed, self.occupied, self.used, self.lean = saved
+ 
+ 
+ def _place_pinned(plan: _Plan) -> None:
+@@ -260,7 +303,12 @@ def _place_pinned(plan: _Plan) -> None:
+ 
+ 
+ def _keep_settled(plan: _Plan, previous: dict[int, str]) -> None:
+-    """Whoever already has a bed keeps it, if their room still has the beds and suits them (K8)."""
++    """Whoever already has a bed keeps it, if their room still has the beds and suits them (K8).
++
++    Everyone's member gets their bed first, so no one who had a bed is pushed out by someone's new
++    guest. A booking that has gained a guest keeps its member's bed; the guest gets the next bed free
++    in that room, if there is one (K14)."""
++    homed: list[tuple[int, str]] = []
+     for index, unit in enumerate(plan.units):
+         if index in plan.placed:
+             continue
+@@ -268,8 +316,83 @@ def _keep_settled(plan: _Plan, previous: dict[int, str]) -> None:
+         if len(homes) != 1:
+             continue
+         home = homes.pop()
+-        if plan.fits(home, unit) and (plan.rooms[home].accessible or not unit.accessible):
+-            plan.put(index, home)
++        if plan.rooms[home].accessible or not unit.accessible:
++            homed.append((index, home))
++    for index, home in homed:
++        unit = plan.units[index]
++        # a single booking can keep its member's bed without the guest's; a group is kept whole (K12)
++        need = unit.seats if len(unit.bookings) > 1 else 1
++        if plan.free(home) >= need:
++            plan.put(index, home, need)
++            if need < unit.seats:
++                plan.lean.add(index)
++    for index, _home in homed:
++        if index in plan.lean:
++            plan.grow(index)
++
++
++def _seat_pairs(plan: _Plan, partners: dict[int, set[int]], index_of: dict[int, int]) -> None:
++    """Mutual bunkmates who both still need a bed are seated together, in one plain room that holds them all (K1).
++
++    This is done before anyone without a request is seated, so the pair is not split by someone else."""
++    waiting = [index for index, unit in enumerate(plan.units) if index not in plan.placed and not unit.accessible]
++    linked: dict[int, set[int]] = {index: set() for index in waiting}
++    for index in waiting:
++        for member in plan.units[index].members:
++            for other in partners.get(member, ()):
++                other_index = index_of.get(other)
++                if other_index in linked and other_index != index:
++                    linked[index].add(other_index)
++    seen: set[int] = set()
++    for start in waiting:
++        if start in seen:
++            continue
++        group, stack = [], [start]
++        seen.add(start)
++        while stack:
++            current = stack.pop()
++            group.append(current)
++            for following in linked[current]:
++                if following not in seen:
++                    seen.add(following)
++                    stack.append(following)
++        if len(group) < 2:
++            continue
++        seats = sum(plan.units[index].seats for index in group)
++        options = [name for name in plan.room_names(False) if plan.free(name) >= seats]
++        if options:
++            room = plan.choose(options)
++            for index in sorted(group):
++                plan.put(index, room)
++
++
++def _join_partners(plan: _Plan, partners: dict[int, set[int]], index_of: dict[int, int]) -> None:
++    """A mutual pair in two rooms is brought together, if a room can take one of them or both
++    without moving anyone else (K1, K8). Pinned people and people with a guest left unplaced stay put."""
++    for member in sorted(partners):
++        for other in sorted(partners[member]):
++            if other < member:
++                continue  # each pair once
++            a, b = index_of.get(member), index_of.get(other)
++            if a is None or b is None or a == b or a not in plan.placed or b not in plan.placed:
++                continue
++            if plan.placed[a] == plan.placed[b]:
++                continue
++            for target in [plan.placed[a], plan.placed[b]] + list(plan.rooms):
++                movers = [index for index in (a, b) if plan.placed[index] != target]
++                if not movers or not all(_may_move(plan, index, target) for index in movers):
++                    continue
++                if sum(plan.units[index].seats for index in movers) > plan.free(target):
++                    continue
++                for index in movers:
++                    plan.lift(index)
++                    plan.put(index, target)
++                break
++
++
++def _may_move(plan: _Plan, index: int, target: str) -> bool:
++    unit = plan.units[index]
++    return unit.pin is None and index not in plan.lean and plan.rooms[target].accessible == unit.accessible
+ 
+ 
+ def _seat_accessible(plan: _Plan) -> None:
+@@ -297,7 +420,8 @@ def _clear_beds_for(plan: _Plan, room: str, unit: _Unit) -> bool:
+     saved = plan.snapshot()
+     movers = sorted(
+         (index for index, placed_in in plan.placed.items()
+-         if placed_in == room and not plan.units[index].accessible and plan.units[index].pin is None),
++         if placed_in == room and not plan.units[index].accessible and plan.units[index].pin is None
++         and index not in plan.lean),
+         key=lambda index: -plan.units[index].order,  # the latest arrivals move first
+     )
+     plain_rooms = plan.room_names(False)
+@@ -368,11 +492,24 @@ def _tell_of_rooms(trip: Trip, record: ClubRecord, notices: list[Notice], assign
+ 
+ 
+ def _mates_text(trip: Trip, record: ClubRecord, assignment: dict[int, str], member: int, room: str) -> str:
+-    names = [_short(record, booking.member_id) for booking in _by_order(trip.going)
+-             if booking.member_id != member and assignment.get(booking.member_id) == room]
++    names = _housemates(trip, record, assignment, member, room)
+     return ", ".join(names) if names else NOBODY_ELSE
+ 
+ 
++def _housemates(trip: Trip, record: ClubRecord, assignment: dict[int, str], viewer_id: int, room: str) -> list[str]:
++    """Everyone in the room but the viewer, by short name, with guests (a guest is "Mary O.'s guest")."""
++    names: list[str] = []
++    for booking in _by_order(trip.going):
++        member = booking.member_id
++        if assignment.get(member) != room:
++            continue
++        if member != viewer_id:
++            names.append(_short(record, member))
++        if booking.guest_name and member not in trip.guests_unplaced:
++            names.append("your guest" if member == viewer_id else f"{_short(record, member)}'s guest")
++    return names
++
++
+ # ----- who is who ----------------------------------------------------------------------------------
+ 
+ 
+@@ -453,10 +590,34 @@ def _occupant(trip: Trip, record: ClubRecord, booking: Booking) -> dict:
+         "name": member.name if member else "Former member",
+         "phone": member.phone if member else "",
+         "guest_name": booking.guest_name,
++        "guest_unplaced": booking.member_id in trip.guests_unplaced,
+         "pinned": booking.member_id in trip.pins,
+     }
+ 
+ 
++def _beds_held(trip: Trip, booking: Booking) -> int:
++    """Beds a booking holds: its guest's bed only if the guest has one (K14)."""
++    return 1 if booking.member_id in trip.guests_unplaced else booking.seats
++
++
++def _unmet_requests(trip: Trip, record: ClubRecord) -> list[dict]:
++    """Mutual bunkmate requests, both people going, who do not share a room: for the organiser to see."""
++    going = {booking.member_id for booking in trip.going}
++    partners = _mutual_partners(trip, record)
++    unmet = []
++    for member in sorted(partners):
++        for other in sorted(partners[member]):
++            if other > member and member in going and other in going and trip.beds.get(member) != trip.beds.get(other):
++                unmet.append({"member_id": member, "name": _full(record, member),
++                              "with_member_id": other, "with_name": _full(record, other)})
++    return unmet
++
++
++def _full(record: ClubRecord, member_id: int) -> str:
++    member = record.member(member_id)
++    return member.name if member else "Former member"
++
++
+ def _short(record: ClubRecord, member_id: int) -> str:
+     member = record.member(member_id)
+     return member.short_name if member else "Former member"
+diff --git a/club/costs.py b/club/costs.py
+index 6e9d724..cf39e1a 100644
+--- a/club/costs.py
++++ b/club/costs.py
+@@ -52,7 +52,8 @@ def went(trip: Trip, settings: ClubSettings) -> set[int]:
+ 
+ 
+ def on_trip(trip: Trip, settings: ClubSettings, member_id: int) -> bool:
+-    if trip.booking_of(member_id) is not None:
++    """Going now, or a late drop-out who still pays. Someone waiting for a place is not on the trip."""
++    if trip.is_going(member_id):
+         return True
+     return settings.late_dropout_pays and any(leaver.member_id == member_id for leaver in trip.late_leavers)
+ 
+diff --git a/club/meals.py b/club/meals.py
+index 6be1162..2b07858 100644
+--- a/club/meals.py
++++ b/club/meals.py
+@@ -24,7 +24,7 @@ from datetime import timedelta
+ 
+ from . import checks
+ from . import notices as tell
+-from .membership import active_organiser
++from .membership import active_organiser, find_member_by_address
+ from .notices import Notice
+ from .records import ClubRecord, Ingredient, Meal, Member, Trip
+ from .refusals import Refusal, bad_request, not_found
+@@ -32,6 +32,7 @@ from .settings import ClubSettings
+ 
+ NO_DIET = "none"
+ UNITS = ("g", "ml", "each")
++MAX_PER_PERSON = 1_000_000  # the most of one ingredient anyone is given (a finite, sensible amount)
+ 
+ 
+ # ----- diets ------------------------------------------------------------------------------------------
+@@ -136,11 +137,23 @@ def change_meal(places, trip: Trip, meal_id: int, body: dict) -> Meal:
+     if any(key not in ("cook", "shopper") for key in fields):
+         _refuse_if_locked(places, trip)  # naming a cook or shopper is still allowed near the day (M7)
+     _refuse_unless_going(trip, fields.get("cook"), fields.get("shopper"))
++    named_before = meal.cook
+     for key, value in fields.items():
+         setattr(meal, key, value)
++    if meal.cook is not None and meal.cook != named_before:
++        _tell_new_cook(places, trip, meal)
+     return meal
+ 
+ 
++def _tell_new_cook(places, trip: Trip, meal: Meal) -> None:
++    """A cook named after an allergy was flagged hears the flags already sent about this meal (M3)."""
++    counts = allergy_counts(meal, eaters(trip, meal, places.record), places.settings.diet_fallbacks)
++    for allergen in sorted(counts):
++        if allergen in meal.allergies_told:
++            places.notices.append(Notice(tell.MEAL_ALLERGY, trip_id=trip.id, recipients=[meal.cook],
++                                         details={"meal_name": meal.name, "allergen": allergen}))
++
++
+ def remove_meal(places, trip: Trip, meal_id: int) -> None:
+     meal = _meal(trip, meal_id)
+     _refuse_if_locked(places, trip)
+@@ -190,8 +203,12 @@ def meal_view(trip: Trip, meal: Meal, viewer: Member, record: ClubRecord, settin
+ 
+ 
+ def keep_up(places, trip: Trip) -> None:
+-    """Called at every step of the club's work: cooks who left, allergy conflicts, shopping numbers."""
+-    _cooks_who_left(trip, places.record, places.notices)
++    """Called at every step of the club's work: cooks who left, allergy conflicts, shopping numbers.
++
++    Only for a trip still open: a past or cancelled trip gets no meal mail (diet changes included)."""
++    if not trip.is_open(places.now):
++        return
++    _cooks_who_left(trip, places.record, places.settings, places.notices)
+     _allergy_news(trip, places.record, places.settings, places.notices)
+     _shopping_news(trip, places.record, places.settings, places.notices)
+ 
+@@ -292,7 +309,7 @@ def _shopping_news(trip: Trip, record: ClubRecord, settings: ClubSettings, notic
+         bought = shopping.bought.get(line.key, {}).get("quantity", 0)
+         seen = shopping.seen.get(line.key, 0)
+         if shopping.done and line.quantity > bought and line.quantity > seen:
+-            recipients = tuple(sorted(_shoppers_or_contacts(trip, record, line)))
++            recipients = tuple(sorted(_shoppers_or_contacts(trip, record, settings, line)))
+             rises.setdefault(recipients, []).append(f"{line.item}: {_tidy(line.quantity - bought)} {line.unit}")
+     shopping.seen = {line.key: line.quantity for line in lines}
+     for recipients, items in rises.items():
+@@ -300,17 +317,17 @@ def _shopping_news(trip: Trip, record: ClubRecord, settings: ClubSettings, notic
+                               details={"items": "\n".join(items)}))
+ 
+ 
+-def _shoppers_or_contacts(trip: Trip, record: ClubRecord, line: _Line) -> list[int]:
++def _shoppers_or_contacts(trip: Trip, record: ClubRecord, settings: ClubSettings, line: _Line) -> list[int]:
+     """The shoppers of the meals that use this item; the trip contacts if there are none."""
+     shoppers = [member_id for member_id in sorted(line.shoppers)
+                 if record.member(member_id) is not None and record.member(member_id).active]
+-    return shoppers or _contacts(trip, record)
++    return shoppers or _contacts_or_fallback(trip, record, settings)
+ 
+ 
+ # ----- the rest of the upkeep -------------------------------------------------------------------------
+ 
+ 
+-def _cooks_who_left(trip: Trip, record: ClubRecord, notices: list[Notice]) -> None:
++def _cooks_who_left(trip: Trip, record: ClubRecord, settings: ClubSettings, notices: list[Notice]) -> None:
+     going = {booking.member_id for booking in trip.going}
+     for meal in trip.meals:
+         gone = []
+@@ -321,7 +338,8 @@ def _cooks_who_left(trip: Trip, record: ClubRecord, notices: list[Notice]) -> No
+             meal.shopper = None
+             gone.append("shopper")
+         if gone:
+-            notices.append(Notice(tell.MEAL_COOK_GONE, trip_id=trip.id, recipients=_contacts(trip, record),
++            notices.append(Notice(tell.MEAL_COOK_GONE, trip_id=trip.id,
++                                  recipients=_contacts_or_fallback(trip, record, settings),
+                                   details={"meal_name": meal.name, "role": " and ".join(gone)}))
+ 
+ 
+@@ -333,7 +351,7 @@ def _allergy_news(trip: Trip, record: ClubRecord, settings: ClubSettings, notice
+         meal.allergies_told = flagged
+         for allergen in fresh:
+             notices.append(Notice(tell.MEAL_ALLERGY, trip_id=trip.id,
+-                                  recipients=_cook_and_contacts(trip, record, meal),
++                                  recipients=_cook_and_contacts(trip, record, settings, meal),
+                                   details={"meal_name": meal.name, "allergen": allergen}))
+ 
+ 
+@@ -341,8 +359,25 @@ def _contacts(trip: Trip, record: ClubRecord) -> list[int]:
+     return [member_id for member_id in dict.fromkeys(trip.contacts) if active_organiser(record, member_id)]
+ 
+ 
+-def _cook_and_contacts(trip: Trip, record: ClubRecord, meal: Meal) -> list[int]:
++def _contacts_or_fallback(trip: Trip, record: ClubRecord, settings: ClubSettings) -> list[int]:
++    """The trip's contacts; if none of them is still an organiser, the club contact or first organiser (as post.py does)."""
++    return _contacts(trip, record) or _fallback_contact(record, settings)
++
++
++def _fallback_contact(record: ClubRecord, settings: ClubSettings) -> list[int]:
++    if settings.club_contact:
++        contact = find_member_by_address(record, settings.club_contact)
++        if contact is not None and contact.active:
++            return [contact.id]
++    # the first organiser the club has: the earliest-added organiser still active
++    organisers = sorted(member.id for member in record.members.values() if member.active and member.organiser)
++    return organisers[:1]
++
++
++def _cook_and_contacts(trip: Trip, record: ClubRecord, settings: ClubSettings, meal: Meal) -> list[int]:
+     ids = ([meal.cook] if meal.cook is not None else []) + _contacts(trip, record)
++    if not ids:
++        ids = _fallback_contact(record, settings)
+     return [member_id for member_id in dict.fromkeys(ids) if record.member(member_id)]
+ 
+ 
+@@ -385,6 +420,9 @@ def _ingredients(raw: object) -> list[Ingredient]:
+         amount = item.get("per_person")
+         if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 0:
+             raise bad_request(f"The amount of {name} per person must be a number of zero or more.", "per_person_bad")
++        if not math.isfinite(amount) or amount > MAX_PER_PERSON:
++            raise bad_request(f"The amount of {name} per person must be a sensible number, up to {MAX_PER_PERSON:g}.",
++                              "per_person_bad")
+         unit = item.get("unit")
+         if unit not in UNITS:
+             raise bad_request(f"The unit for {name} must be g, ml or each.", "unit_bad")
+diff --git a/club/places.py b/club/places.py
+index d8f505c..d9b7b71 100644
+--- a/club/places.py
++++ b/club/places.py
+@@ -132,7 +132,7 @@ class TripPlaces:
+         if trip.has_started(self.now):
+             raise Refusal(409, "This trip has already started, so it is too late to drop out.", "trip_started")
+         self._remember_waiting_position(trip, member.id)
+-        if trip.is_going(member.id) and self.in_late_window(trip):
++        if trip.is_going(member.id) and self.in_late_window(trip) and not trip.cancelled:
+             # a late drop-out gives up the bed and the meal, but the costs were committed to (B2, X2)
+             trip.late_leavers = [left for left in trip.late_leavers if left.member_id != member.id] + [booking]
+         self.release_booking(trip, booking)
+diff --git a/club/records.py b/club/records.py
+index cf2fe52..9e13ee9 100644
+--- a/club/records.py
++++ b/club/records.py
+@@ -220,6 +220,7 @@ class Trip:
+     groups: list[list[int]] = field(default_factory=list)               # people kept together
+     bunk_requests: dict[int, list[str]] = field(default_factory=dict)   # member id -> addresses named
+     needs_access: list[int] = field(default_factory=list)               # member ids needing no stairs
++    guests_unplaced: list[int] = field(default_factory=list)            # members whose guest has no bed (K14)
+     # meals and shopping
+     meals: list[Meal] = field(default_factory=list)
+     meal_counter: int = 0
+@@ -304,6 +305,7 @@ class Trip:
+             "groups": [list(group) for group in self.groups],
+             "bunk_requests": {str(member_id): list(emails) for member_id, emails in self.bunk_requests.items()},
+             "needs_access": list(self.needs_access),
++            "guests_unplaced": list(self.guests_unplaced),
+             "meals": [meal.to_dict() for meal in self.meals],
+             "meal_counter": self.meal_counter,
+             "shopping": self.shopping.to_dict(),
+@@ -336,6 +338,7 @@ class Trip:
+             groups=[[int(member_id) for member_id in group] for group in data.get("groups", [])],
+             bunk_requests={int(k): [str(e) for e in v] for k, v in data.get("bunk_requests", {}).items()},
+             needs_access=[int(member_id) for member_id in data.get("needs_access", [])],
++            guests_unplaced=[int(member_id) for member_id in data.get("guests_unplaced", [])],
+             meals=[Meal.from_dict(item) for item in data.get("meals", [])],
+             meal_counter=int(data.get("meal_counter", 0)),
+             shopping=Shopping.from_dict(data.get("shopping", {})),
