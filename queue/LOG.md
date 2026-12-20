@@ -13,3 +13,4 @@ One line per finished test: date, id, result, spend, where the results are.
 - 2026-12-20 · BIG1P · done · $50.52 of $90 · every pass line met; trial passed 89 of 90, good likely at ceiling; owner decides BIG1 · BIG1P-RESULTS.md
 - 2026-12-20 · TS2 · stopped · $23.49 of $80 ($1.98 of it stub rows, no model calls) · all3 gate failed twice; singles summed to 26.0 of 40; ticket size not tested · TS2-RESULTS.md
 - 2026-12-20 · N7 · done · $16.13 of $30 · no review pass recovered much; record vs blind within noise · N7-RESULTS.md
+- 2026-12-20 · N9 · done · $38.17 of $60 · no test rule changed an outcome; nothing broke without tests either · N9-RESULTS.md
