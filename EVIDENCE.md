@@ -561,3 +561,13 @@ can be told from noise.** Of 14 failed checks, a Sonnet fix session recovered 2 
 reviewer with a Haiku fixer 1 (1 broken), and the same with the record 2 (none broken). Seven of the 14 are one
 build refusing an early bunkmate request, which the record does not settle and no arm changed (seen afterwards).
 One run per arm on each build. $16.13 of $30.
+
+## When to write tests, and whether they protect (N9)
+
+`N9-RESULTS.md`, `runs/ch2/*-n9-*`. Sonnet built from a stored `panelnames` record, then took Q1's eight changes,
+with no tests, tests after the code, tests first, or tests after with a rule against editing old ones. **The test
+rule changed nothing that was measured.** After change 8 the arms passed 135, 135, 134 and 133 of 162 checks. The
+only breakage anywhere was one load check. No change edited or deleted an existing test. The suites caught 85%
+(after), 79% (first) and 72% (guarded) of each tree's own seeded faults. The changes mostly add behaviour and
+nothing broke without tests, so this does not show whether tests protect when changes do break things. Three
+repeats per arm. $38.17 of $60.
