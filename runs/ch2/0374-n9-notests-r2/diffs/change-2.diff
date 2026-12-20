@@ -1,0 +1,81 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index f61f6b8..150d8be 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 1: a meeting point for each trip
++# Change 2: copy a trip
+ 
+-Organisers want to say where a walk meets, for example "Car park by the church".
++Many walks repeat. Organisers want to set up the next one from the last one.
+ 
+-- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
+-- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
+-  that is not text, or is too long, is refused with a 4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
+-- `GET /export` carries it. An export file made before this change must still load with
+-  `IMPORT_FILE`; its trips simply have no meeting point.
++- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
++  `{"id": <the new trip>}`.
++- The new trip has the same title, places, meeting point and contacts as the one copied, and
++  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
++- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
++  `message`. Copying a trip that does not exist answers 404.
+diff --git a/README.md b/README.md
+index 5ebb195..1464ba0 100644
+--- a/README.md
++++ b/README.md
+@@ -42,6 +42,7 @@ JSON in and out. After logging in, send `Authorization: Bearer <session>`. Refus
+ | `POST /members/{id}/erase` **O** | Also wipes name, email and phone |
+ | `GET /trips` (`?past=true`), `GET /trips/{id}` | |
+ | `POST /trips` **O**, `PATCH /trips/{id}` **O** | `title`, `starts_at`, `places`, `meeting_point`, `description`; PATCH also `contacts`. `meeting_point` is one line, up to 200 characters; `""` clears it |
++| `POST /trips/{id}/copy` **O** | `{"starts_at"}`. New trip with the same title, places, meeting point, description and contacts; nobody booked |
+ | `POST /trips/{id}/cancel` **O** | Optional `reason` |
+ | `POST /trips/{id}/signup` | Optional `guest_name`; organisers may give `member_id` |
+ | `POST /trips/{id}/dropout` | Optional `guest_only`, `member_id` |
+diff --git a/clubtrips/api.py b/clubtrips/api.py
+index 5e8c06d..30927ba 100644
+--- a/clubtrips/api.py
++++ b/clubtrips/api.py
+@@ -128,6 +128,11 @@ def change_trip(r, trip_id):
+     return 200, {}
+ 
+ 
++@route("POST", "/trips/{id}/copy", ORGANISER)
++def copy_trip(r, trip_id):
++    return 201, {"id": r.app.trips.copy(r.conn, r.user, trip_id, r.body)}
++
++
+ @route("POST", "/trips/{id}/cancel", ORGANISER)
+ def cancel_trip(r, trip_id):
+     r.app.trips.cancel(r.conn, r.user, trip_id, r.body.get("reason"))
+diff --git a/clubtrips/trips.py b/clubtrips/trips.py
+index 8c16469..22888dc 100644
+--- a/clubtrips/trips.py
++++ b/clubtrips/trips.py
+@@ -81,6 +81,25 @@ class Trips:
+         record(conn, self.clock.now(), actor["id"], "trip_created", trip_id=trip_id)
+         return trip_id
+ 
++    def copy(self, conn, actor, trip_id, data):
++        """A new trip like an earlier one, at a new time, with nobody booked on it.
++
++        Past and cancelled trips can be copied. The contacts are the original's, not the copier's.
++        """
++        self.bookings.trip(conn, trip_id)  # 404 before looking at the body
++        starts_at = self._start(data.get("starts_at"))
++        new_id = conn.execute(
++            "INSERT INTO trips (title, starts_at, places, meeting_point, description)"
++            " SELECT title, ?, places, meeting_point, description FROM trips WHERE id = ?",
++            (starts_at, trip_id),
++        ).lastrowid
++        conn.execute(
++            "INSERT INTO contacts SELECT ?, member_id FROM contacts WHERE trip_id = ?",
++            (new_id, trip_id),
++        )
++        record(conn, self.clock.now(), actor["id"], "trip_created", trip_id=new_id)
++        return new_id
++
+     def change(self, conn, actor, trip_id, data):
+         trip = self.bookings.trip(conn, trip_id)
+         self.bookings.check_open(trip)

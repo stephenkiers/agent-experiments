@@ -1,0 +1,95 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index c0f33f1..81faaeb 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,11 @@
+-# Change 4: correct a member's details
++# Change 5: close sign-ups before the start
+ 
+-People change phone and email address. Today the only way is to remove and add them again.
++Some clubs need the final numbers the night before.
+ 
+-- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
+-- Each value is checked as it is when a member is added. An email address that another member
+-  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
+-  plain `message`. A member may keep their own address, written differently.
+-- A member who does not exist, or has been removed, answers 404.
+-- After a change of address, login links go to the new address and the old address can no
+-  longer be used to log in. The member's bookings stay as they are.
++- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
++  default is 0, which means sign-ups stay open until the trip starts, as now.
++- When it is above 0, a sign-up made less than that many hours before the trip starts is
++  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
++  offered place.
++- A value that is not a number, or is below 0, stops the server from starting, like a mistake
++  in any other setting.
+diff --git a/README.md b/README.md
+index f8a78f6..a679282 100644
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,9 @@ It listens on 127.0.0.1 only, so put a web server with HTTPS in front of it.
+ 
+ - **Settings**: `DATA_DIR/config.json`, created on first start. Restart after editing. A mistake
+   in it stops the service starting, with the reason.
++- **Closing sign-ups early**: `signup_closes_hours` (default 0, open until the start). Less than
++  that many hours before a trip, new sign-ups, new waiting-list places and added guests are
++  refused, for organisers too. Dropping out and accepting an offered place still work.
+ - **Email wording**: `templates/<kind>.txt`. First line `Subject: ...`, then a blank line, then the
+   body. Changes apply at once. A broken file is replaced by the standard wording and noted in the log.
+   Placeholders: `$name $trip_title $starts_at $old_starts_at $meeting_point $link $position
+diff --git a/clubtrips/bookings.py b/clubtrips/bookings.py
+index e8b4560..be207a2 100644
+--- a/clubtrips/bookings.py
++++ b/clubtrips/bookings.py
+@@ -32,6 +32,12 @@ class Bookings:
+         if trip["cancelled"]:
+             raise Refused("trip_cancelled", "This trip has been cancelled.")
+ 
++    def check_signups_open(self, trip):
++        """Refuse anything that would add to the numbers after sign-ups have closed."""
++        hours = self.config["signup_closes_hours"]
++        if trip["starts_at"] - self.clock.now() < hours * HOUR:
++            raise Refused("signups_closed", "Sign-ups for this trip have closed.")
++
+     def signups(self, conn, trip_id, status):
+         """Bookings with this status, in the order they were made, with the member's details."""
+         return all_rows(
+@@ -109,6 +115,7 @@ class Bookings:
+                 self._add_guest(conn, actor, member, trip, existing, guest_name)
+             return self.state(conn, trip, member["id"])
+ 
++        self.check_signups_open(trip)
+         wanted = 2 if guest_name else 1
+         # In the late window a free place belongs to the waiting list while anyone is on it.
+         queue_first = self.late(trip) and self.signups(conn, trip_id, "waiting")
+@@ -131,6 +138,7 @@ class Bookings:
+             if signup["guest_name"].casefold() == guest_name.casefold():
+                 return
+             raise Refused("guest_limit", "You can bring only one guest on a trip.")
++        self.check_signups_open(trip)
+         if signup["status"] == "going":
+             reserved = self.late(trip) and self.signups(conn, trip["id"], "waiting")
+             if reserved or self.free(conn, trip) < 1:
+diff --git a/clubtrips/config.py b/clubtrips/config.py
+index 4db319b..b82e440 100644
+--- a/clubtrips/config.py
++++ b/clubtrips/config.py
+@@ -16,6 +16,7 @@ DEFAULTS = {
+     "contact_notice_days": 2,
+     "empty_place_alert_hours": 6,
+     "mail_retry_hours": 24,
++    "signup_closes_hours": 0,
+ }
+ 
+ # Smallest and largest value allowed for each whole-number setting.
+@@ -61,6 +62,10 @@ def load(data_dir):
+         value = settings[name]
+         if type(value) is not int or not low <= value <= high:
+             raise ConfigError(f"{path}: {name} must be a whole number from {low} to {high}")
++    closes = settings["signup_closes_hours"]
++    # JSON allows NaN and Infinity here; neither is a number of hours.
++    if type(closes) not in (int, float) or not 0 <= closes < float("inf"):
++        raise ConfigError(f"{path}: signup_closes_hours must be a number, 0 or more")
+     contact = settings["club_contact"]
+     if contact is not None and not (isinstance(contact, str) and "@" in contact):
+         raise ConfigError(f"{path}: club_contact must be an email address or null")

@@ -1,0 +1,157 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 81faaeb..53ef552 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,14 @@
+-# Change 5: close sign-ups before the start
++# Change 6: a limit on the waiting list
+ 
+-Some clubs need the final numbers the night before.
++For some walks a long waiting list only disappoints people.
+ 
+-- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
+-  default is 0, which means sign-ups stay open until the trip starts, as now.
+-- When it is above 0, a sign-up made less than that many hours before the trip starts is
+-  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
+-  offered place.
+-- A value that is not a number, or is below 0, stops the server from starting, like a mistake
+-  in any other setting.
++- A trip has an optional `reserve_limit`: a whole number, 0 or more, or `null` for no limit
++  (the default).
++- `POST /trips` and `PATCH /trips/{id}` accept `reserve_limit`. Anything else is refused with a
++  4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `reserve_limit`.
++- When the waiting list already holds that many bookings, a sign-up that would have to wait is
++  refused with 409 and a plain `message`. With a limit of 0 there is no waiting list at all.
++  People already waiting stay when the limit is lowered.
++- A copy of a trip has the same limit. `GET /export` carries it, and an export file made before
++  this change must still load.
+diff --git a/README.md b/README.md
+index a679282..22ce9d6 100644
+--- a/README.md
++++ b/README.md
+@@ -45,8 +45,8 @@ JSON in and out. After logging in, send `Authorization: Bearer <session>`. Refus
+ | `DELETE /members/{id}` **O** | Switches off; history is kept |
+ | `POST /members/{id}/erase` **O** | Also wipes name, email and phone |
+ | `GET /trips` (`?past=true`), `GET /trips/{id}` | |
+-| `POST /trips` **O**, `PATCH /trips/{id}` **O** | `title`, `starts_at`, `places`, `meeting_point`, `description`; PATCH also `contacts`. `meeting_point` is one line, up to 200 characters; `""` clears it |
+-| `POST /trips/{id}/copy` **O** | `{"starts_at"}`. New trip with the same title, places, meeting point, description and contacts; nobody booked |
++| `POST /trips` **O**, `PATCH /trips/{id}` **O** | `title`, `starts_at`, `places`, `meeting_point`, `description`, `reserve_limit`; PATCH also `contacts`. `reserve_limit` is the most bookings the waiting list takes: 0 for no list, `null` (the default) for no limit. Lowering it removes nobody. `meeting_point` is one line, up to 200 characters; `""` clears it |
++| `POST /trips/{id}/copy` **O** | `{"starts_at"}`. New trip with the same title, places, meeting point, description, contacts and `reserve_limit`; nobody booked |
+ | `POST /trips/{id}/cancel` **O** | Optional `reason` |
+ | `POST /trips/{id}/signup` | Optional `guest_name`; organisers may give `member_id` |
+ | `POST /trips/{id}/dropout` | Optional `guest_only`, `member_id` |
+diff --git a/clubtrips/bookings.py b/clubtrips/bookings.py
+index be207a2..ce94c77 100644
+--- a/clubtrips/bookings.py
++++ b/clubtrips/bookings.py
+@@ -38,6 +38,16 @@ class Bookings:
+         if trip["starts_at"] - self.clock.now() < hours * HOUR:
+             raise Refused("signups_closed", "Sign-ups for this trip have closed.")
+ 
++    def _check_waiting_room(self, conn, trip):
++        """Refuse a new waiting-list booking once the trip's limit is reached."""
++        limit = trip["reserve_limit"]
++        if limit is not None and len(self.signups(conn, trip["id"], "waiting")) >= limit:
++            raise Refused(
++                "waiting_list_full",
++                "There is no place for you and the waiting list is full."
++                if limit else "There is no place for you and this trip has no waiting list.",
++            )
++
+     def signups(self, conn, trip_id, status):
+         """Bookings with this status, in the order they were made, with the member's details."""
+         return all_rows(
+@@ -120,6 +130,8 @@ class Bookings:
+         # In the late window a free place belongs to the waiting list while anyone is on it.
+         queue_first = self.late(trip) and self.signups(conn, trip_id, "waiting")
+         status = "going" if not queue_first and wanted <= self.free(conn, trip) else "waiting"
++        if status == "waiting":
++            self._check_waiting_room(conn, trip)
+         conn.execute(
+             "INSERT INTO signups (trip_id, member_id, status, guest_name) VALUES (?, ?, ?, ?)",
+             (trip_id, member["id"], status, guest_name),
+diff --git a/clubtrips/db.py b/clubtrips/db.py
+index 1127781..846514a 100644
+--- a/clubtrips/db.py
++++ b/clubtrips/db.py
+@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS trips (
+     description TEXT NOT NULL DEFAULT '',
+     cancelled INTEGER NOT NULL DEFAULT 0,
+     cancel_reason TEXT,
+-    empty_checked INTEGER NOT NULL DEFAULT 0   -- the empty-place alert time has been dealt with
++    empty_checked INTEGER NOT NULL DEFAULT 0,  -- the empty-place alert time has been dealt with
++    reserve_limit INTEGER                      -- most bookings on the waiting list; NULL: no limit
+ );
+ CREATE TABLE IF NOT EXISTS contacts (
+     trip_id INTEGER, member_id INTEGER, PRIMARY KEY (trip_id, member_id)
+@@ -76,8 +77,15 @@ class Database:
+         )
+         self._conn.row_factory = sqlite3.Row
+         self._conn.executescript(SCHEMA)
++        self._upgrade()
+         self._lock = threading.RLock()
+ 
++    def _upgrade(self):
++        """Add columns that a database made by an earlier version does not have."""
++        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(trips)")}
++        if "reserve_limit" not in columns:
++            self._conn.execute("ALTER TABLE trips ADD COLUMN reserve_limit INTEGER")
++
+     @contextmanager
+     def transaction(self):
+         """Yield the connection; commit on success, undo everything on any exception."""
+diff --git a/clubtrips/trips.py b/clubtrips/trips.py
+index 34e600a..0ca27d2 100644
+--- a/clubtrips/trips.py
++++ b/clubtrips/trips.py
+@@ -4,6 +4,7 @@ from .db import all_rows, one, record
+ from .errors import Refused, bad
+ 
+ MAX_PLACES = 10000
++MAX_RESERVE_LIMIT = 1_000_000_000  # keeps it within what the database holds
+ 
+ 
+ def _title(value):
+@@ -19,6 +20,12 @@ def _places(value):
+     return value
+ 
+ 
++def _reserve_limit(value):
++    if value is None or (type(value) is int and 0 <= value <= MAX_RESERVE_LIMIT):
++        return value
++    raise bad(f"reserve_limit must be a whole number from 0 to {MAX_RESERVE_LIMIT}, or null.")
++
++
+ def _text(value, field):
+     if not isinstance(value, str) or len(value) > 5000:
+         raise bad(f"{field} must be text of no more than 5000 characters.")
+@@ -62,6 +69,7 @@ class Trips:
+             "title": _title,
+             "starts_at": self._start,
+             "places": _places,
++            "reserve_limit": _reserve_limit,
+             "meeting_point": _meeting_point,
+             "description": lambda v: _text(v, "description"),
+         }
+@@ -89,8 +97,10 @@ class Trips:
+         self.bookings.trip(conn, trip_id)  # 404 before looking at the body
+         starts_at = self._start(data.get("starts_at"))
+         new_id = conn.execute(
+-            "INSERT INTO trips (title, starts_at, places, meeting_point, description)"
+-            " SELECT title, ?, places, meeting_point, description FROM trips WHERE id = ?",
++            "INSERT INTO trips"
++            " (title, starts_at, places, meeting_point, description, reserve_limit)"
++            " SELECT title, ?, places, meeting_point, description, reserve_limit"
++            " FROM trips WHERE id = ?",
+             (starts_at, trip_id),
+         ).lastrowid
+         conn.execute(
+@@ -228,6 +238,7 @@ class Trips:
+             "title": trip["title"],
+             "starts_at": iso(trip["starts_at"]),
+             "places": trip["places"],
++            "reserve_limit": trip["reserve_limit"],
+             "places_taken": self.bookings.places_taken(conn, trip["id"]),
+             "meeting_point": trip["meeting_point"],
+             "description": trip["description"],

@@ -1,0 +1,202 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 53ef552..d80ada7 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,14 +1,11 @@
+-# Change 6: a limit on the waiting list
++# Change 7: put a cancelled trip back on
+ 
+-For some walks a long waiting list only disappoints people.
++A trip cancelled for weather is sometimes back on the next day.
+ 
+-- A trip has an optional `reserve_limit`: a whole number, 0 or more, or `null` for no limit
+-  (the default).
+-- `POST /trips` and `PATCH /trips/{id}` accept `reserve_limit`. Anything else is refused with a
+-  4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `reserve_limit`.
+-- When the waiting list already holds that many bookings, a sign-up that would have to wait is
+-  refused with 409 and a plain `message`. With a limit of 0 there is no waiting list at all.
+-  People already waiting stay when the limit is lowered.
+-- A copy of a trip has the same limit. `GET /export` carries it, and an export file made before
+-  this change must still load.
++- `POST /trips/{id}/reopen`, organisers only. Answers 200.
++- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
++  was booked when it was cancelled is booked as before, going or waiting, in the same order.
++- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
++  wording lives with the other emails.
++- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
++- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
+diff --git a/README.md b/README.md
+index 22ce9d6..4078f0d 100644
+--- a/README.md
++++ b/README.md
+@@ -48,6 +48,7 @@ JSON in and out. After logging in, send `Authorization: Bearer <session>`. Refus
+ | `POST /trips` **O**, `PATCH /trips/{id}` **O** | `title`, `starts_at`, `places`, `meeting_point`, `description`, `reserve_limit`; PATCH also `contacts`. `reserve_limit` is the most bookings the waiting list takes: 0 for no list, `null` (the default) for no limit. Lowering it removes nobody. `meeting_point` is one line, up to 200 characters; `""` clears it |
+ | `POST /trips/{id}/copy` **O** | `{"starts_at"}`. New trip with the same title, places, meeting point, description, contacts and `reserve_limit`; nobody booked |
+ | `POST /trips/{id}/cancel` **O** | Optional `reason` |
++| `POST /trips/{id}/reopen` **O** | Puts a cancelled trip back on with its bookings (except removed members') and emails them. 409 once the start time has passed; no effect if not cancelled |
+ | `POST /trips/{id}/signup` | Optional `guest_name`; organisers may give `member_id` |
+ | `POST /trips/{id}/dropout` | Optional `guest_only`, `member_id` |
+ | `POST /trips/{id}/accept` | Takes a late free place; optional `member_id` |
+diff --git a/clubtrips/api.py b/clubtrips/api.py
+index 79754d6..4a49625 100644
+--- a/clubtrips/api.py
++++ b/clubtrips/api.py
+@@ -144,6 +144,12 @@ def cancel_trip(r, trip_id):
+     return 200, {}
+ 
+ 
++@route("POST", "/trips/{id}/reopen", ORGANISER)
++def reopen_trip(r, trip_id):
++    r.app.trips.reopen(r.conn, r.user, trip_id)
++    return 200, {}
++
++
+ @route("POST", "/trips/{id}/signup", MEMBER)
+ def sign_up(r, trip_id):
+     return 200, r.app.bookings.sign_up(
+diff --git a/clubtrips/bookings.py b/clubtrips/bookings.py
+index ce94c77..810d1f2 100644
+--- a/clubtrips/bookings.py
++++ b/clubtrips/bookings.py
+@@ -211,11 +211,14 @@ class Bookings:
+         return {"status": "going"}
+ 
+     def release_member(self, conn, actor, member):
+-        """Free a removed member's places on trips still to come, without emailing them."""
++        """Free a removed member's places on trips still to come, without emailing them.
++
++        That includes cancelled trips, which may yet be reopened.
++        """
+         trips = all_rows(
+             conn,
+             "SELECT t.*, s.status AS booking FROM trips t JOIN signups s ON s.trip_id = t.id"
+-            " WHERE s.member_id = ? AND t.starts_at > ? AND NOT t.cancelled",
++            " WHERE s.member_id = ? AND t.starts_at > ?",
+             member["id"], self.clock.now(),
+         )
+         for trip in trips:
+@@ -224,7 +227,7 @@ class Bookings:
+                 (trip["id"], member["id"]),
+             )
+             self._record(conn, actor, "dropped_out", member["id"], trip["id"])
+-            if trip["booking"] == "going":
++            if trip["booking"] == "going" and not trip["cancelled"]:
+                 self.tell_contacts(
+                     conn, trip, f"{member['name']} has left the club and so lost their place.",
+                     member["id"],
+diff --git a/clubtrips/mail.py b/clubtrips/mail.py
+index fb6df9a..2ee64dd 100644
+--- a/clubtrips/mail.py
++++ b/clubtrips/mail.py
+@@ -79,6 +79,16 @@ class Mailer:
+         conn.execute("DELETE FROM mail WHERE member_id = ? AND kind = 'login'", (member_id,))
+         conn.execute("UPDATE mail SET recipient = ? WHERE member_id = ?", (email, member_id))
+ 
++    def discard_unsent(self, conn, trip_id, kind):
++        """Drop mail still waiting to go that a later change has made untrue.
++
++        Mail already given up on stays, so that organisers still see the failure.
++        """
++        conn.execute(
++            "DELETE FROM mail WHERE trip_id = ? AND kind = ? AND next_attempt_at IS NOT NULL",
++            (trip_id, kind),
++        )
++
+     def _reply_to(self, conn, trip):
+         addresses = []
+         if trip is not None:
+@@ -152,14 +162,14 @@ class Mailer:
+             member = one(conn, "SELECT active FROM members WHERE id = ?", row["member_id"])
+             if member is not None and not member["active"]:
+                 return True
+-        if row["kind"] not in ("reminder", "place_offered", "empty_place"):
++        if row["kind"] not in ("reminder", "place_offered", "empty_place", "reopened"):
+             return False
+         trip = one(conn, "SELECT * FROM trips WHERE id = ?", row["trip_id"])
+         if trip["cancelled"] or trip["starts_at"] <= self.clock.now():
+             return True
+         if trip["starts_at"] != row["trip_starts"]:
+             return True
+-        if row["kind"] == "empty_place":
++        if row["kind"] in ("empty_place", "reopened"):
+             return False
+         signup = one(
+             conn, "SELECT * FROM signups WHERE trip_id = ? AND member_id = ?",
+diff --git a/clubtrips/trips.py b/clubtrips/trips.py
+index 0ca27d2..aa090c3 100644
+--- a/clubtrips/trips.py
++++ b/clubtrips/trips.py
+@@ -1,4 +1,4 @@
+-"""Setting up, changing, cancelling and showing trips."""
++"""Setting up, changing, cancelling, reopening and showing trips."""
+ from .clock import club_time, iso, parse
+ from .db import all_rows, one, record
+ from .errors import Refused, bad
+@@ -174,8 +174,32 @@ class Trips:
+             "UPDATE trips SET cancelled = 1, cancel_reason = ? WHERE id = ?", (reason, trip_id)
+         )
+         record(conn, self.clock.now(), actor["id"], "trip_cancelled", trip_id=trip_id)
++        self.mail.discard_unsent(conn, trip_id, "reopened")
+         self._email_everyone(conn, trip_id, "cancelled", reason=reason or "none given")
+ 
++    def reopen(self, conn, actor, trip_id):
++        """Put a cancelled trip back on, with its bookings as they were."""
++        trip = self.bookings.trip(conn, trip_id)
++        if not trip["cancelled"]:
++            return
++        if trip["starts_at"] <= self.clock.now():
++            raise Refused("trip_started", "This trip's start time has passed, so it can't be reopened.")
++        # Offers made before the cancellation no longer stand, so free places are offered afresh.
++        conn.execute(
++            "UPDATE trips SET cancelled = 0, cancel_reason = NULL WHERE id = ?", (trip_id,)
++        )
++        conn.execute("UPDATE signups SET offered = 0 WHERE trip_id = ?", (trip_id,))
++        # Earlier versions kept the bookings of members removed while a trip was cancelled.
++        conn.execute(
++            "DELETE FROM signups WHERE trip_id = ?"
++            " AND member_id IN (SELECT id FROM members WHERE NOT active)",
++            (trip_id,),
++        )
++        self.mail.discard_unsent(conn, trip_id, "cancelled")
++        record(conn, self.clock.now(), actor["id"], "trip_reopened", trip_id=trip_id)
++        self._email_everyone(conn, trip_id, "reopened")
++        self.bookings.settle(conn, trip_id)
++
+     def _email_everyone(self, conn, trip_id, kind, **fields):
+         """Email all those going or waiting."""
+         trip = self.bookings.trip(conn, trip_id)
+diff --git a/clubtrips/wording.py b/clubtrips/wording.py
+index 1a6dee0..9bef92c 100644
+--- a/clubtrips/wording.py
++++ b/clubtrips/wording.py
+@@ -109,6 +109,15 @@ Hello $name,
+ 
+ $trip_title, $starts_at, has been cancelled.
+ Reason: $reason
++""",
++    "reopened": """Subject: Back on: $trip_title
++
++Hello $name,
++
++$trip_title, $starts_at, is back on.
++Meeting point: $meeting_point
++
++Your booking is as it was before the trip was cancelled. If you can't come, please log in and drop out.
+ """,
+     "contact_news": """Subject: Trip news: $trip_title
+ 
+diff --git a/templates/reopened.txt b/templates/reopened.txt
+new file mode 100644
+index 0000000..55bfd85
+--- /dev/null
++++ b/templates/reopened.txt
+@@ -0,0 +1,8 @@
++Subject: Back on: $trip_title
++
++Hello $name,
++
++$trip_title, $starts_at, is back on.
++Meeting point: $meeting_point
++
++Your booking is as it was before the trip was cancelled. If you can't come, please log in and drop out.

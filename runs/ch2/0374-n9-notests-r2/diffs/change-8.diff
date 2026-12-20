@@ -1,0 +1,80 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index d80ada7..37c6f43 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,10 @@
+-# Change 7: put a cancelled trip back on
++# Change 8: a few numbers for the committee
+ 
+-A trip cancelled for weather is sometimes back on the next day.
++The committee asks the organisers the same questions every month.
+ 
+-- `POST /trips/{id}/reopen`, organisers only. Answers 200.
+-- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
+-  was booked when it was cancelled is booked as before, going or waiting, in the same order.
+-- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
+-  wording lives with the other emails.
+-- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
+-- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
++- `GET /stats`, organisers only (members get 403). Answers 200 with:
++  - `members`: how many members the club has now (removed members are not counted);
++  - `upcoming_trips`: how many trips have not started and are not cancelled;
++  - `places`: the places on those trips, added up;
++  - `places_taken`: the places taken on those trips, added up, guests included;
++  - `waiting`: how many bookings are waiting on those trips.
+diff --git a/README.md b/README.md
+index 4078f0d..31a1636 100644
+--- a/README.md
++++ b/README.md
+@@ -52,6 +52,7 @@ JSON in and out. After logging in, send `Authorization: Bearer <session>`. Refus
+ | `POST /trips/{id}/signup` | Optional `guest_name`; organisers may give `member_id` |
+ | `POST /trips/{id}/dropout` | Optional `guest_only`, `member_id` |
+ | `POST /trips/{id}/accept` | Takes a late free place; optional `member_id` |
++| `GET /stats` **O** | `members` (not removed ones); for trips not started or cancelled: `upcoming_trips`, `places`, `places_taken` (guests included), `waiting` (bookings) |
+ | `GET /log` **O**, `GET /mail/failures` **O** | |
+ 
+ ## The code
+diff --git a/clubtrips/api.py b/clubtrips/api.py
+index 4a49625..095f56a 100644
+--- a/clubtrips/api.py
++++ b/clubtrips/api.py
+@@ -170,6 +170,11 @@ def accept(r, trip_id):
+     return 200, r.app.bookings.accept(r.conn, r.user, r.subject(), trip_id)
+ 
+ 
++@route("GET", "/stats", ORGANISER)
++def stats(r):
++    return 200, r.app.trips.stats(r.conn)
++
++
+ @route("GET", "/log", ORGANISER)
+ def action_log(r):
+     return 200, {"log": read_log(r.conn)}
+diff --git a/clubtrips/trips.py b/clubtrips/trips.py
+index aa090c3..71f6a7f 100644
+--- a/clubtrips/trips.py
++++ b/clubtrips/trips.py
+@@ -208,6 +208,23 @@ class Trips:
+                 member = {"id": s["member_id"], "email": s["email"], "name": s["name"]}
+                 self.mail.queue(conn, kind, member, trip, **fields)
+ 
++    # -- numbers for the committee ------------------------------------------
++
++    def stats(self, conn):
++        """Totals for the membership and for trips not yet started or cancelled."""
++        members = one(conn, "SELECT COUNT(*) AS n FROM members WHERE active")["n"]
++        trips = all_rows(
++            conn, "SELECT id, places FROM trips WHERE starts_at > ? AND NOT cancelled",
++            self.clock.now(),
++        )
++        return {
++            "members": members,
++            "upcoming_trips": len(trips),
++            "places": sum(t["places"] for t in trips),
++            "places_taken": sum(self.bookings.places_taken(conn, t["id"]) for t in trips),
++            "waiting": sum(len(self.bookings.signups(conn, t["id"], "waiting")) for t in trips),
++        }
++
+     # -- showing trips ------------------------------------------------------
+ 
+     def listing(self, conn, viewer, include_past):

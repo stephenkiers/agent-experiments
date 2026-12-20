@@ -1,0 +1,87 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index 1464ba0..46dd17e 100644
+--- a/README.md
++++ b/README.md
+@@ -36,6 +36,7 @@ JSON in and out. After logging in, send `Authorization: Bearer <session>`. Refus
+ | `POST /login` `{token}` | |
+ | `POST /logout`, `POST /logout/all` | This device, or everywhere |
+ | `GET /me` | |
++| `GET /me/trips` | Your bookings on trips not yet started or cancelled, soonest first |
+ | `GET /members` **O**, `POST /members` **O** | |
+ | `PATCH /members/{id}` | Members: own `name`, `phone`. Organisers: also `email`, `organiser`, `hidden` |
+ | `DELETE /members/{id}` **O** | Switches off; history is kept |
+diff --git a/clubtrips/api.py b/clubtrips/api.py
+index 30927ba..79754d6 100644
+--- a/clubtrips/api.py
++++ b/clubtrips/api.py
+@@ -78,6 +78,11 @@ def me(r):
+     }
+ 
+ 
++@route("GET", "/me/trips", MEMBER)
++def my_trips(r):
++    return 200, {"trips": r.app.trips.booked(r.conn, r.user)}
++
++
+ @route("GET", "/members", ORGANISER)
+ def list_members(r):
+     return 200, {"members": r.app.members.listing(r.conn)}
+diff --git a/clubtrips/trips.py b/clubtrips/trips.py
+index 22888dc..34e600a 100644
+--- a/clubtrips/trips.py
++++ b/clubtrips/trips.py
+@@ -181,6 +181,31 @@ class Trips:
+         rows = all_rows(conn, "SELECT * FROM trips WHERE starts_at > ? ORDER BY starts_at, id", after)
+         return [self._summary(conn, viewer, row) for row in rows]
+ 
++    def booked(self, conn, viewer):
++        """The viewer's bookings on trips still to come, soonest first."""
++        trips = all_rows(
++            conn,
++            "SELECT t.* FROM trips t JOIN signups s ON s.trip_id = t.id"
++            " WHERE s.member_id = ? AND t.starts_at > ? AND NOT t.cancelled"
++            " ORDER BY t.starts_at, t.id",
++            viewer["id"], self.clock.now(),
++        )
++        return [self._booked_entry(conn, viewer, trip) for trip in trips]
++
++    def _booked_entry(self, conn, viewer, trip):
++        entry = {
++            "id": trip["id"],
++            "title": trip["title"],
++            "starts_at": iso(trip["starts_at"]),
++            "meeting_point": trip["meeting_point"],
++            "status": self._me(conn, viewer, trip)["status"],
++        }
++        if entry["status"] != "going":
++            # Someone offered a place is still on the waiting list until they accept it.
++            signup = self.bookings.signup(conn, trip["id"], viewer["id"])
++            entry["position"] = self.bookings.position(conn, signup)
++        return entry
++
+     def detail(self, conn, viewer, trip_id):
+         trip = self.bookings.trip(conn, trip_id)
+         view = self._summary(conn, viewer, trip)

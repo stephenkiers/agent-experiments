@@ -1,0 +1,68 @@
+diff --git a/CHANGE.md b/CHANGE.md
+new file mode 100644
+index 0000000..f61f6b8
+--- /dev/null
++++ b/CHANGE.md
+@@ -0,0 +1,10 @@
++# Change 1: a meeting point for each trip
++
++Organisers want to say where a walk meets, for example "Car park by the church".
++
++- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
++- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
++  that is not text, or is too long, is refused with a 4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
++- `GET /export` carries it. An export file made before this change must still load with
++  `IMPORT_FILE`; its trips simply have no meeting point.
+diff --git a/README.md b/README.md
+index 5795c97..5ebb195 100644
+--- a/README.md
++++ b/README.md
+@@ -41,7 +41,7 @@ JSON in and out. After logging in, send `Authorization: Bearer <session>`. Refus
+ | `DELETE /members/{id}` **O** | Switches off; history is kept |
+ | `POST /members/{id}/erase` **O** | Also wipes name, email and phone |
+ | `GET /trips` (`?past=true`), `GET /trips/{id}` | |
+-| `POST /trips` **O**, `PATCH /trips/{id}` **O** | `title`, `starts_at`, `places`, `meeting_point`, `description`; PATCH also `contacts` |
++| `POST /trips` **O**, `PATCH /trips/{id}` **O** | `title`, `starts_at`, `places`, `meeting_point`, `description`; PATCH also `contacts`. `meeting_point` is one line, up to 200 characters; `""` clears it |
+ | `POST /trips/{id}/cancel` **O** | Optional `reason` |
+ | `POST /trips/{id}/signup` | Optional `guest_name`; organisers may give `member_id` |
+ | `POST /trips/{id}/dropout` | Optional `guest_only`, `member_id` |
+diff --git a/clubtrips/trips.py b/clubtrips/trips.py
+index 4df8e58..8c16469 100644
+--- a/clubtrips/trips.py
++++ b/clubtrips/trips.py
+@@ -25,6 +25,15 @@ def _text(value, field):
+     return value
+ 
+ 
++def _meeting_point(value):
++    """One line: line breaks and runs of spaces become a single space. Empty clears it."""
++    if isinstance(value, str):
++        line = " ".join(value.split())
++        if len(line) <= 200:
++            return line
++    raise bad("meeting_point must be text of no more than 200 characters.")
++
++
+ def short_name(name):
+     """'Mary Olsen' becomes 'Mary O.', which is all other members see."""
+     words = name.split()
+@@ -53,7 +62,7 @@ class Trips:
+             "title": _title,
+             "starts_at": self._start,
+             "places": _places,
+-            "meeting_point": lambda v: _text(v, "meeting_point"),
++            "meeting_point": _meeting_point,
+             "description": lambda v: _text(v, "description"),
+         }
+         return {name: check(data[name]) for name, check in checks.items() if name in data}
+@@ -103,6 +112,9 @@ class Trips:
+                     data = {k: v for k, v in data.items() if k != "starts_at"}
+             except ValueError:
+                 pass
++        # Likewise a meeting point saved when longer text was allowed.
++        if "meeting_point" in data and data["meeting_point"] == trip["meeting_point"]:
++            data = {k: v for k, v in data.items() if k != "meeting_point"}
+         return self._fields(data)
+ 
+     def _set_contacts(self, conn, trip_id, wanted):
