@@ -1,0 +1,179 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index c0f33f1..81faaeb 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,11 @@
+-# Change 4: correct a member's details
++# Change 5: close sign-ups before the start
+ 
+-People change phone and email address. Today the only way is to remove and add them again.
++Some clubs need the final numbers the night before.
+ 
+-- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
+-- Each value is checked as it is when a member is added. An email address that another member
+-  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
+-  plain `message`. A member may keep their own address, written differently.
+-- A member who does not exist, or has been removed, answers 404.
+-- After a change of address, login links go to the new address and the old address can no
+-  longer be used to log in. The member's bookings stay as they are.
++- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
++  default is 0, which means sign-ups stay open until the trip starts, as now.
++- When it is above 0, a sign-up made less than that many hours before the trip starts is
++  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
++  offered place.
++- A value that is not a number, or is below 0, stops the server from starting, like a mistake
++  in any other setting.
+diff --git a/README.md b/README.md
+index 767bda4..175c1c9 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,7 @@ put a web server with HTTPS in front of it.
+   | Setting | Default | Meaning |
+   |---|---|---|
+   | `late_window_hours` | 24 | Inside this, a free place goes to whoever accepts first |
++  | `signup_closes_hours` | 0 | Sign-ups and new guests are refused less than this long before the start; 0 leaves them open until then |
+   | `claim_hours` | 24 | How long a lone place is held for someone with a guest |
+   | `reminder_days`, `reminder_hour` | 2, 9 | When the reminder goes, in club time |
+   | `timezone` | `Europe/London` | For every time in emails |
+diff --git a/club/booking.py b/club/booking.py
+index 4eedd73..1cc7e78 100644
+--- a/club/booking.py
++++ b/club/booking.py
+@@ -26,6 +26,15 @@ def is_late(work, trip):
+     return work.now >= parse_time(trip["starts_at"]) - window
+ 
+ 
++def check_signups_open(work, trip):
++    """Refuse a new person on a trip once sign-ups have closed before the start."""
++    closes = work.config.signup_closes_hours
++    # Compared in seconds, so that a very large setting can't overflow a date.
++    left = (parse_time(trip["starts_at"]) - work.now).total_seconds()
++    if closes and left < closes * 3600:
++        raise Refused(409, "Sign-ups for this trip have closed.")
++
++
+ def has_offer(work, booking):
+     expires = booking["offer_expires_at"]
+     return expires is not None and parse_time(expires) > work.now
+@@ -203,6 +212,7 @@ def sign_up(work, trip_id, member_id, guest_name=None):
+             _add_guest(work, trip, booking, guest_name)
+         return standing(work, find_booking(work, trip_id, member_id))
+ 
++    check_signups_open(work, trip)
+     wanted = 2 if guest_name else 1
+     free = trip["places"] - places_taken(work, trip_id)
+     # With nobody waiting a free place is theirs; otherwise join the queue and
+@@ -230,6 +240,7 @@ def _add_guest(work, trip, booking, guest_name):
+     if booking["guest_name"]:
+         raise Refused(409, "You can only bring one guest. To bring someone else, "
+                            "remove your current guest first.")
++    check_signups_open(work, trip)
+     free = trip["places"] - places_taken(work, trip["id"])
+     offered = any(has_offer(work, b) for b in bookings(work, trip["id"], WAITING))
+     if booking["status"] != GOING or free < 1 or offered:
+diff --git a/club/config.py b/club/config.py
+index 2b3b9c6..aee080f 100644
+--- a/club/config.py
++++ b/club/config.py
+@@ -1,5 +1,6 @@
+ """The committee's settings, kept in DATA_DIR/config.json and re-read when used."""
+ import json
++import math
+ from dataclasses import asdict, dataclass
+ from pathlib import Path
+ from zoneinfo import ZoneInfo
+@@ -19,6 +20,7 @@ class Config:
+     reminder_hour: int = 9
+     timezone: str = "Europe/London"
+     club_contact: str = ""
++    signup_closes_hours: float = 0
+ 
+     @property
+     def zone(self):
+@@ -48,6 +50,10 @@ def parse(text):
+         value = data.get(name, low)
+         if type(value) is not int or not low <= value <= high:
+             raise ConfigError(f"config.json: {name} must be a whole number from {low} to {high}")
++    closes = data.get("signup_closes_hours", 0)
++    # JSON as Python reads it also allows NaN and Infinity, which aren't numbers of hours.
++    if type(closes) not in (int, float) or not closes >= 0 or closes == math.inf:
++        raise ConfigError("config.json: signup_closes_hours must be a number, 0 or more")
+     config = Config(**data)
+     if not isinstance(config.club_contact, str) or (
+             config.club_contact and "@" not in config.club_contact):
+diff --git a/tests/test_signup_close.py b/tests/test_signup_close.py
+new file mode 100644
+index 0000000..a29c56f
+--- /dev/null
++++ b/tests/test_signup_close.py
+@@ -0,0 +1,70 @@
++import unittest
++
++from helpers import ClubTest
++
++from club.config import ConfigError, parse
++
++CLOSED = "Sign-ups for this trip have closed."
++
++
++class SignupClose(ClubTest):
++    # Trips start at 2027-05-01T08:00:00Z; with 12 hours, sign-ups close at 20:00 the day before.
++    def closes(self, hours):
++        (self.data / "config.json").write_text('{"signup_closes_hours": %s}' % hours)
++
++    def refused(self, trip, session, **body):
++        reply = self.call("POST", f"/trips/{trip}/signup", session, body, expect=409)
++        self.assertEqual(reply, {"message": CLOSED})
++
++    def test_open_until_exactly_the_limit_then_refused(self):
++        self.closes(12)
++        a, b = self.member("Ann A"), self.member("Bob B")
++        trip = self.trip(places=5)
++        self.clock("2027-04-30T20:00:00Z")
++        self.assertEqual(self.signup(trip, a), {"status": "going"})
++        self.clock("2027-04-30T20:00:01Z")
++        self.refused(trip, b[2])
++        self.refused(trip, self.boss, member_id=b[0])
++        self.assertEqual(self.me(trip, b)["status"], "none")
++
++    def test_existing_booking_can_be_repeated_but_not_grown(self):
++        self.closes(1.5)
++        a = self.member("Ann A")
++        trip = self.trip(places=5)
++        self.signup(trip, a)
++        self.clock("2027-05-01T07:00:00Z")
++        self.assertEqual(self.signup(trip, a), {"status": "going"})
++        self.refused(trip, a[2], guest_name="Gus")
++        self.assertIsNone(self.me(trip, a)["guest_name"])
++
++    def test_dropping_out_and_accepting_still_work(self):
++        self.closes(48)
++        a, b = self.member("Ann A"), self.member("Bob B")
++        trip = self.trip()
++        self.signup(trip, a)
++        self.signup(trip, b)
++        self.clock("2027-04-30T12:00:00Z")
++        self.drop(trip, a)
++        self.assertEqual(self.call("POST", f"/trips/{trip}/accept", b[2]), {"status": "going"})
++        self.drop(trip, b)
++        self.refused(trip, b[2])
++
++    def test_default_is_open_until_the_start(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.clock("2027-05-01T07:59:59Z")
++        self.assertEqual(self.signup(trip, a), {"status": "going"})
++
++    def test_very_large_value_closes_without_error(self):
++        self.closes("1e300")
++        a = self.member("Ann A")
++        self.refused(self.trip(), a[2])
++
++    def test_bad_values_are_mistakes(self):
++        for bad in ('-1', '-0.5', '"12"', 'true', 'null', '[]', 'NaN', 'Infinity'):
++            with self.subTest(bad), self.assertRaises(ConfigError):
++                parse('{"signup_closes_hours": %s}' % bad)
++
++
++if __name__ == "__main__":
++    unittest.main()

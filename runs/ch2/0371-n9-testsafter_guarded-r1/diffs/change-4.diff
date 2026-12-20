@@ -1,0 +1,162 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/README.md b/README.md
+index 21614ae..767bda4 100644
+--- a/README.md
++++ b/README.md
+@@ -50,6 +50,8 @@ put a web server with HTTPS in front of it.
+ places, description, meeting point and contacts), `GET /trips?past=true`,
+ `GET /me/trips` (your own bookings on trips still to come), `GET /log`, `GET /mail/failures`, `GET /export`.
+ Trips also take an optional `meeting_point` (one line, up to 200 characters; `""` clears it).
++`PATCH /members/{id}` (organisers) corrects `name`, `email` or `phone`, and sets `organiser`. After a change of
++address, earlier login links stop working and unsent mail goes to the new address; anyone already logged in stays so.
+ Refusals are `{"message": "..."}`, written to be shown to members.
+ 
+ ## Code
+diff --git a/club/members.py b/club/members.py
+index a76d10d..a703e11 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -124,8 +124,8 @@ def _keep_an_organiser(work, member):
+ 
+ def update(work, member_id, body):
+     member = find(work, member_id)
+-    if member["erased"]:
+-        raise Refused(409, "That person's details have been erased.")
++    if not member["active"]:      # removed, which includes erased
++        raise Refused(404, "That member could not be found.")
+     changes = {}
+     if "name" in body:
+         changes["name"] = _name(body["name"])
+@@ -137,8 +137,7 @@ def update(work, member_id, body):
+         if other is not None and other["id"] != member_id:
+             raise Refused(409, "Another member record already has that email address.")
+         if email_key(address) != member["email_key"]:
+-            work.conn.execute("DELETE FROM tokens WHERE member_id = ? AND kind = 'link'",
+-                              (member_id,))
++            _leave_old_address(work, member_id, address)
+         changes.update(email=address, email_key=email_key(address))
+     if "organiser" in body:
+         changes["organiser"] = _flag(body["organiser"])
+@@ -152,6 +151,16 @@ def update(work, member_id, body):
+     return shape(find(work, member_id))
+ 
+ 
++def _leave_old_address(work, member_id, new_address):
++    """Cancel login links sent to the old address and redirect mail still waiting."""
++    work.conn.execute("DELETE FROM tokens WHERE member_id = ? AND kind = 'link'", (member_id,))
++    # A waiting login email holds a link that no longer works, so it isn't sent at all.
++    work.conn.execute("UPDATE mail SET done = 1 WHERE member_id = ? AND kind = 'login' "
++                      "AND NOT done AND NOT gave_up", (member_id,))
++    work.conn.execute("UPDATE mail SET recipient = ? WHERE member_id = ? "
++                      "AND NOT done AND NOT gave_up", (new_address, member_id))
++
++
+ def _switch_off(work, member):
+     _keep_an_organiser(work, member)
+     member_id = member["id"]
+diff --git a/tests/test_correct_member.py b/tests/test_correct_member.py
+new file mode 100644
+index 0000000..3122e3b
+--- /dev/null
++++ b/tests/test_correct_member.py
+@@ -0,0 +1,77 @@
++import unittest
++from unittest import mock
++
++from helpers import BOSS, ClubTest
++
++
++class CorrectMember(ClubTest):
++    def patch(self, who, expect=None, **body):
++        return self.call("PATCH", f"/members/{who[0]}", self.boss, body, expect=expect)
++
++    def link_token(self, address):
++        self.call("POST", "/login/request", body={"email": address})
++        return self.outbox("login", address)[-1]["body"].split("token=")[1].split()[0]
++
++    def test_details_are_changed(self):
++        a = self.member("Ann A")
++        reply = self.patch(a, name="Ann  Brown", phone=" 0123 ")
++        self.assertEqual((reply["name"], reply["phone"], reply["email"]),
++                         ("Ann Brown", "0123", a[1]))
++
++    def test_organisers_only(self):
++        a = self.member("Ann A")
++        self.call("PATCH", f"/members/{a[0]}", a[2], {"name": "X"}, expect=403)
++
++    def test_bad_values_are_refused_and_nothing_changes(self):
++        a = self.member("Ann A")
++        for body in ({"name": " "}, {"name": "x" * 201}, {"phone": 7}, {"email": "nope"}):
++            reply = self.patch(a, expect=400, **{"phone": "999", **body})
++            self.assertIn("message", reply)
++        self.assertEqual(self.call("GET", "/members", self.boss)["members"][-1]["phone"], "07700")
++
++    def test_address_of_another_member_is_refused(self):
++        a, b = self.member("Ann A"), self.member("Bob B")
++        reply = self.patch(a, expect=409, email=" BOB @Example.org")
++        self.assertIn("message", reply)
++
++    def test_own_address_written_differently_keeps_links(self):
++        a = self.member("Ann A")
++        token = self.link_token(a[1])
++        self.assertEqual(self.patch(a, email="ANN@example.org")["email"], "ANN@example.org")
++        self.call("POST", "/login", body={"token": token})
++
++    def test_missing_removed_and_erased_members_are_not_found(self):
++        a, b = self.member("Ann A"), self.member("Bob B")
++        self.call("DELETE", f"/members/{a[0]}", self.boss)
++        self.call("POST", f"/members/{b[0]}/erase", self.boss)
++        for member_id in (a[0], b[0], 999):
++            self.patch((member_id,), expect=404, name="X")
++
++    def test_new_address_takes_over_and_bookings_stay(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.signup(trip, a)
++        token = self.link_token(a[1])
++        self.patch(a, email="new@example.org")
++        self.call("POST", "/login", body={"token": token}, expect=401)
++        before = len(self.outbox("login"))
++        self.call("POST", "/login/request", body={"email": a[1]})
++        self.assertEqual(len(self.outbox("login")), before)
++        self.login("new@example.org")
++        self.assertEqual(self.me(trip, a)["status"], "going")
++
++    def test_unsent_mail_follows_the_new_address(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        with mock.patch.object(self.app.mailer.outbox, "write", side_effect=OSError("down")):
++            self.call("POST", "/login/request", body={"email": a[1]})
++            self.signup(trip, a)
++            self.patch(a, email="new@example.org")
++        logins = len(self.outbox("login"))
++        self.forward(minutes=10)
++        self.assertEqual([m["to"] for m in self.outbox("signed_up")], ["new@example.org"])
++        self.assertEqual(len(self.outbox("login")), logins)
++
++
++if __name__ == "__main__":
++    unittest.main()

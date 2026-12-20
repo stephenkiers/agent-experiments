@@ -1,0 +1,154 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index d80ada7..37c6f43 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,10 @@
+-# Change 7: put a cancelled trip back on
++# Change 8: a few numbers for the committee
+ 
+-A trip cancelled for weather is sometimes back on the next day.
++The committee asks the organisers the same questions every month.
+ 
+-- `POST /trips/{id}/reopen`, organisers only. Answers 200.
+-- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
+-  was booked when it was cancelled is booked as before, going or waiting, in the same order.
+-- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
+-  wording lives with the other emails.
+-- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
+-- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
++- `GET /stats`, organisers only (members get 403). Answers 200 with:
++  - `members`: how many members the club has now (removed members are not counted);
++  - `upcoming_trips`: how many trips have not started and are not cancelled;
++  - `places`: the places on those trips, added up;
++  - `places_taken`: the places taken on those trips, added up, guests included;
++  - `waiting`: how many bookings are waiting on those trips.
+diff --git a/README.md b/README.md
+index 664b369..ed57537 100644
+--- a/README.md
++++ b/README.md
+@@ -51,7 +51,9 @@ put a web server with HTTPS in front of it.
+ bookings, and emails those booked),
+ `POST /trips/{id}/copy` (organisers; `{"starts_at"}` for a new, empty trip with the same title,
+ places, description, meeting point, waiting list limit and contacts), `GET /trips?past=true`,
+-`GET /me/trips` (your own bookings on trips still to come), `GET /log`, `GET /mail/failures`, `GET /export`.
++`GET /me/trips` (your own bookings on trips still to come),
++`GET /stats` (organisers; `members`, and for trips not started or cancelled: `upcoming_trips`, `places`,
++`places_taken` including guests, and `waiting` bookings, where a member with a guest is one), `GET /log`, `GET /mail/failures`, `GET /export`.
+ Trips also take an optional `meeting_point` (one line, up to 200 characters; `""` clears it).
+ Trips also take an optional `reserve_limit`: the most bookings the waiting list may hold (a member with a
+ guest is one), from 0 to 100000, or `null` (the default) for no limit. It can't be changed once the trip has started.
+diff --git a/club/trips.py b/club/trips.py
+index 4d509ac..1b21b0e 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -248,6 +248,28 @@ def listing(work, include_past):
+     return [view(work, row["id"], detail=False) for row in rows]
+ 
+ 
++def stats(work):
++    """The committee's numbers. Upcoming means not started and not cancelled."""
++    upcoming = "FROM trips t WHERE t.starts_at > ? AND NOT t.cancelled"
++    booked = ("FROM bookings b JOIN trips t ON t.id = b.trip_id "
++              "WHERE t.starts_at > ? AND NOT t.cancelled AND b.status = ?")
++    now = format_time(work.now)
++
++    def number(query, *values):
++        return work.conn.execute(query, values).fetchone()[0]
++
++    return {
++        "members": number("SELECT COUNT(*) FROM members WHERE active"),
++        "upcoming_trips": number(f"SELECT COUNT(*) {upcoming}", now),
++        "places": number(f"SELECT COALESCE(SUM(t.places), 0) {upcoming}", now),
++        # A booking with a guest takes two places, as in booking.size().
++        "places_taken": number(
++            f"SELECT COALESCE(SUM(CASE WHEN b.guest_name <> '' THEN 2 ELSE 1 END), 0) {booked}",
++            now, booking.GOING),
++        "waiting": number(f"SELECT COUNT(*) {booked}", now, booking.WAITING),
++    }
++
++
+ def mine(work):
+     """The caller's bookings on trips still to come, soonest first."""
+     rows = work.conn.execute(
+diff --git a/club/web.py b/club/web.py
+index d073370..df281db 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -164,6 +164,11 @@ def remove_guest(work, request, trip_id):
+     return 200, booking.remove_guest(work, trip_id, subject_of(work, request))
+ 
+ 
++@route("GET", "/stats", ORGANISER)
++def read_stats(work, request):
++    return 200, trips.stats(work)
++
++
+ @route("GET", "/log", ORGANISER)
+ def read_log(work, request):
+     return 200, {"log": history(work)}
+diff --git a/tests/test_stats.py b/tests/test_stats.py
+new file mode 100644
+index 0000000..cad17f7
+--- /dev/null
++++ b/tests/test_stats.py
+@@ -0,0 +1,60 @@
++import unittest
++
++from helpers import ClubTest
++
++
++class Stats(ClubTest):
++    def stats(self):
++        return self.call("GET", "/stats", self.boss)
++
++    def test_a_club_with_no_trips(self):
++        self.assertEqual(self.stats(), {"members": 1, "upcoming_trips": 0, "places": 0,
++                                        "places_taken": 0, "waiting": 0})
++
++    def test_totals_count_guests_as_places_but_one_waiting_booking(self):
++        a, b, c, d = (self.member(n) for n in ("Ann A", "Bob B", "Cat C", "Dan D"))
++        first = self.trip(places=2)
++        second = self.trip(places=3)
++        self.signup(first, a, guest_name="Gus")
++        self.signup(first, b, guest_name="Hal")     # waits
++        self.signup(first, c)                       # waits
++        self.signup(second, d)
++        self.assertEqual(self.stats(), {"members": 5, "upcoming_trips": 2, "places": 5,
++                                        "places_taken": 3, "waiting": 2})
++
++    def test_an_offered_booking_is_still_waiting(self):
++        a, b = self.member("Ann A"), self.member("Bob B")
++        trip = self.trip()
++        self.signup(trip, a)
++        self.signup(trip, b, guest_name="Gus")
++        self.drop(trip, a)
++        self.assertEqual(self.me(trip, b)["status"], "offered")
++        stats = self.stats()
++        self.assertEqual((stats["places_taken"], stats["waiting"]), (0, 1))
++
++    def test_cancelled_and_started_trips_are_left_out(self):
++        a, b = self.member("Ann A"), self.member("Bob B")
++        cancelled = self.trip()
++        started = self.trip(starts_at="2027-04-02T08:00:00Z")
++        for trip in (cancelled, started):
++            self.signup(trip, a)
++            self.signup(trip, b)
++        self.call("POST", f"/trips/{cancelled}/cancel", self.boss)
++        self.clock("2027-04-02T08:00:00Z")      # the moment it starts
++        self.assertEqual(self.stats(), {"members": 3, "upcoming_trips": 0, "places": 0,
++                                        "places_taken": 0, "waiting": 0})
++
++    def test_removed_and_erased_members_are_not_counted(self):
++        a, b = self.member("Ann A"), self.member("Bob B")
++        self.call("DELETE", f"/members/{a[0]}", self.boss)
++        self.call("POST", f"/members/{b[0]}/erase", self.boss)
++        self.assertEqual(self.stats()["members"], 1)
++
++    def test_organisers_only(self):
++        a = self.member("Ann A")
++        self.call("GET", "/stats", a[2], expect=403)
++        self.call("GET", "/stats", expect=401)
++
++
++if __name__ == "__main__":
++    unittest.main()

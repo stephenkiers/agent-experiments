@@ -1,0 +1,293 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 53ef552..d80ada7 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,14 +1,11 @@
+-# Change 6: a limit on the waiting list
++# Change 7: put a cancelled trip back on
+ 
+-For some walks a long waiting list only disappoints people.
++A trip cancelled for weather is sometimes back on the next day.
+ 
+-- A trip has an optional `reserve_limit`: a whole number, 0 or more, or `null` for no limit
+-  (the default).
+-- `POST /trips` and `PATCH /trips/{id}` accept `reserve_limit`. Anything else is refused with a
+-  4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `reserve_limit`.
+-- When the waiting list already holds that many bookings, a sign-up that would have to wait is
+-  refused with 409 and a plain `message`. With a limit of 0 there is no waiting list at all.
+-  People already waiting stay when the limit is lowered.
+-- A copy of a trip has the same limit. `GET /export` carries it, and an export file made before
+-  this change must still load.
++- `POST /trips/{id}/reopen`, organisers only. Answers 200.
++- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
++  was booked when it was cancelled is booked as before, going or waiting, in the same order.
++- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
++  wording lives with the other emails.
++- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
++- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
+diff --git a/README.md b/README.md
+index 5a56520..664b369 100644
+--- a/README.md
++++ b/README.md
+@@ -47,6 +47,8 @@ put a web server with HTTPS in front of it.
+ `CONTRACT.md` has the main ones. Also: `POST /logout`, `POST /logout/all`, `GET /members`,
+ `PATCH /members/{id}`, `POST /members/{id}/erase`, `POST /trips/{id}/accept`,
+ `DELETE /trips/{id}/guest`,
++`POST /trips/{id}/reopen` (organisers; puts a cancelled trip that hasn't started back on, with the same
++bookings, and emails those booked),
+ `POST /trips/{id}/copy` (organisers; `{"starts_at"}` for a new, empty trip with the same title,
+ places, description, meeting point, waiting list limit and contacts), `GET /trips?past=true`,
+ `GET /me/trips` (your own bookings on trips still to come), `GET /log`, `GET /mail/failures`, `GET /export`.
+diff --git a/club/mail.py b/club/mail.py
+index ba9a4f3..b92eeba 100644
+--- a/club/mail.py
++++ b/club/mail.py
+@@ -32,6 +32,7 @@ FIELDS = {
+     "place_free": TRIP_FIELDS | {"deadline"},
+     "trip_changed": TRIP_FIELDS,
+     "trip_cancelled": TRIP_FIELDS | {"reason"},
++    "reopened": TRIP_FIELDS,
+     "reminder": TRIP_FIELDS,
+     "late_dropout": TRIP_FIELDS,
+ }
+diff --git a/club/members.py b/club/members.py
+index a703e11..480c550 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -169,11 +169,15 @@ def _switch_off(work, member):
+     work.conn.execute("DELETE FROM contacts WHERE member_id = ?", (member_id,))
+     work.conn.execute("UPDATE mail SET done = 1 WHERE member_id = ?", (member_id,))
+     rows = work.conn.execute(
+-        "SELECT b.* FROM bookings b JOIN trips t ON t.id = b.trip_id "
+-        "WHERE b.member_id = ? AND NOT t.cancelled AND t.starts_at > ?",
++        "SELECT b.*, t.cancelled FROM bookings b JOIN trips t ON t.id = b.trip_id "
++        "WHERE b.member_id = ? AND t.starts_at > ?",
+         (member_id, format_time(work.now))).fetchall()
+     for row in rows:
+-        booking.release(work, booking.get_trip(work, row["trip_id"]), row)
++        if row["cancelled"]:
++            # It may be reopened. Nothing to pass on or tell anyone until then.
++            work.conn.execute("DELETE FROM bookings WHERE id = ?", (row["id"],))
++        else:
++            booking.release(work, booking.get_trip(work, row["trip_id"]), row)
+ 
+ 
+ def remove(work, member_id):
+diff --git a/club/original_templates/reopened.txt b/club/original_templates/reopened.txt
+new file mode 100644
+index 0000000..49ad417
+--- /dev/null
++++ b/club/original_templates/reopened.txt
+@@ -0,0 +1,6 @@
++Subject: Back on: {trip_title}
++
++Hello {member_name},
++
++{trip_title}, {trip_time}, is back on after being cancelled.
++Your booking is as it was. If you can no longer come, log in at https://club.example and drop out.
+diff --git a/club/trips.py b/club/trips.py
+index 8d1c9f8..4d509ac 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -136,13 +136,39 @@ def cancel(work, trip_id, reason):
+         raise Refused(400, "The reason must be text of up to 2000 characters.")
+     work.conn.execute("UPDATE trips SET cancelled = 1, cancel_reason = ? WHERE id = ?",
+                       (reason.strip(), trip_id))
++    # A reminder still waiting to be sent never arrived, so it is due again if
++    # the trip is reopened.
++    work.conn.execute("DELETE FROM reminded WHERE trip_id = ? AND member_id IN "
++                      "(SELECT member_id FROM mail WHERE trip_id = ? AND kind = 'reminder' "
++                      "AND NOT done AND NOT gave_up)", (trip_id, trip_id))
+     work.conn.execute("UPDATE mail SET done = 1 WHERE trip_id = ? AND kind IN "
+-                      "('reminder', 'offer', 'place_free')", (trip_id,))
++                      "('reminder', 'offer', 'place_free', 'reopened')", (trip_id,))
+     booking.clear_offers(work, trip_id)
+     work.record("trip_cancel", None, trip_id)
+     _tell_everyone(work, "trip_cancelled", trip_id, reason=reason.strip())
+ 
+ 
++def reopen(work, trip_id):
++    """Put a cancelled trip back on, with everyone booked as they were."""
++    trip = booking.get_trip(work, trip_id)
++    if not trip["cancelled"]:
++        return
++    if booking.has_started(work, trip):
++        raise Refused(409, "This trip's start time has passed, so it can't be reopened.")
++    work.conn.execute("UPDATE trips SET cancelled = 0, cancel_reason = '' WHERE id = ?",
++                      (trip_id,))
++    # Nobody should now hear that it was cancelled after hearing it is back on.
++    work.conn.execute("UPDATE mail SET done = 1 WHERE trip_id = ? AND kind = 'trip_cancelled'",
++                      (trip_id,))
++    # People who left the club while it was cancelled don't keep a place. Removal
++    # now frees it at once; this covers records from before that.
++    work.conn.execute("DELETE FROM bookings WHERE trip_id = ? AND member_id IN "
++                      "(SELECT id FROM members WHERE NOT active)", (trip_id,))
++    work.record("trip_reopen", None, trip_id)
++    _tell_everyone(work, "reopened", trip_id)
++    booking.allocate(work, trip_id)
++
++
+ def _tell_everyone(work, kind, trip_id, **values):
+     trip = booking.get_trip(work, trip_id)
+     for row in work.conn.execute("SELECT member_id FROM bookings WHERE trip_id = ? ORDER BY id",
+diff --git a/club/web.py b/club/web.py
+index a1a2bff..d073370 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -133,6 +133,12 @@ def cancel_trip(work, request, trip_id):
+     return 200, trips.view(work, trip_id)
+ 
+ 
++@route("POST", "/trips/{id}/reopen", ORGANISER)
++def reopen_trip(work, request, trip_id):
++    trips.reopen(work, trip_id)
++    return 200, trips.view(work, trip_id)
++
++
+ @route("POST", "/trips/{id}/signup")
+ def signup(work, request, trip_id):
+     guest = request.body.get("guest_name")
+diff --git a/templates/reopened.txt b/templates/reopened.txt
+new file mode 100644
+index 0000000..49ad417
+--- /dev/null
++++ b/templates/reopened.txt
+@@ -0,0 +1,6 @@
++Subject: Back on: {trip_title}
++
++Hello {member_name},
++
++{trip_title}, {trip_time}, is back on after being cancelled.
++Your booking is as it was. If you can no longer come, log in at https://club.example and drop out.
+diff --git a/tests/test_reopen.py b/tests/test_reopen.py
+new file mode 100644
+index 0000000..6dae324
+--- /dev/null
++++ b/tests/test_reopen.py
+@@ -0,0 +1,125 @@
++import unittest
++
++from helpers import ClubTest
++
++from club import trips
++
++
++class Reopen(ClubTest):
++    def cancel(self, trip):
++        self.call("POST", f"/trips/{trip}/cancel", self.boss, {"reason": "Storm"})
++
++    def reopen(self, trip, expect=None, session=None):
++        return self.call("POST", f"/trips/{trip}/reopen", session or self.boss, expect=expect)
++
++    def ids(self, people):
++        return [p["member_id"] for p in people]
++
++    def people(self, *names):
++        return [self.member(name) for name in names]
++
++    def test_bookings_come_back_in_order_and_each_is_told_once(self):
++        a, b, c, d = self.people("Ann A", "Bob B", "Cat C", "Dan D")
++        trip = self.trip(places=2)
++        self.signup(trip, a, guest_name="Gus")
++        self.signup(trip, b)
++        self.signup(trip, c)
++        self.cancel(trip)
++        shown = self.reopen(trip)
++        self.assertEqual((shown["cancelled"], shown["cancel_reason"]), (False, ""))
++        self.assertEqual(self.ids(shown["going"]), [a[0]])
++        self.assertEqual(self.ids(shown["waiting"]), [b[0], c[0]])
++        self.assertEqual(sorted(m["to"] for m in self.outbox("reopened")),
++                         sorted([a[1], b[1], c[1]]))
++        self.assertEqual(self.call("GET", "/log", self.boss)["log"][-1]["action"], "trip_reopen")
++        self.signup(trip, d)
++
++    def test_trip_not_cancelled_is_left_alone_even_after_it_starts(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.signup(trip, a)
++        for when in ("2027-04-01T12:00:00Z", "2027-05-02T00:00:00Z"):
++            self.clock(when)
++            self.app.tick()
++            before = (self.outbox(), self.call("GET", "/log", self.boss))
++            self.reopen(trip)
++            self.assertEqual((self.outbox(), self.call("GET", "/log", self.boss)), before)
++
++    def test_refusals(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.cancel(trip)
++        self.reopen(trip, expect=403, session=a[2])
++        self.reopen(999, expect=404)
++        self.clock("2027-05-01T08:00:00Z")
++        self.assertTrue(self.reopen(trip, expect=409)["message"])
++        self.assertTrue(self.call("GET", f"/trips/{trip}", self.boss)["cancelled"])
++        self.assertEqual(self.outbox("reopened"), [])
++
++    def test_removed_member_does_not_come_back(self):
++        a, b = self.people("Ann A", "Bob B")
++        trip = self.trip()
++        self.signup(trip, a)
++        self.signup(trip, b)
++        self.cancel(trip)
++        self.call("DELETE", f"/members/{a[0]}", self.boss)
++        shown = self.reopen(trip)
++        self.assertEqual(self.ids(shown["going"]), [b[0]])
++        self.assertEqual(self.outbox("reopened", a[1]), [])
++        self.assertEqual(self.outbox("late_dropout"), [])
++        self.assertEqual(len(self.outbox("promoted", b[1])), 1)
++
++    def test_reminder_missed_while_cancelled_is_sent_once_on_reopening(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.signup(trip, a)
++        self.cancel(trip)
++        self.clock("2027-04-30T12:00:00Z")
++        self.app.tick()
++        self.assertEqual(self.outbox("reminder"), [])
++        self.reopen(trip)
++        self.forward(hours=1)
++        self.assertEqual(len(self.outbox("reminder", a[1])), 1)
++
++    def test_reminder_already_sent_is_not_repeated(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.signup(trip, a)
++        self.clock("2027-04-30T12:00:00Z")
++        self.app.tick()
++        self.app.mailer.flush()
++        self.cancel(trip)
++        self.reopen(trip)
++        self.forward(hours=1)
++        self.assertEqual(len(self.outbox("reminder", a[1])), 1)
++
++    def test_unsent_mail_that_is_out_of_date_is_dropped(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.signup(trip, a)
++        self.app.mailer.flush()
++
++        def unsent():
++            return [r[0] for r in self.app.db.conn.execute(
++                "SELECT kind FROM mail WHERE NOT done ORDER BY id")]
++
++        # Straight to the trip code, so nothing is sent in between.
++        def organiser(change, *args):
++            with self.app.work() as work:
++                work.actor = work.conn.execute("SELECT * FROM members WHERE organiser").fetchone()
++                change(work, trip, *args)
++
++        self.clock("2027-04-30T12:00:00Z")
++        with self.app.work() as work:
++            from club import booking
++            booking.allocate(work, trip)
++        self.assertEqual(unsent(), ["reminder"])
++        organiser(trips.cancel, "")
++        organiser(trips.reopen)
++        self.assertEqual(unsent(), ["reopened", "reminder"])
++        organiser(trips.cancel, "")
++        self.assertEqual(unsent(), ["trip_cancelled"])
++
++
++if __name__ == "__main__":
++    unittest.main()

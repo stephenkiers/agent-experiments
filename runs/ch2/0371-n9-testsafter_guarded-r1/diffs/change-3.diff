@@ -1,0 +1,142 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index f5323ff..21614ae 100644
+--- a/README.md
++++ b/README.md
+@@ -47,7 +47,8 @@ put a web server with HTTPS in front of it.
+ `PATCH /members/{id}`, `POST /members/{id}/erase`, `POST /trips/{id}/accept`,
+ `DELETE /trips/{id}/guest`,
+ `POST /trips/{id}/copy` (organisers; `{"starts_at"}` for a new, empty trip with the same title,
+-places, description, meeting point and contacts), `GET /trips?past=true`, `GET /log`, `GET /mail/failures`, `GET /export`.
++places, description, meeting point and contacts), `GET /trips?past=true`,
++`GET /me/trips` (your own bookings on trips still to come), `GET /log`, `GET /mail/failures`, `GET /export`.
+ Trips also take an optional `meeting_point` (one line, up to 200 characters; `""` clears it).
+ Refusals are `{"message": "..."}`, written to be shown to members.
+ 
+diff --git a/club/trips.py b/club/trips.py
+index 2e97b94..73b0b8e 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -208,3 +208,20 @@ def listing(work, include_past):
+         "SELECT id FROM trips WHERE ? OR starts_at > ? ORDER BY starts_at, id",
+         (include_past, format_time(work.now))).fetchall()
+     return [view(work, row["id"], detail=False) for row in rows]
++
++
++def mine(work):
++    """The caller's bookings on trips still to come, soonest first."""
++    rows = work.conn.execute(
++        "SELECT t.* FROM trips t JOIN bookings b ON b.trip_id = t.id "
++        "WHERE b.member_id = ? AND t.starts_at > ? AND NOT t.cancelled "
++        "ORDER BY t.starts_at, t.id", (work.actor["id"], format_time(work.now))).fetchall()
++    shown = []
++    for trip in rows:
++        me = _mine(work, trip)
++        entry = {key: trip[key] for key in ("id", "title", "starts_at", "meeting_point")}
++        entry["status"] = me["status"]
++        if me["status"] != booking.GOING:
++            entry["position"] = me["position"]
++        shown.append(entry)
++    return shown
+diff --git a/club/web.py b/club/web.py
+index a517b0a..a1a2bff 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -95,6 +95,11 @@ def erase_member(work, request, member_id):
+     return 200, {}
+ 
+ 
++@route("GET", "/me/trips")
++def my_trips(work, request):
++    return 200, {"trips": trips.mine(work)}
++
++
+ @route("GET", "/trips")
+ def list_trips(work, request):
+     past = request.query.get("past", [""])[0].lower() == "true"
+diff --git a/tests/test_my_trips.py b/tests/test_my_trips.py
+new file mode 100644
+index 0000000..d6e38a0
+--- /dev/null
++++ b/tests/test_my_trips.py
+@@ -0,0 +1,58 @@
++import unittest
++
++from helpers import ClubTest
++
++
++class MyTrips(ClubTest):
++    def mine(self, who):
++        return self.call("GET", "/me/trips", who[2])["trips"]
++
++    def test_going_entry_has_exactly_these_fields(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.call("PATCH", f"/trips/{trip}", self.boss, {"meeting_point": "Church"})
++        self.signup(trip, a)
++        self.assertEqual(self.mine(a), [{
++            "id": trip, "title": "Ridge", "starts_at": "2027-05-01T08:00:00Z",
++            "meeting_point": "Church", "status": "going"}])
++
++    def test_waiting_and_offered_have_a_position(self):
++        a, b, c = (self.member(n) for n in ("Ann A", "Bob B", "Cat C"))
++        trip = self.trip()
++        self.signup(trip, a)
++        self.signup(trip, b, guest_name="Gus")
++        self.signup(trip, c, guest_name="Hal")
++        entry = self.mine(c)[0]
++        self.assertEqual((entry["status"], entry["position"]), ("waiting", 2))
++        self.drop(trip, a)
++        entry = self.mine(b)[0]
++        self.assertEqual((entry["status"], entry["position"]), ("offered", 1))
++        self.forward(hours=25)      # the offer lapses and passes on
++        self.assertEqual(self.mine(b)[0]["status"], "waiting")
++        self.assertEqual(self.mine(c)[0]["status"], "offered")
++
++    def test_only_own_bookings_on_trips_to_come_soonest_first(self):
++        a, b = self.member("Ann A"), self.member("Bob B")
++        later = self.trip(starts_at="2027-06-01T08:00:00Z")
++        soon = self.trip(starts_at="2027-05-01T08:00:00Z")
++        cancelled = self.trip(starts_at="2027-05-02T08:00:00Z")
++        dropped = self.trip(starts_at="2027-05-03T08:00:00Z")
++        others = self.trip(starts_at="2027-05-04T08:00:00Z")
++        for trip in (later, soon, cancelled, dropped):
++            self.signup(trip, a)
++        self.signup(others, b)
++        self.drop(dropped, a)
++        self.call("POST", f"/trips/{cancelled}/cancel", self.boss)
++        self.assertEqual([t["id"] for t in self.mine(a)], [soon, later])
++        self.clock("2027-05-01T08:00:00Z")      # the moment it starts
++        self.assertEqual([t["id"] for t in self.mine(a)], [later])
++
++    def test_empty_for_organiser_with_no_booking_and_login_needed(self):
++        a = self.member("Ann A")
++        self.signup(self.trip(), a)
++        self.assertEqual(self.call("GET", "/me/trips", self.boss), {"trips": []})
++        self.call("GET", "/me/trips", expect=401)
++
++
++if __name__ == "__main__":
++    unittest.main()

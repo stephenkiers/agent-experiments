@@ -1,0 +1,371 @@
+diff --git a/CHANGE.md b/CHANGE.md
+new file mode 100644
+index 0000000..f61f6b8
+--- /dev/null
++++ b/CHANGE.md
+@@ -0,0 +1,10 @@
++# Change 1: a meeting point for each trip
++
++Organisers want to say where a walk meets, for example "Car park by the church".
++
++- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
++- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
++  that is not text, or is too long, is refused with a 4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
++- `GET /export` carries it. An export file made before this change must still load with
++  `IMPORT_FILE`; its trips simply have no meeting point.
+diff --git a/README.md b/README.md
+index 2b8879d..7f418e2 100644
+--- a/README.md
++++ b/README.md
+@@ -33,6 +33,11 @@ put a web server with HTTPS in front of it.
+ - **Errors:** `DATA_DIR/errors.log`. Nothing alerts anyone if the service stops.
+ - **Backups:** none are made. Copy `DATA_DIR` daily (`club.db` safely: stop the server, or use
+   `sqlite3 club.db ".backup copy.db"`). Restoring loses later changes and may resend emails.
++- **Export and import:** `GET /export` (organisers only) replies with the members, trips,
++  bookings and history as JSON. It holds names, emails and phone numbers, so keep it private.
++  Start with `IMPORT_FILE=export.json` to load a saved export into an empty `DATA_DIR`; if the
++  folder already has members or trips, the file is ignored. Logins, unsent emails, settings and
++  templates are not included, so this does not replace the backups above.
+ - **Existing members:** `DATA_DIR=data python3 import_members.py members.csv`, with the header
+   `name,email,phone`.
+ 
+@@ -40,7 +45,8 @@ put a web server with HTTPS in front of it.
+ 
+ `CONTRACT.md` has the main ones. Also: `POST /logout`, `POST /logout/all`, `GET /members`,
+ `PATCH /members/{id}`, `POST /members/{id}/erase`, `POST /trips/{id}/accept`,
+-`DELETE /trips/{id}/guest`, `GET /trips?past=true`, `GET /log`, `GET /mail/failures`.
++`DELETE /trips/{id}/guest`, `GET /trips?past=true`, `GET /log`, `GET /mail/failures`, `GET /export`.
++Trips also take an optional `meeting_point` (one line, up to 200 characters; `""` clears it).
+ Refusals are `{"message": "..."}`, written to be shown to members.
+ 
+ ## Code
+@@ -52,6 +58,7 @@ Refusals are `{"message": "..."}`, written to be shown to members.
+ | `club/members.py` | Members and logging in |
+ | `club/mail.py` | Templates, the mail queue and retries |
+ | `club/web.py` | Routes and permissions |
++| `club/transfer.py` | Export and import |
+ | `club/app.py`, `db.py`, `config.py`, `common.py` | Timer, storage, settings, clock |
+ 
+ Tests: `python3 -m unittest discover tests`
+diff --git a/club/db.py b/club/db.py
+index 86fc32a..decc22a 100644
+--- a/club/db.py
++++ b/club/db.py
+@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS trips (
+     places INTEGER NOT NULL,
+     description TEXT NOT NULL DEFAULT '',
+     cancelled INTEGER NOT NULL DEFAULT 0,
+-    cancel_reason TEXT NOT NULL DEFAULT ''
++    cancel_reason TEXT NOT NULL DEFAULT '',
++    meeting_point TEXT NOT NULL DEFAULT ''
+ );
+ CREATE TABLE IF NOT EXISTS contacts (
+     trip_id INTEGER NOT NULL,
+@@ -80,6 +81,9 @@ CREATE TABLE IF NOT EXISTS history (
+ );
+ """
+ 
++# Columns added since the first release, for databases made before them.
++ADDED = [("trips", "meeting_point", "TEXT NOT NULL DEFAULT ''")]
++
+ 
+ class Database:
+     def __init__(self, data_dir):
+@@ -89,6 +93,13 @@ class Database:
+         self.conn.row_factory = sqlite3.Row
+         self.conn.executescript(SCHEMA)
+         self.lock = threading.RLock()
++        self._add_columns()
++
++    def _add_columns(self):
++        with self.transaction() as conn:
++            for table, column, definition in ADDED:
++                if column not in [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]:
++                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+ 
+     @contextmanager
+     def transaction(self):
+diff --git a/club/transfer.py b/club/transfer.py
+new file mode 100644
+index 0000000..fddb2c4
+--- /dev/null
++++ b/club/transfer.py
+@@ -0,0 +1,52 @@
++"""The club's records as one JSON file: GET /export, and IMPORT_FILE at start-up.
++
++Logins and queued emails are left out. A column missing from a file takes its
++default, so files from before a column was added still load.
++"""
++import json
++import sqlite3
++
++from .common import log
++
++TABLES = ("members", "trips", "contacts", "bookings", "reminded", "history")
++
++
++class ImportFailed(Exception):
++    pass
++
++
++def export(work):
++    return {table: [dict(row) for row in work.conn.execute(f"SELECT * FROM {table}")]
++            for table in TABLES}
++
++
++def load(work, path):
++    """Fill an empty club from an export. Does nothing if there are records already,
++    so a restart with IMPORT_FILE still set is harmless. The caller's transaction
++    makes it all or nothing."""
++    if any(work.conn.execute(f"SELECT 1 FROM {table}").fetchone()
++           for table in ("members", "trips")):
++        log.warning("IMPORT_FILE ignored: there are already records in DATA_DIR")
++        return
++    try:
++        with open(path, encoding="utf-8-sig") as file:
++            data = json.load(file)
++        if not isinstance(data, dict) or not all(isinstance(data.get(t), list) for t in TABLES):
++            raise ImportFailed("it is not an export of this service")
++        for table in TABLES:
++            _insert(work.conn, table, data[table])
++    except (OSError, ValueError, OverflowError, RecursionError, sqlite3.Error) as error:
++        raise ImportFailed(str(error))
++    # An imported club has its organisers already: don't bring back a removed one.
++    if work.conn.execute("SELECT 1 FROM members WHERE organiser AND active").fetchone():
++        work.conn.execute("INSERT OR IGNORE INTO meta VALUES ('seeded', '1')")
++
++
++def _insert(conn, table, rows):
++    known = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
++    for row in rows:
++        if not isinstance(row, dict) or not row or not set(row) <= set(known):
++            raise ImportFailed(f"an entry under {table!r} isn't in the expected form")
++        # Column names are checked against the table above.
++        conn.execute(f"INSERT INTO {table} ({', '.join(row)}) "
++                     f"VALUES ({', '.join('?' * len(row))})", list(row.values()))
+diff --git a/club/trips.py b/club/trips.py
+index 0d32167..e81df29 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -31,6 +31,13 @@ def _description(value):
+     return value.strip()
+ 
+ 
++def _meeting_point(value):
++    text = " ".join(value.split()) if isinstance(value, str) else None
++    if text is None or len(text) > 200:
++        raise Refused(400, "The meeting point must be text of up to 200 characters.")
++    return text
++
++
+ def _contacts(work, value):
+     if not isinstance(value, list) or any(type(i) is not int or not 0 < i < 2**62 for i in value):
+         raise Refused(400, "Contacts must be a list of organisers' member numbers.")
+@@ -43,9 +50,11 @@ def _contacts(work, value):
+ 
+ def create(work, body):
+     fields = (_title(body.get("title")), _starts_at(work, body.get("starts_at")),
+-              _places(body.get("places")), _description(body.get("description", "")))
++              _places(body.get("places")), _description(body.get("description", "")),
++              _meeting_point(body.get("meeting_point", "")))
+     trip_id = work.conn.execute(
+-        "INSERT INTO trips (title, starts_at, places, description) VALUES (?,?,?,?)",
++        "INSERT INTO trips (title, starts_at, places, description, meeting_point) "
++        "VALUES (?,?,?,?,?)",
+         fields).lastrowid
+     work.conn.execute("INSERT INTO contacts VALUES (?, ?)", (trip_id, work.actor["id"]))
+     work.record("trip_create", None, trip_id)
+@@ -68,6 +77,8 @@ def update(work, trip_id, body):
+         changes["places"] = _places(body["places"])
+     if "description" in body:
+         changes["description"] = _description(body["description"])
++    if "meeting_point" in body:
++        changes["meeting_point"] = _meeting_point(body["meeting_point"])
+     contacts = _contacts(work, body["contacts"]) if "contacts" in body else None
+     moved = changes.get("starts_at", trip["starts_at"]) != trip["starts_at"]
+ 
+@@ -152,7 +163,8 @@ def view(work, trip_id, detail=True):
+     shown = {
+         "id": trip["id"], "title": trip["title"], "starts_at": trip["starts_at"],
+         "places": trip["places"], "places_taken": booking.places_taken(work, trip_id),
+-        "description": trip["description"], "cancelled": bool(trip["cancelled"]),
++        "description": trip["description"], "meeting_point": trip["meeting_point"],
++        "cancelled": bool(trip["cancelled"]),
+         "cancel_reason": trip["cancel_reason"],
+         "contacts": [{"member_id": r["id"], "name": r["name"]} for r in work.conn.execute(
+             "SELECT m.id, m.name FROM contacts c JOIN members m ON m.id = c.member_id "
+diff --git a/club/web.py b/club/web.py
+index a9ca426..47c121e 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -4,7 +4,7 @@ import re
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ from urllib.parse import parse_qs, urlsplit
+ 
+-from . import booking, mail, members, trips
++from . import booking, mail, members, transfer, trips
+ from .app import history
+ from .common import Refused, log
+ 
+@@ -153,6 +153,11 @@ def read_log(work, request):
+     return 200, {"log": history(work)}
+ 
+ 
++@route("GET", "/export", ORGANISER)
++def export_club(work, request):
++    return 200, transfer.export(work)
++
++
+ @route("GET", "/mail/failures", ORGANISER)
+ def mail_failures(work, request):
+     return 200, {"failures": mail.failures(work)}
+diff --git a/server.py b/server.py
+index caa94ed..5d828db 100644
+--- a/server.py
++++ b/server.py
+@@ -1,10 +1,11 @@
+-"""Start the service: PORT, DATA_DIR and ORGANISER_EMAIL come from the environment."""
++"""Start the service: PORT, DATA_DIR, ORGANISER_EMAIL
++and optionally IMPORT_FILE come from the environment."""
+ import os
+ import signal
+ import sys
+ import threading
+ 
+-from club import members
++from club import members, transfer
+ from club.app import App
+ from club.common import Refused
+ from club.config import ConfigError
+@@ -19,8 +20,13 @@ def main():
+         sys.exit("Set PORT to a port number and DATA_DIR to a folder.")
+     try:
+         app = App(data_dir, os.environ.get("MAIL_SENDER"))
++        if os.environ.get("IMPORT_FILE"):
++            with app.work() as work:
++                transfer.load(work, os.environ["IMPORT_FILE"])
+         with app.work() as work:
+             members.seed_first_organiser(work, os.environ.get("ORGANISER_EMAIL", ""))
++    except transfer.ImportFailed as error:
++        sys.exit(f"IMPORT_FILE could not be loaded, so nothing was imported: {error}")
+     except ConfigError as error:
+         sys.exit(str(error))
+     except ImportError as error:
+diff --git a/tests/test_meeting_point.py b/tests/test_meeting_point.py
+new file mode 100644
+index 0000000..4914403
+--- /dev/null
++++ b/tests/test_meeting_point.py
+@@ -0,0 +1,111 @@
++import json
++import sqlite3
++import unittest
++
++from helpers import BOSS, ClubTest
++
++from club import members, transfer
++from club.app import App
++from club.db import SCHEMA, Database
++
++
++class MeetingPoint(ClubTest):
++    def shown(self, trip, session=None):
++        return self.call("GET", f"/trips/{trip}", session or self.boss)["meeting_point"]
++
++    def test_set_change_clear_and_shown_everywhere(self):
++        a = self.member("Ann A")
++        trip = self.trip()
++        self.assertEqual(self.shown(trip), "")
++        before = len(self.outbox())
++        self.call("PATCH", f"/trips/{trip}", self.boss,
++                  {"meeting_point": " Car park by\nthe church "})
++        self.assertEqual(self.shown(trip, a[2]), "Car park by the church")
++        self.assertEqual(len(self.outbox()), before)
++        self.call("PATCH", f"/trips/{trip}", self.boss, {"title": "Hill"})
++        listed = self.call("GET", "/trips", a[2])["trips"][0]
++        self.assertEqual(listed["meeting_point"], "Car park by the church")
++        self.call("PATCH", f"/trips/{trip}", self.boss, {"meeting_point": ""})
++        self.assertEqual(self.shown(trip), "")
++
++    def test_set_when_creating_and_bad_values_refused(self):
++        body = {"title": "Ridge", "starts_at": "2027-05-01T08:00:00Z", "places": 1}
++        trip = self.call("POST", "/trips", self.boss, dict(body, meeting_point="x" * 200))["id"]
++        self.assertEqual(self.shown(trip), "x" * 200)
++        for bad in ("x" * 201, 5, None, ["Church"]):
++            for method, path, sent in (("POST", "/trips", dict(body, meeting_point=bad)),
++                                       ("PATCH", f"/trips/{trip}", {"meeting_point": bad})):
++                reply = self.call(method, path, self.boss, sent, expect=400)
++                self.assertIn("meeting point", reply["message"])
++        self.assertEqual(self.shown(trip), "x" * 200)
++        self.assertEqual(len(self.call("GET", "/trips", self.boss)["trips"]), 1)
++
++    def test_database_from_before_is_upgraded(self):
++        folder = self.data / "old"
++        folder.mkdir()
++        old = sqlite3.connect(folder / "club.db")
++        old.executescript(SCHEMA.replace(",\n    meeting_point TEXT NOT NULL DEFAULT ''", ""))
++        old.execute("INSERT INTO trips (title, starts_at, places) VALUES ('Old', 'x', 1)")
++        old.commit()
++        old.close()
++        for _ in range(2):      # the second start must not try to add it again
++            db = Database(folder)
++            row = db.conn.execute("SELECT title, meeting_point FROM trips").fetchone()
++            self.assertEqual(tuple(row), ("Old", ""))
++            db.close()
++
++
++class ExportAndImport(ClubTest):
++    def exported(self):
++        a, b = self.member("Ann A"), self.member("Bob B")
++        trip = self.trip()
++        self.call("PATCH", f"/trips/{trip}", self.boss, {"meeting_point": "Church"})
++        self.signup(trip, a)
++        self.signup(trip, b)
++        return self.call("GET", "/export", self.boss)
++
++    def restore(self, data):
++        path = self.data / "export.json"
++        path.write_text(json.dumps(data))
++        app = App(self.data / "restored")
++        self.addCleanup(app.db.close)
++        with app.work() as work:
++            transfer.load(work, path)
++        with app.work() as work:
++            members.seed_first_organiser(work, "someone.else@example.org")
++            return transfer.export(work)
++
++    def test_round_trip(self):
++        data = self.exported()
++        self.assertEqual(data["trips"][0]["meeting_point"], "Church")
++        self.assertNotIn("tokens", data)
++        self.assertEqual(self.restore(data), data)
++
++    def test_export_without_meeting_points_still_loads(self):
++        data = self.exported()
++        del data["trips"][0]["meeting_point"]
++        self.assertEqual(self.restore(data)["trips"][0]["meeting_point"], "")
++
++    def test_bad_file_imports_nothing(self):
++        data = self.exported()
++        data["bookings"][0]["nonsense"] = 1
++        with self.assertRaises(transfer.ImportFailed):
++            self.restore(data)
++        app = App(self.data / "restored")
++        self.addCleanup(app.db.close)
++        with app.work() as work:
++            self.assertEqual(transfer.export(work)["members"], [])
++
++    def test_ignored_when_there_are_records_already(self):
++        with self.app.work() as work:
++            transfer.load(work, self.data / "no-such-file.json")
++        self.assertEqual(self.call("GET", "/export", self.boss)["members"][0]["email"], BOSS)
++
++    def test_only_organisers_can_export(self):
++        a = self.member("Ann A")
++        self.call("GET", "/export", a[2], expect=403)
++        self.call("GET", "/export", expect=401)
++
++
++if __name__ == "__main__":
++    unittest.main()
