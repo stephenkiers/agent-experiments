@@ -1,0 +1,156 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index f61f6b8..150d8be 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 1: a meeting point for each trip
++# Change 2: copy a trip
+ 
+-Organisers want to say where a walk meets, for example "Car park by the church".
++Many walks repeat. Organisers want to set up the next one from the last one.
+ 
+-- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
+-- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
+-  that is not text, or is too long, is refused with a 4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
+-- `GET /export` carries it. An export file made before this change must still load with
+-  `IMPORT_FILE`; its trips simply have no meeting point.
++- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
++  `{"id": <the new trip>}`.
++- The new trip has the same title, places, meeting point and contacts as the one copied, and
++  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
++- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
++  `message`. Copying a trip that does not exist answers 404.
+diff --git a/README.md b/README.md
+index 68bd9a1..ff0d9a3 100644
+--- a/README.md
++++ b/README.md
+@@ -51,7 +51,7 @@ wording and noted in `DATA_DIR/error.log`.
+ ## Endpoints beyond `CONTRACT.md`
+ 
+ `POST /logout`, `POST /logout/all`, `GET /me`, `GET /members`, `PATCH /members/{id}`,
+-`POST /members/{id}/erase`, `POST /trips/{id}/accept`, `GET /log`, `GET /mail/failures`,
++`POST /members/{id}/erase`, `POST /trips/{id}/accept`, `POST /trips/{id}/copy`, `GET /log`, `GET /mail/failures`,
+ `GET /trips?past=true`. Organisers can pass `member_id` to sign-up, drop-out and accept.
+ 
+ ## Running it
+diff --git a/club/api.py b/club/api.py
+index d252af6..f5dac35 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -119,6 +119,11 @@ def edit_trip(r, trip_id):
+     return {}
+ 
+ 
++@route("POST", "/trips/{id}/copy", "organiser")
++def copy_trip(r, trip_id):
++    return 201, trips.copy(r.app, r.user, trip_id, r.body)
++
++
+ @route("POST", "/trips/{id}/cancel", "organiser")
+ def cancel_trip(r, trip_id):
+     trips.cancel(r.app, r.user, trip_id, r.body.get("reason"))
+diff --git a/club/trips.py b/club/trips.py
+index 9331880..4a992b7 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -340,6 +340,21 @@ def create(app, actor, body):
+     return {"id": trip_id}
+ 
+ 
++def copy(app, actor, trip_id, body):
++    """Set up a new trip from an old one, which may be past or cancelled. Nobody is booked."""
++    source = require_trip(app, trip_id)
++    if "starts_at" not in body:
++        raise bad("A copy needs a starts_at.")
++    starts_at = clean_fields(app, {"starts_at": body["starts_at"]})["starts_at"]
++    new_id = app.db.execute(
++        "INSERT INTO trips (title, starts_at, places, meeting_point) VALUES (?,?,?,?)",
++        (source["title"], starts_at, source["places"], source["meeting_point"])).lastrowid
++    app.db.execute("INSERT INTO contacts SELECT ?, member_id FROM contacts WHERE trip_id=?",
++                   (new_id, trip_id))
++    app.record("trip_created", actor["id"], trip_id=new_id)
++    return {"id": new_id}
++
++
+ def booked_members(app, trip_id):
+     rows = app.db.execute("SELECT member_id FROM bookings WHERE trip_id=? ORDER BY seq", (trip_id,))
+     return [app.member(r["member_id"]) for r in rows.fetchall()]
+diff --git a/tests/test_copy_trip.py b/tests/test_copy_trip.py
+new file mode 100644
+index 0000000..b1459ac
+--- /dev/null
++++ b/tests/test_copy_trip.py
+@@ -0,0 +1,72 @@
++import unittest
++
++from support import ServerTest
++
++LATER = "2027-06-10T08:00:00Z"
++
++
++class CopyTrip(ServerTest):
++    def copy(self, trip, starts_at=LATER):
++        status, reply = self.call("POST", f"/trips/{trip}/copy", {"starts_at": starts_at}, self.boss)
++        self.assertEqual(status, 201, reply)
++        return reply["id"]
++
++    def count(self):
++        return len(self.ok("GET", "/trips?past=true", session=self.boss)["trips"])
++
++    def test_copies_details_and_contacts_but_no_bookings(self):
++        other, _ = self.member("Olu Ade", login=False)
++        self.ok("PATCH", f"/members/{other}", {"organiser": True}, self.boss)
++        trip = self.trip(places=1)
++        self.ok("PATCH", f"/trips/{trip}",
++                {"meeting_point": "Station", "contacts": [other]}, self.boss)
++        _, mary = self.member("Mary Obi")
++        _, sam = self.member("Sam Lee")
++        self.signup(trip, mary)
++        self.signup(trip, sam)
++        sent = len(self.mail())
++
++        new = self.copy(trip)
++
++        self.assertNotEqual(new, trip)
++        shown = self.show(new, self.boss)
++        for key, value in {"title": "Hill walk", "places": 1, "meeting_point": "Station",
++                           "contacts": [other], "starts_at": LATER, "places_taken": 0,
++                           "cancelled": False, "going": [], "waiting": []}.items():
++            self.assertEqual(shown[key], value, key)
++        self.assertEqual(len(self.mail()), sent)
++        self.assertEqual(self.show(trip, self.boss)["places_taken"], 1)
++        self.assertEqual(self.signup(new, sam), {"status": "going"})
++
++    def test_cancelled_and_past_trips_can_be_copied(self):
++        trip = self.trip()
++        self.ok("POST", f"/trips/{trip}/cancel", {"reason": "Snow"}, self.boss)
++        self.clock("2027-05-20T08:00:00Z")
++        shown = self.show(self.copy(trip), self.boss)
++        self.assertFalse(shown["cancelled"])
++        self.assertIsNone(shown["cancel_reason"])
++
++    def test_bad_start_times_are_refused(self):
++        trip = self.trip()
++        for body in ({}, {"starts_at": None}, {"starts_at": 5}, {"starts_at": "soon"},
++                     {"starts_at": "2027-05-01T08:00:00Z"}, {"starts_at": "2027-04-01T08:00:00Z"}):
++            with self.subTest(body=body):
++                status, reply = self.call("POST", f"/trips/{trip}/copy", body, self.boss)
++                self.assertEqual(status, 400, reply)
++                self.assertTrue(reply["message"])
++        self.assertEqual(self.count(), 1)
++
++    def test_missing_trip(self):
++        status, reply = self.call("POST", "/trips/999/copy", {"starts_at": LATER}, self.boss)
++        self.assertEqual(status, 404, reply)
++
++    def test_organisers_only(self):
++        trip = self.trip()
++        _, mary = self.member("Mary Obi")
++        self.refused("not_allowed", "POST", f"/trips/{trip}/copy", {"starts_at": LATER}, mary)
++        self.refused("not_logged_in", "POST", f"/trips/{trip}/copy", {"starts_at": LATER})
++        self.assertEqual(self.count(), 1)
++
++
++if __name__ == "__main__":
++    unittest.main()

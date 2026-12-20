@@ -1,0 +1,136 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index d80ada7..37c6f43 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,10 @@
+-# Change 7: put a cancelled trip back on
++# Change 8: a few numbers for the committee
+ 
+-A trip cancelled for weather is sometimes back on the next day.
++The committee asks the organisers the same questions every month.
+ 
+-- `POST /trips/{id}/reopen`, organisers only. Answers 200.
+-- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
+-  was booked when it was cancelled is booked as before, going or waiting, in the same order.
+-- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
+-  wording lives with the other emails.
+-- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
+-- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
++- `GET /stats`, organisers only (members get 403). Answers 200 with:
++  - `members`: how many members the club has now (removed members are not counted);
++  - `upcoming_trips`: how many trips have not started and are not cancelled;
++  - `places`: the places on those trips, added up;
++  - `places_taken`: the places taken on those trips, added up, guests included;
++  - `waiting`: how many bookings are waiting on those trips.
+diff --git a/README.md b/README.md
+index 8262a46..0ea335c 100644
+--- a/README.md
++++ b/README.md
+@@ -52,7 +52,7 @@ wording and noted in `DATA_DIR/error.log`.
+ ## Endpoints beyond `CONTRACT.md`
+ 
+ `POST /logout`, `POST /logout/all`, `GET /me`, `GET /me/trips`, `GET /members`, `PATCH /members/{id}`,
+-`POST /members/{id}/erase`, `POST /trips/{id}/accept`, `POST /trips/{id}/copy`, `POST /trips/{id}/reopen`, `GET /log`, `GET /mail/failures`,
++`POST /members/{id}/erase`, `POST /trips/{id}/accept`, `POST /trips/{id}/copy`, `POST /trips/{id}/reopen`, `GET /log`, `GET /mail/failures`, `GET /stats`,
+ `GET /trips?past=true`. Organisers can pass `member_id` to sign-up, drop-out and accept.
+ 
+ ## Running it
+diff --git a/club/api.py b/club/api.py
+index a0e68f6..1470ed4 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -159,6 +159,11 @@ def accept(r, trip_id):
+     return trips.accept(r.app, trip_id, r.subject(), r.user)
+ 
+ 
++@route("GET", "/stats", "organiser")
++def stats(r):
++    return trips.stats(r.app)
++
++
+ @route("GET", "/log", "organiser")
+ def read_log(r):
+     rows = r.app.db.execute(
+diff --git a/club/trips.py b/club/trips.py
+index 5a3cf03..c5843bb 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -522,6 +522,18 @@ def my_trips(app, viewer):
+     return result
+ 
+ 
++def stats(app):
++    """The committee's numbers. Upcoming means not started and not cancelled."""
++    ids = upcoming_ids(app)
++    return {
++        "members": app.db.execute("SELECT COUNT(*) FROM members WHERE active=1").fetchone()[0],
++        "upcoming_trips": len(ids),
++        "places": sum(app.trip(i)["places"] for i in ids),
++        "places_taken": sum(places_taken(app, i) for i in ids),
++        "waiting": sum(len(bookings(app, i, "waiting")) for i in ids),
++    }
++
++
+ def upcoming_ids(app):
+     rows = app.db.execute("SELECT id FROM trips WHERE cancelled=0 AND starts_at>?", (app.now(),))
+     return [r["id"] for r in rows.fetchall()]
+diff --git a/tests/test_stats.py b/tests/test_stats.py
+new file mode 100644
+index 0000000..134398f
+--- /dev/null
++++ b/tests/test_stats.py
+@@ -0,0 +1,54 @@
++import unittest
++
++from support import ServerTest
++
++
++class Stats(ServerTest):
++    def stats(self):
++        return self.ok("GET", "/stats", session=self.boss)
++
++    def test_empty_club(self):
++        self.assertEqual(self.stats(), {"members": 1, "upcoming_trips": 0, "places": 0,
++                                        "places_taken": 0, "waiting": 0})
++
++    def test_adds_up_upcoming_trips_with_guests(self):
++        first = self.trip(places=3)
++        second = self.trip(places=1)
++        _, mary = self.member("Mary Obi")
++        _, sam = self.member("Sam Lee")
++        _, olu = self.member("Olu Ade")
++        self.signup(first, mary, guest_name="Pat")
++        self.signup(second, sam)
++        self.signup(second, olu, guest_name="Kim")  # one booking waiting, two people
++
++        self.assertEqual(self.stats(), {"members": 4, "upcoming_trips": 2, "places": 4,
++                                        "places_taken": 3, "waiting": 1})
++
++    def test_leaves_out_cancelled_and_started_trips(self):
++        cancelled = self.trip()
++        started = self.trip(starts_at="2027-05-03T08:00:00Z")
++        _, mary = self.member("Mary Obi")
++        _, sam = self.member("Sam Lee")
++        for trip in (cancelled, started):
++            self.signup(trip, mary)
++            self.signup(trip, sam)
++        self.ok("POST", f"/trips/{cancelled}/cancel", {}, self.boss)
++        self.clock("2027-05-03T08:00:00Z")
++
++        self.assertEqual(self.stats(), {"members": 3, "upcoming_trips": 0, "places": 0,
++                                        "places_taken": 0, "waiting": 0})
++
++    def test_removed_members_are_not_counted(self):
++        member_id, _ = self.member("Mary Obi")
++        self.ok("DELETE", f"/members/{member_id}", session=self.boss)
++        self.assertEqual(self.stats()["members"], 1)
++
++    def test_organisers_only(self):
++        _, mary = self.member("Mary Obi")
++        status, reply = self.call("GET", "/stats", session=mary)
++        self.assertEqual((status, reply["error"]), (403, "not_allowed"))
++        self.refused("not_logged_in", "GET", "/stats")
++
++
++if __name__ == "__main__":
++    unittest.main()

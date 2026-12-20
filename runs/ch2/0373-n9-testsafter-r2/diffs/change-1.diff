@@ -1,0 +1,123 @@
+diff --git a/CHANGE.md b/CHANGE.md
+new file mode 100644
+index 0000000..f61f6b8
+--- /dev/null
++++ b/CHANGE.md
+@@ -0,0 +1,10 @@
++# Change 1: a meeting point for each trip
++
++Organisers want to say where a walk meets, for example "Car park by the church".
++
++- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
++- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
++  that is not text, or is too long, is refused with a 4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
++- `GET /export` carries it. An export file made before this change must still load with
++  `IMPORT_FILE`; its trips simply have no meeting point.
+diff --git a/club/trips.py b/club/trips.py
+index 5e51208..9331880 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -278,6 +278,16 @@ def accept(app, trip_id, member, actor):
+ 
+ # --- setting trips up ---
+ 
++def clean_meeting_point(value):
++    """One line: line breaks and runs of spaces become a single space."""
++    if not isinstance(value, str):
++        raise bad("meeting_point must be text.")
++    line = " ".join(value.split())
++    if len(line) > 200:
++        raise bad("The meeting point is too long (up to 200 characters).")
++    return line
++
++
+ def clean_fields(app, body):
+     """Check whichever trip fields are present in a create or edit request."""
+     fields = {}
+@@ -297,11 +307,12 @@ def clean_fields(app, body):
+         if type(body["places"]) is not int or not 1 <= body["places"] <= 10000:
+             raise bad("places must be a whole number, at least 1.")
+         fields["places"] = body["places"]
+-    for name in ("meeting_point", "description"):
+-        if name in body:
+-            if not isinstance(body[name], str) or len(body[name]) > 5000:
+-                raise bad(f"{name} must be text.")
+-            fields[name] = body[name].strip()
++    if "meeting_point" in body:
++        fields["meeting_point"] = clean_meeting_point(body["meeting_point"])
++    if "description" in body:
++        if not isinstance(body["description"], str) or len(body["description"]) > 5000:
++            raise bad("description must be text.")
++        fields["description"] = body["description"].strip()
+     return fields
+ 
+ 
+diff --git a/tests/test_meeting_point.py b/tests/test_meeting_point.py
+new file mode 100644
+index 0000000..ae22032
+--- /dev/null
++++ b/tests/test_meeting_point.py
+@@ -0,0 +1,62 @@
++import unittest
++
++from support import ServerTest
++
++
++class MeetingPoint(ServerTest):
++    def point(self, trip):
++        shown = self.show(trip, self.boss)["meeting_point"]
++        listed = self.ok("GET", "/trips", session=self.boss)["trips"]
++        self.assertEqual(next(t for t in listed if t["id"] == trip)["meeting_point"], shown)
++        return shown
++
++    def create(self, **extra):
++        body = {"title": "Hill walk", "starts_at": "2027-05-10T08:00:00Z", "places": 2, **extra}
++        return self.ok("POST", "/trips", body, self.boss)["id"]
++
++    def patch(self, trip, **body):
++        self.ok("PATCH", f"/trips/{trip}", body, self.boss)
++
++    def test_set_change_keep_and_clear(self):
++        self.assertEqual(self.point(self.create()), "")
++        trip = self.create(meeting_point="Car park by the church")
++        self.assertEqual(self.point(trip), "Car park by the church")
++        self.patch(trip, meeting_point="Station")
++        self.patch(trip, title="Long walk")
++        self.assertEqual(self.point(trip), "Station")
++        self.patch(trip, meeting_point="")
++        self.assertEqual(self.point(trip), "")
++
++    def test_kept_to_one_line(self):
++        trip = self.create(meeting_point="  Car park\r\nby the\u2028church \n")
++        self.assertEqual(self.point(trip), "Car park by the church")
++
++    def test_length_limit(self):
++        trip = self.create(meeting_point="x" * 200)
++        self.assertEqual(self.point(trip), "x" * 200)
++        self.patch(trip, meeting_point=" " + "y" * 200 + "\n")
++        self.assertEqual(self.point(trip), "y" * 200)
++
++    def test_bad_values_are_refused_and_change_nothing(self):
++        trip = self.create(meeting_point="Station")
++        new = {"title": "Other", "starts_at": "2027-05-11T08:00:00Z", "places": 1}
++        for value in (None, 5, True, ["Station"], {}, "x" * 201):
++            with self.subTest(value=value):
++                self.refused("bad_request", "PATCH", f"/trips/{trip}",
++                             {"title": "Changed", "meeting_point": value}, self.boss)
++                self.refused("bad_request", "POST", "/trips",
++                             {**new, "meeting_point": value}, self.boss)
++        self.assertEqual(self.point(trip), "Station")
++        self.assertEqual(self.show(trip, self.boss)["title"], "Hill walk")
++        self.assertEqual(len(self.ok("GET", "/trips", session=self.boss)["trips"]), 1)
++
++    def test_appears_in_email(self):
++        trip = self.create(meeting_point="Car park by the church")
++        _, mary = self.member("Mary Obi")
++        self.signup(trip, mary)
++        self.assertIn("Meeting point: Car park by the church",
++                      self.mail("going", "mary@example.org")[0]["body"])
++
++
++if __name__ == "__main__":
++    unittest.main()
