@@ -1,0 +1,23 @@
+{
+ "note": "Export: a room is laid out price_pence first, with `bed_count` and `step_free` for beds and accessible (the cabins view is unchanged), and the hut's keys come in another order. Import reads either layout.",
+ "only": [
+  "T22c"
+ ],
+ "edits": [
+  {
+   "file": "club/cabin_records.py",
+   "old": "            \"rooms\": [room.to_dict() for room in self.rooms],\n            \"assigned\": {str(m): room for m, room in self.assigned.items()},\n",
+   "new": "            \"assigned\": {str(m): room for m, room in self.assigned.items()},\n            \"rooms\": [{\"price_pence\": room.price_pence, \"name\": room.name, \"bed_count\": room.beds,\n                       \"step_free\": room.accessible} for room in self.rooms],\n"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "            rooms=[Room.from_dict(item) for item in data.get(\"rooms\", [])],\n",
+   "new": "            rooms=[Room.from_dict(_flat_room(item)) for item in data.get(\"rooms\", [])],\n"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "@dataclass\nclass Hut:\n",
+   "new": "def _flat_room(data: dict) -> dict:\n    \"\"\"The export's room (bed_count, step_free) or the older one (beds, accessible).\"\"\"\n    data = dict(data)\n    if \"bed_count\" in data:\n        data[\"beds\"] = data.pop(\"bed_count\")\n    if \"step_free\" in data:\n        data[\"accessible\"] = data.pop(\"step_free\")\n    return data\n\n\n@dataclass\nclass Hut:\n"
+  }
+ ]
+}

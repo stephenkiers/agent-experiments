@@ -1,0 +1,25 @@
+{
+ "note": "Export: each cost is laid out with amount_pence first, its category under `cost_category`, and the three foreign fields as one nested `foreign` object (null for an ordinary cost); the API view of a cost is unchanged. Import reads this or the old flat layout.",
+ "only": [
+  "T05c",
+  "T10a",
+  "T15c"
+ ],
+ "edits": [
+  {
+   "file": "club/ledger.py",
+   "old": "        return {\"costs\": [cost.to_dict() for cost in self.costs], \"log\": list(self.log),",
+   "new": "        return {\"costs\": [_exported(cost.to_dict()) for cost in self.costs], \"log\": list(self.log),"
+  },
+  {
+   "file": "club/ledger.py",
+   "old": "        return cls([Cost.from_dict(item) for item in data.get(\"costs\", [])], list(data.get(\"log\", [])),",
+   "new": "        return cls([Cost.from_dict(_imported(item)) for item in data.get(\"costs\", [])], list(data.get(\"log\", [])),"
+  },
+  {
+   "file": "club/ledger.py",
+   "old": "def _settled(data: dict | None) -> dict | None:\n",
+   "new": "def _exported(cost: dict) -> dict:\n    \"\"\"A cost as the export lays it out: foreign fields together, the category renamed.\"\"\"\n    foreign = {\"currency\": cost.pop(\"currency\"), \"amount\": cost.pop(\"foreign_amount\"), \"rate\": cost.pop(\"rate\")}\n    category = cost.pop(\"category\")\n    out = {\"amount_pence\": cost.pop(\"amount_pence\"), \"cost_category\": category,\n           \"foreign\": foreign if foreign[\"currency\"] is not None else None}\n    out.update(cost)\n    return out\n\n\ndef _imported(data: dict) -> dict:\n    \"\"\"Either layout back to the flat one `Cost.from_dict` reads.\"\"\"\n    data = dict(data)\n    if \"foreign\" in data:\n        foreign = data.pop(\"foreign\") or {}\n        data.update(foreign_amount=foreign.get(\"amount\"), currency=foreign.get(\"currency\"), rate=foreign.get(\"rate\"))\n    if \"cost_category\" in data:\n        data[\"category\"] = data.pop(\"cost_category\")\n    return data\n\n\ndef _settled(data: dict | None) -> dict | None:\n"
+  }
+ ]
+}

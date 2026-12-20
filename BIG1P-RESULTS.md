@@ -36,3 +36,10 @@ in the design, marked as the runner's, as pass line 1 asks.
   settled a trip before it started; one refused a change that ticket 29 allows.
 - `harness/ch2/tools/make_good.py` rebuilds `good/` from nothing and would delete the tests added to
   it here. It was not run again.
+- The fault and rewrite authors could not run a server inside their sandbox, so they traced their
+  work by hand. The runner ran the prover afterwards. It found a bug in `checks.py` (a second load
+  registered every check twice), now fixed, and two faults that no check saw. The runner replaced
+  both with its own faults: `T05b`'s original (a rate of 0 accepted) is hidden by another refusal;
+  `T23a`'s original (the old trip's placements copied along with the rooms) shows nothing until
+  someone signs up on the copy, so the check cannot see that mistake. After this: 90 of 90 checks
+  tripped, and all 11 rewrites pass (`hidden/ch2/big1/proof.json`).

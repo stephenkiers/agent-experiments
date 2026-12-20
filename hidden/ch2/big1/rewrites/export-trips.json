@@ -1,0 +1,45 @@
+{
+ "note": "Export: a trip's fields are reordered, the meeting point is kept under `meet_at` and the waiting limit under `waiting_limit`, and a booking's guest is one nested object {name, diet, allergies} (null for none). Import reads these or the old flat fields.",
+ "only": [
+  "T02c",
+  "T17c",
+  "T18c"
+ ],
+ "edits": [
+  {
+   "file": "club/records.py",
+   "old": "        data = {\"member_id\": self.member_id, \"guest_name\": self.guest_name}\n        if self.guest_name:\n            data.update(guest_diet=self.guest_diet, guest_allergies=list(self.guest_allergies))\n        return data",
+   "new": "        guest = None\n        if self.guest_name:\n            guest = {\"allergies\": list(self.guest_allergies), \"diet\": self.guest_diet, \"name\": self.guest_name}\n        return {\"guest\": guest, \"member_id\": self.member_id}"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        return cls(int(data[\"member_id\"]), data.get(\"guest_name\") or None, str(data.get(\"guest_diet\", \"none\")),\n                   [str(a) for a in data.get(\"guest_allergies\", [])])",
+   "new": "        if \"guest\" in data:\n            guest = data[\"guest\"] or {}\n            return cls(int(data[\"member_id\"]), guest.get(\"name\") or None, str(guest.get(\"diet\", \"none\")),\n                       [str(a) for a in guest.get(\"allergies\", [])])\n        return cls(int(data[\"member_id\"]), data.get(\"guest_name\") or None, str(data.get(\"guest_diet\", \"none\")),\n                   [str(a) for a in data.get(\"guest_allergies\", [])])"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        data = {\n            \"id\": self.id, \"title\": self.title, \"starts_at\": write_time(self.starts_at),\n            \"places\": self.places, \"created_by\": self.created_by, \"contacts\": list(self.contacts),\n",
+   "new": "        data = {\n            \"waiting_limit\": self.reserve_limit,\n            \"meet_at\": self.meeting_point,\n            \"title\": self.title, \"id\": self.id, \"places\": self.places, \"starts_at\": write_time(self.starts_at),\n            \"contacts\": list(self.contacts), \"created_by\": self.created_by,\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "            \"meeting_point\": self.meeting_point,\n            \"rooms_held\": self.rooms_held,\n            \"reserve_limit\": self.reserve_limit,\n",
+   "new": "            \"rooms_held\": self.rooms_held,\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "            meeting_point=str(data.get(\"meeting_point\", \"\")),\n",
+   "new": "            meeting_point=str(data[\"meet_at\"] if \"meet_at\" in data else data.get(\"meeting_point\", \"\")),\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "            reserve_limit=None if data.get(\"reserve_limit\") is None else int(data[\"reserve_limit\"]),\n",
+   "new": "            reserve_limit=_limit(data[\"waiting_limit\"] if \"waiting_limit\" in data else data.get(\"reserve_limit\")),\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "@dataclass\nclass ClubRecord:\n",
+   "new": "def _limit(value) -> int | None:\n    return None if value is None else int(value)\n\n\n@dataclass\nclass ClubRecord:\n"
+  }
+ ]
+}

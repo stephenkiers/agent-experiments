@@ -16,6 +16,8 @@ import lib  # noqa: E402
 
 
 def load(folder=HERE / "checks"):
+    if lib.CHECKS:   # a second load would register every name twice
+        return lib.CHECKS
     for path in sorted(folder.glob("*.py")):
         spec = importlib.util.spec_from_file_location("big1_" + path.stem, path)
         spec.loader.exec_module(importlib.util.module_from_spec(spec))
