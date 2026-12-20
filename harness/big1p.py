@@ -184,6 +184,44 @@ def checks_part(first, last, budget):
     return p.finish({"written": out.exists(), "work": work.name})
 
 
+def proof_part(part, about, budget, prompt, tree, out, model="opus"):
+    """Opus writes seeded faults or equivalent rewrites against the reference tree."""
+    p = Part(part, about, {"budget_usd": budget, "prompt": prompt, "base": str(tree.relative_to(c.ROOT))})
+    work = p.work()
+    author_inputs(work, tree)
+    kit(work)
+    copy(HIDDEN / "checks", work / "kit/big1/checks")
+    copy(HERE / "big1p_prove.py", work / "kit/big1/prove.py")
+    (work / "kit/big1" / out).mkdir()
+    p.session(work, part, prompt, model, budget)
+    for f in sorted((work / "kit/big1" / out).glob("*.json")):
+        copy(f, p.folder.dir / out / f.name)
+        copy(f, HIDDEN / out / f.name)
+    for f in sorted((work / "kit/big1").glob("*.md")):
+        copy(f, p.folder.dir / f.name)
+    return p.finish({"written": len(list((work / "kit/big1" / out).glob("*.json"))), "work": work.name})
+
+
+def bad_part(budget, base=None):
+    """Opus degrades a copy of good (or, on a second pass, of the first bad tree)."""
+    extra = (HERE / "big1p_prompts/bad-again.md")
+    prompt = prompt_file("bad.md") if base is None else extra.read_text()
+    part = "bad" if base is None else "bad-again"
+    p = Part(part, "Opus writes the bad tree.", {"budget_usd": budget, "prompt": prompt, "base": str(base or "good")})
+    work = p.work()
+    copy(base or GOOD, work / "service")
+    for name, src in CONTRACTS.items():
+        copy(src, work / name)
+    p.session(work, part, prompt, "opus", budget)
+    copy(work / "service", p.folder.dir / "tree")
+    for f in work.glob("*.md"):
+        if f.name not in CONTRACTS:
+            copy(f, p.folder.dir / f.name)
+    shutil.rmtree(FACING / "bad", ignore_errors=True)
+    copy(work / "service", FACING / "bad")
+    return p.finish({"work": work.name})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("part")
@@ -205,6 +243,20 @@ def main():
                               180000, Path(a.base).resolve() if a.base else None)
         if a.part == "checks":
             return checks_part(a.first, a.first + 4, a.budget or 4)
+        if a.part == "faults":
+            last = a.first + 9
+            return proof_part(f"faults-{a.first:02d}", f"Opus seeds one fault per check, tickets {a.first} to {last}.",
+                              a.budget or 3, prompt_file("faults.md").format(first=a.first, last=last),
+                              Path(a.base).resolve(), "faults")
+        if a.part == "rewrites":
+            sys.path.insert(0, str(HIDDEN))
+            import checks as runner
+            names = ", ".join(sorted(n for n, f in runner.load().items() if f.tags))
+            return proof_part("rewrites", "Opus writes equivalent rewrites for the wording and export checks.",
+                              a.budget or 3, prompt_file("rewrites.md").format(names=names),
+                              Path(a.base).resolve(), "rewrites")
+        if a.part == "bad":
+            return bad_part(a.budget or 9, Path(a.base).resolve() if a.base else None)
         ap.error("unknown part")
     except c.CapReached as e:
         print(f"stopped at the cap: {e}")
