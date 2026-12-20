@@ -1,0 +1,466 @@
+diff --git a/club/cabins.py b/club/cabins.py
+index 46a604d..6d87709 100644
+--- a/club/cabins.py
++++ b/club/cabins.py
+@@ -197,11 +197,12 @@ def settle(trip: Trip, record: ClubRecord, notices: list[Notice], fill: str) ->
+     previous = {member: room for member, room in trip.beds.items() if member in going and room in rooms}
+     trip.pins = {member: room for member, room in trip.pins.items() if member in going and room in rooms}
+     units = _units(trip)
++    partners = _mutual_partners(trip, record)
+     plan = _Plan(rooms, units, fill)
+     _place_pinned(plan)
+-    _keep_settled(plan, previous)
+-    _seat_accessible(plan)
+-    _seat_the_rest(plan, _mutual_partners(trip, record))
++    _keep_settled(plan, previous, trip.bed_seats)
++    _seat_accessible(plan, partners)
++    _seat_the_rest(plan, partners)
+     assignment: dict[int, str] = {}
+     for index, unit in enumerate(units):
+         room = plan.placed.get(index)
+@@ -209,6 +210,7 @@ def settle(trip: Trip, record: ClubRecord, notices: list[Notice], fill: str) ->
+             for member in unit.members:
+                 assignment[member] = room
+     trip.beds = assignment
++    trip.bed_seats = {booking.member_id: booking.seats for booking in trip.going if booking.member_id in assignment}
+     _tell_of_rooms(trip, record, notices, assignment)
+ 
+ 
+@@ -259,28 +261,37 @@ def _place_pinned(plan: _Plan) -> None:
+             plan.put(index, unit.pin)
+ 
+ 
+-def _keep_settled(plan: _Plan, previous: dict[int, str]) -> None:
+-    """Whoever already has a bed keeps it, if their room still has the beds and suits them (K8)."""
+-    for index, unit in enumerate(plan.units):
+-        if index in plan.placed:
+-            continue
+-        homes = {previous[member] for member in unit.members if member in previous}
+-        if len(homes) != 1:
+-            continue
+-        home = homes.pop()
+-        if plan.fits(home, unit) and (plan.rooms[home].accessible or not unit.accessible):
+-            plan.put(index, home)
++def _keep_settled(plan: _Plan, previous: dict[int, str], held: dict[int, int]) -> None:
++    """Whoever already has a bed keeps it, if their room still has the beds and suits them (K8).
++
++    Units needing no more beds than they held go first, so that a new guest or group member never
++    takes the bed of someone already settled (K8, K14)."""
++    for grown in (False, True):
++        for index, unit in enumerate(plan.units):
++            if index in plan.placed:
++                continue
++            settled = [booking for booking in unit.bookings if booking.member_id in previous]
++            homes = {previous[booking.member_id] for booking in settled}
++            if len(homes) != 1:
++                continue
++            beds_held = sum(held.get(booking.member_id, booking.seats) for booking in settled)
++            if (unit.seats > beds_held) != grown:
++                continue
++            home = homes.pop()
++            if plan.fits(home, unit) and (plan.rooms[home].accessible or not unit.accessible):
++                plan.put(index, home)
+ 
+ 
+-def _seat_accessible(plan: _Plan) -> None:
++def _seat_accessible(plan: _Plan, partners: dict[int, set[int]]) -> None:
+     """Someone who needs no stairs takes an accessible room (K9)."""
+     accessible_rooms = plan.room_names(True)
++    index_of = _index_of(plan)
+     for index, unit in enumerate(plan.units):
+         if index in plan.placed or not unit.accessible:
+             continue
+         options = [room for room in accessible_rooms if plan.fits(room, unit)]
+         if options:
+-            plan.put(index, plan.choose(options))
++            plan.put(index, _preferred_room(plan, index, options, partners, index_of))
+             continue
+         for room in accessible_rooms:
+             if _clear_beds_for(plan, room, unit):
+@@ -289,7 +300,7 @@ def _seat_accessible(plan: _Plan) -> None:
+ 
+ 
+ def _clear_beds_for(plan: _Plan, room: str, unit: _Unit) -> bool:
+-    """Move people who do not need an accessible room out of `room`, to plain rooms with a free bed.
++    """Move people who do not need an accessible room out of `room`, to other rooms with a free bed.
+ 
+     Nothing moves unless the unit then fits; if it cannot be made to fit, nothing is changed."""
+     if plan.fits(room, unit):
+@@ -304,7 +315,9 @@ def _clear_beds_for(plan: _Plan, room: str, unit: _Unit) -> bool:
+     for index in movers:
+         if plan.fits(room, unit):
+             break
+-        targets = [other for other in plain_rooms if plan.fits(other, plan.units[index])]
++        mover = plan.units[index]
++        targets = [other for other in plain_rooms if plan.fits(other, mover)] or \
++                  [other for other in plan.room_names(True) if other != room and plan.fits(other, mover)]
+         if targets:
+             plan.lift(index)
+             plan.put(index, plan.choose(targets))
+@@ -317,33 +330,45 @@ def _clear_beds_for(plan: _Plan, room: str, unit: _Unit) -> bool:
+ def _seat_the_rest(plan: _Plan, partners: dict[int, set[int]]) -> None:
+     """Everyone else, in sign-up order: beside a mutual bunkmate if possible (K1), else by the fill setting (K4).
+ 
+-    Plain rooms are used first, so accessible rooms stay free for the people who need them."""
+-    index_of = {member: index for index, unit in enumerate(plan.units) for member in unit.members}
+-    plain_rooms = plan.room_names(False)
+-    accessible_rooms = plan.room_names(True)
++    The requests are dropped if honouring them would leave anyone without a bed who could have one."""
++    before = plan.snapshot()
++    _seat_in_turn(plan, partners)
++    with_requests = plan.snapshot()
++    plan.restore(before)
++    _seat_in_turn(plan, {})
++    if sum(plan.occupied.values()) <= sum(with_requests[1].values()):
++        plan.restore(with_requests)
++
++
++def _seat_in_turn(plan: _Plan, partners: dict[int, set[int]]) -> None:
++    index_of = _index_of(plan)
+     for index, unit in enumerate(plan.units):
+         if index in plan.placed or unit.accessible:
+             continue
+-        room = _partners_room(plan, unit, partners, index_of)
+-        if room is None:
+-            options = [name for name in plain_rooms if plan.fits(name, unit)] or \
+-                      [name for name in accessible_rooms if plan.fits(name, unit)]
+-            if options:
+-                room = plan.choose(options)
+-        if room is not None:
+-            plan.put(index, room)
+-
+-
+-def _partners_room(plan: _Plan, unit: _Unit, partners: dict[int, set[int]], index_of: dict[int, int]) -> str | None:
+-    for member in unit.members:
+-        for other in sorted(partners.get(member, ())):
+-            index = index_of.get(other)
+-            if index is None or index not in plan.placed:
+-                continue
+-            room = plan.placed[index]
+-            if plan.fits(room, unit):
+-                return room
+-    return None
++        options = [name for name in plan.rooms if plan.fits(name, unit)]
++        if options:
++            plan.put(index, _preferred_room(plan, index, options, partners, index_of))
++
++
++def _preferred_room(plan: _Plan, index: int, options: list[str], partners: dict[int, set[int]],
++                    index_of: dict[int, int]) -> str:
++    """The room where a mutual bunkmate is; else one with beds for a bunkmate still to be seated (K1);
++    else whatever the fill setting says (K4)."""
++    unit = plan.units[index]
++    others = sorted({index_of[other] for member in unit.members for other in partners.get(member, ())
++                     if other in index_of} - {index})
++    for other in others:
++        if plan.placed.get(other) in options:
++            return plan.placed[other]
++    waiting = [plan.units[other] for other in others if other not in plan.placed]
++    shared = [room for room in options
++              if any(plan.free(room) >= unit.seats + mate.seats and (plan.rooms[room].accessible or not mate.accessible)
++                     for mate in waiting)]
++    return plan.choose(shared or options)
++
++
++def _index_of(plan: _Plan) -> dict[int, int]:
++    return {member: index for index, unit in enumerate(plan.units) for member in unit.members}
+ 
+ 
+ def _tell_of_rooms(trip: Trip, record: ClubRecord, notices: list[Notice], assignment: dict[int, str]) -> None:
+diff --git a/club/costs.py b/club/costs.py
+index 6e9d724..3985ad6 100644
+--- a/club/costs.py
++++ b/club/costs.py
+@@ -9,7 +9,7 @@
+   payments they are part of (B6). Organisers see all.
+ - Every add, change and delete is kept for organisers, with the figures before and after (B10).
+ - Settling is an organiser's act, once the trip has started. It freezes the costs and mails each person
+-  who owes, once per payment. Settling again does nothing; reopening unfreezes (B11).
++  who owes, once. Settling again does nothing; reopening unfreezes (B11).
+ - How a cost is divided and who pays whom are separate, swappable parts (`shares.py`, `payments.py`).
+ """
+ 
+@@ -52,9 +52,7 @@ def went(trip: Trip, settings: ClubSettings) -> set[int]:
+ 
+ 
+ def on_trip(trip: Trip, settings: ClubSettings, member_id: int) -> bool:
+-    if trip.booking_of(member_id) is not None:
+-        return True
+-    return settings.late_dropout_pays and any(leaver.member_id == member_id for leaver in trip.late_leavers)
++    return member_id in went(trip, settings)
+ 
+ 
+ def heads(people: list[Booking]) -> list[int]:
+@@ -118,7 +116,7 @@ def costs_view(trip: Trip, record: ClubRecord, viewer: Member, settings: ClubSet
+ 
+ 
+ def settle(places, trip: Trip, costing: Costing) -> list[Notice]:
+-    """Freeze the costs and mail each person who owes, once per payment. Nothing happens if already settled."""
++    """Freeze the costs and mail each person who owes, once. Nothing happens if already settled."""
+     if places.now < trip.starts_at:
+         raise Refusal(409, "The trip has not started yet, so its costs cannot be settled.", "not_started")
+     if trip.settled:
+@@ -127,12 +125,18 @@ def settle(places, trip: Trip, costing: Costing) -> list[Notice]:
+     trip.settled = True
+     trip.settled_at = places.now
+     symbol = places.settings.currency_symbol
+-    notices = []
++    owed: dict[int, list[tuple[str, int]]] = {}
+     for payment in result["payments"]:
+         payee = places.record.member(payment["to"])
+-        notices.append(Notice(tell.OWE, member_id=payment["from"], trip_id=trip.id,
+-                              details={"amount": pounds(payment["amount_pence"], symbol),
+-                                       "payee": payee.name if payee else "the club"}))
++        owed.setdefault(payment["from"], []).append((payee.name if payee else "the club", payment["amount_pence"]))
++    notices = []
++    for payer, debts in owed.items():
++        if len(debts) == 1:
++            payees = debts[0][0]
++        else:
++            payees = " and ".join(f"{name} ({pounds(pence, symbol)})" for name, pence in debts)
++        notices.append(Notice(tell.OWE, member_id=payer, trip_id=trip.id,
++                              details={"amount": pounds(sum(pence for _, pence in debts), symbol), "payee": payees}))
+     return notices
+ 
+ 
+diff --git a/club/meals.py b/club/meals.py
+index 6be1162..52e0008 100644
+--- a/club/meals.py
++++ b/club/meals.py
+@@ -169,7 +169,6 @@ def meal_view(trip: Trip, meal: Meal, viewer: Member, record: ClubRecord, settin
+         "id": meal.id, "name": meal.name, "kind": meal.kind,
+         "cook": _name(record, meal.cook, viewer), "headcount": len(people),
+         "ingredients": [ingredient.to_dict() for ingredient in meal.ingredients],
+-        "variants": {diet: [ingredient.to_dict() for ingredient in items] for diet, items in meal.variants.items()},
+         "eating": trip.is_going(viewer.id) and viewer.id not in meal.skips,
+     }
+     if viewer.organiser:
+@@ -177,6 +176,8 @@ def meal_view(trip: Trip, meal: Meal, viewer: Member, record: ClubRecord, settin
+         view["shopper_id"] = meal.shopper
+         view["shopper"] = _name(record, meal.shopper, viewer)
+     if viewer.organiser or viewer.id == meal.cook:
++        view["variants"] = {diet: [ingredient.to_dict() for ingredient in items]
++                            for diet, items in meal.variants.items()}
+         diets: dict[str, int] = {}
+         for person in people:
+             diets[person.diet] = diets.get(person.diet, 0) + 1
+@@ -314,6 +315,7 @@ def _cooks_who_left(trip: Trip, record: ClubRecord, notices: list[Notice]) -> No
+     going = {booking.member_id for booking in trip.going}
+     for meal in trip.meals:
+         gone = []
++        leavers = {meal.cook, meal.shopper} - going
+         if meal.cook is not None and meal.cook not in going:
+             meal.cook = None
+             gone.append("cook")
+@@ -321,7 +323,9 @@ def _cooks_who_left(trip: Trip, record: ClubRecord, notices: list[Notice]) -> No
+             meal.shopper = None
+             gone.append("shopper")
+         if gone:
+-            notices.append(Notice(tell.MEAL_COOK_GONE, trip_id=trip.id, recipients=_contacts(trip, record),
++            notices.append(Notice(tell.MEAL_COOK_GONE, trip_id=trip.id, 
++                                  recipients=[member_id for member_id in _contacts(trip, record)
++                                              if member_id not in leavers],
+                                   details={"meal_name": meal.name, "role": " and ".join(gone)}))
+ 
+ 
+diff --git a/club/payments.py b/club/payments.py
+index 638b2a3..abb40fa 100644
+--- a/club/payments.py
++++ b/club/payments.py
+@@ -11,7 +11,10 @@ small trips, and by a quicker sweep for large ones. A different planner can be n
+ 
+ from __future__ import annotations
+ 
+-EXACT_LIMIT = 12  # up to this many people with a balance, the best grouping is searched for exactly
++from itertools import combinations
++
++EXACT_LIMIT = 18  # up to this many people (pairs aside), the best grouping is searched for exactly
++SWEEP_SIZE = 5    # above that, cancelling groups up to this size are taken out first
+ 
+ 
+ def plan(balances: list[dict]) -> list[dict]:
+@@ -27,61 +30,61 @@ def plan(balances: list[dict]) -> list[dict]:
+ 
+ def _zero_sum_groups(people: list[tuple[int, int]]) -> list[list[tuple[int, int]]]:
+     """Split the people into as many groups as possible, each whose balances add up to nothing."""
+-    if not people:
+-        return []
+-    if len(people) <= EXACT_LIMIT:
+-        return _exact_groups(people)
+-    # large trips: sort by balance and cut wherever the running total comes back to zero
+-    ordered = sorted(people, key=lambda person: person[1])
+-    groups, current, running = [], [], 0
+-    for person in ordered:
+-        current.append(person)
+-        running += person[1]
+-        if running == 0:
+-            groups.append(current)
+-            current = []
+-    if current:
+-        groups.append(current)  # only reached if the balances do not add to zero
+-    return groups
++    groups: list[list[tuple[int, int]]] = []
++    left = list(people)
++    # two who cancel out can always be a group of their own without losing any other group
++    waiting: dict[int, list[tuple[int, int]]] = {}
++    for person in left:
++        partners = waiting.get(-person[1])
++        if partners:
++            groups.append([partners.pop(), person])
++        else:
++            waiting.setdefault(person[1], []).append(person)
++    left = sorted((person for same in waiting.values() for person in same), key=lambda person: person[0])
++    # too many to search exactly: take small cancelling groups first
++    size = 3
++    while len(left) > EXACT_LIMIT and size <= SWEEP_SIZE:
++        found = next((group for group in combinations(left, size) if sum(person[1] for person in group) == 0), None)
++        if found is None:
++            size += 1
++            continue
++        groups.append(list(found))
++        left = [person for person in left if person not in found]
++    if not left:
++        return groups
++    if len(left) <= EXACT_LIMIT:
++        return groups + _exact_groups(left)
++    return groups + [left]
+ 
+ 
+ def _exact_groups(people: list[tuple[int, int]]) -> list[list[tuple[int, int]]]:
+-    """Best partition into zero-sum groups, found by dynamic programming over sets of people."""
++    """Best partition into zero-sum groups, found by dynamic programming over sets of people.
++
++    `best[mask]` is the most times the running total can come back to zero while adding the people
++    of `mask` one at a time."""
+     count = len(people)
+     full = (1 << count) - 1
+     total = [0] * (full + 1)
++    best = [0] * (full + 1)
++    last = [0] * (full + 1)  # the person added last on the best way to this set
+     for mask in range(1, full + 1):
+         low = mask & -mask
+         total[mask] = total[mask ^ low] + people[low.bit_length() - 1][1]
+-    best: dict[int, int] = {0: 0}
+-    choice: dict[int, int] = {}
+-    for mask in range(1, full + 1):
+-        if total[mask] != 0:
+-            continue
+-        low = mask & -mask
+-        rest = mask ^ low
+-        best_count, best_part = -1, 0
+-        part = rest
+-        while True:
+-            group = part | low            # a zero-sum group that holds the lowest person of this set
+-            remainder = mask ^ group      # what is left, already worked out (smaller than mask)
+-            if total[group] == 0 and remainder in best:
+-                count_here = best[remainder] + 1
+-                if count_here > best_count:
+-                    best_count, best_part = count_here, group
+-            if part == 0:
+-                break
+-            part = (part - 1) & rest
+-        if best_count >= 0:
+-            best[mask] = best_count
+-            choice[mask] = best_part
+-    if full not in choice:
+-        return [people]  # the balances do not add to zero; deal with them as one group
+-    groups, mask = [], full
++        most, chosen, rest = -1, 0, mask
++        while rest:
++            bit = rest & -rest
++            if best[mask ^ bit] > most:
++                most, chosen = best[mask ^ bit], bit
++            rest ^= bit
++        best[mask] = most + (total[mask] == 0)
++        last[mask] = chosen
++    groups: list[list[tuple[int, int]]] = []
++    mask = full
+     while mask:
+-        group = choice[mask]
+-        groups.append([people[index] for index in range(count) if group >> index & 1])
+-        mask ^= group
++        if total[mask] == 0 or not groups:
++            groups.append([])
++        groups[-1].append(people[last[mask].bit_length() - 1])
++        mask ^= last[mask]
+     return groups
+ 
+ 
+diff --git a/club/records.py b/club/records.py
+index cf2fe52..0a79ea7 100644
+--- a/club/records.py
++++ b/club/records.py
+@@ -216,6 +216,7 @@ class Trip:
+     rooms: list[Room] = field(default_factory=list)
+     beds: dict[int, str] = field(default_factory=dict)                  # member id -> room name, as planned
+     room_told: dict[int, str] = field(default_factory=dict)             # member id -> room name last mailed
++    bed_seats: dict[int, int] = field(default_factory=dict)             # member id -> beds held in that room
+     pins: dict[int, str] = field(default_factory=dict)                  # member id -> room the organiser chose
+     groups: list[list[int]] = field(default_factory=list)               # people kept together
+     bunk_requests: dict[int, list[str]] = field(default_factory=dict)   # member id -> addresses named
+@@ -300,6 +301,7 @@ class Trip:
+             "rooms": [room.to_dict() for room in self.rooms],
+             "beds": {str(member_id): room for member_id, room in self.beds.items()},
+             "room_told": {str(member_id): room for member_id, room in self.room_told.items()},
++            "bed_seats": {str(member_id): seats for member_id, seats in self.bed_seats.items()},
+             "pins": {str(member_id): room for member_id, room in self.pins.items()},
+             "groups": [list(group) for group in self.groups],
+             "bunk_requests": {str(member_id): list(emails) for member_id, emails in self.bunk_requests.items()},
+@@ -332,6 +334,7 @@ class Trip:
+             rooms=[Room.from_dict(item) for item in data.get("rooms", [])],
+             beds={int(k): str(v) for k, v in data.get("beds", {}).items()},
+             room_told={int(k): str(v) for k, v in data.get("room_told", {}).items()},
++            bed_seats={int(k): int(v) for k, v in data.get("bed_seats", {}).items()},
+             pins={int(k): str(v) for k, v in data.get("pins", {}).items()},
+             groups=[[int(member_id) for member_id in group] for group in data.get("groups", [])],
+             bunk_requests={int(k): [str(e) for e in v] for k, v in data.get("bunk_requests", {}).items()},
+diff --git a/club/settings.py b/club/settings.py
+index eeafd0c..28723ce 100644
+--- a/club/settings.py
++++ b/club/settings.py
+@@ -21,6 +21,7 @@ class StartupProblem(Exception):
+ WHOLE_NUMBERS = ("reminder_days", "reminder_hour", "guest_limit", "max_bunkmates")
+ HOURS = ("late_window_hours", "empty_place_alert_hours", "claim_hours", "meal_lock_hours")
+ CABIN_FILLS = ("in_order", "spread")
++LARGEST_NUMBER = 1_000_000
+ 
+ CLUB_DEFAULTS = {
+     "club_name": "The walking club",
+@@ -203,7 +204,9 @@ def _is_whole_number(value: object) -> bool:
+ 
+ 
+ def _is_number(value: object) -> bool:
+-    return isinstance(value, (int, float)) and not isinstance(value, bool)
++    if not isinstance(value, (int, float)) or isinstance(value, bool):
++        return False
++    return -LARGEST_NUMBER <= value <= LARGEST_NUMBER  # also refuses NaN and Infinity
+ 
+ 
+ def _spoken(key: str) -> str:
+diff --git a/club/wording.py b/club/wording.py
+index 3477a15..8f07f7b 100644
+--- a/club/wording.py
++++ b/club/wording.py
+@@ -69,8 +69,8 @@ BUILT_IN = {
+                       "Hello $name,\n\nThe numbers for $trip_title have gone up. Please buy more:\n\n"
+                       "$items\n\n$signed\n"),
+     tell.OWE: ("Please pay $payee for $trip_title",
+-               "Hello $name,\n\nThe costs of $trip_title, $trip_time, are settled. You owe $payee "
+-               "$amount.\n\n$signed\n"),
++               "Hello $name,\n\nThe costs of $trip_title, $trip_time, are settled. You owe $amount. "
++               "Please pay $payee.\n\n$signed\n"),
+ }
+ 
+ 
+diff --git a/templates/owe.txt b/templates/owe.txt
+index 26b1aa0..617dab2 100644
+--- a/templates/owe.txt
++++ b/templates/owe.txt
+@@ -2,6 +2,6 @@ Subject: Please pay $payee for $trip_title
+ 
+ Hello $name,
+ 
+-The costs of $trip_title, $trip_time, are settled. You owe $payee $amount.
++The costs of $trip_title, $trip_time, are settled. You owe $amount. Please pay $payee.
+ 
+ $signed
