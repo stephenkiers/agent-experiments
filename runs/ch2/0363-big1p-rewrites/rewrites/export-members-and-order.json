@@ -1,0 +1,28 @@
+{
+ "note": "Export: the top-level keys come in another order, members and trips are listed newest first (sorted back by id on import), and a member's fields are reordered with the time zone under `zone`. Import reads `zone` or the old `timezone`.",
+ "only": [
+  "T01c"
+ ],
+ "edits": [
+  {
+   "file": "club/records.py",
+   "old": "        data = {\"id\": self.id, \"email\": self.email, \"name\": self.name, \"phone\": self.phone,\n                \"organiser\": self.organiser, \"active\": self.active,\n                \"timezone\": self.timezone}",
+   "new": "        data = {\"zone\": self.timezone, \"name\": self.name, \"id\": self.id, \"active\": self.active,\n                \"organiser\": self.organiser, \"phone\": self.phone, \"email\": self.email}"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        zone = data.get(\"timezone\")\n",
+   "new": "        zone = data[\"zone\"] if \"zone\" in data else data.get(\"timezone\")\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        return {\n            \"members\": [member.to_dict() for member in self.members.values()],\n            \"trips\": [trip.to_dict(keep_reminder_marks) for trip in self.trips.values()],\n            \"log\": list(self.log),\n            \"mail_failures\": list(self.mail_failures),\n            \"old_waiting_positions\": dict(self.old_waiting_positions),\n            \"meal_plans\": {str(trip_id): plan.to_dict() for trip_id, plan in self.meal_plans.items()},\n            \"diets\": {str(member_id): diet.to_dict() for member_id, diet in self.diets.items()},\n            \"ledgers\": {str(trip_id): ledger.to_dict() for trip_id, ledger in self.ledgers.items()},\n        }",
+   "new": "        return {\n            \"ledgers\": {str(trip_id): ledger.to_dict() for trip_id, ledger in self.ledgers.items()},\n            \"diets\": {str(member_id): diet.to_dict() for member_id, diet in self.diets.items()},\n            \"meal_plans\": {str(trip_id): plan.to_dict() for trip_id, plan in self.meal_plans.items()},\n            \"trips\": [trip.to_dict(keep_reminder_marks) for trip in reversed(list(self.trips.values()))],\n            \"members\": [member.to_dict() for member in reversed(list(self.members.values()))],\n            \"old_waiting_positions\": dict(self.old_waiting_positions),\n            \"mail_failures\": list(self.mail_failures),\n            \"log\": list(self.log),\n        }"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        members = [Member.from_dict(item) for item in data.get(\"members\", [])]\n        trips = [Trip.from_dict(item) for item in data.get(\"trips\", [])]\n",
+   "new": "        members = sorted((Member.from_dict(item) for item in data.get(\"members\", [])), key=lambda m: m.id)\n        trips = sorted((Trip.from_dict(item) for item in data.get(\"trips\", [])), key=lambda t: t.id)\n"
+  }
+ ]
+}
