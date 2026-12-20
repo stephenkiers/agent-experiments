@@ -524,3 +524,14 @@ classified by one reader, and only checks that a build tripped were looked at.
 differing, the whole check took 214 s off and 203 s on (-5.0%, 10 of 10 pairs); setup did not gain. All 10 "off"
 checks stopped early at one Rust unit test (58 of 114 test binaries unrun), so the 5% understates the gain; by how
 much was not measured. "On" passed 7 of 10. All five predictions were wrong as stated. No model calls in the harness.
+
+## Circuit breaker before BIG1 (CB1)
+
+`CB1-RESULTS.md`, `runs/ch2/0345` to `0350`. One run of each part, Sonnet. **Every pass line passed.** With the
+auto-compact window pinned at 180,000 a session compacted once, at 165,417 tokens; pinned at 1,000,000 the same
+files peaked at 232,386 with no compaction. No session had an advisor. The ledger refused a run over the cap,
+and a $0.05 session limit stopped a session at $0.11. One session made three changes on a stripped reference tree
+($0.33): 46 of 46 sign-up and 50 of 50 domain checks passed, `X2` and `X3` passed, and `X1` failed because its
+old export fixture does not fit the tree. A first window run used files twice the planned size and is left out.
+$4.99 of $8. It does not test BIG1's thirty tickets, its `bad` tree or a long session.
+
