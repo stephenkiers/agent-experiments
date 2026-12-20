@@ -1,0 +1,105 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index 5bc8db5..090462b 100644
+--- a/README.md
++++ b/README.md
+@@ -54,6 +54,7 @@ Refusals are `{"error": "code", "message": "A sentence."}`. Times are UTC.
+ | `POST /members` | organiser | `email`, `name`, `phone`, `organiser` |
+ | `PATCH /members/{id}`, `DELETE /members/{id}` | organiser | any of the above |
+ | `GET /trips` (`?past=true`), `GET /trips/{id}` | member | |
++| `GET /me/trips` | member | |
+ | `POST /trips` | organiser | `title`, `starts_at`, `places`, `meeting_point` (optional) |
+ | `PATCH /trips/{id}` | organiser | any of those, or `contacts` (organiser ids) |
+ | `POST /trips/{id}/cancel` | organiser | |
+@@ -62,6 +63,11 @@ Refusals are `{"error": "code", "message": "A sentence."}`. Times are UTC.
+ | `POST /trips/{id}/dropout`, `.../accept`, `DELETE .../guest` | member | |
+ | `GET /log`, `GET /mail/failures` | organiser | |
+ 
++`GET /me/trips` lists the trips the caller is booked on that have not started and are not
++cancelled, soonest first: `{"trips": [...]}`, each with `id`, `title`, `starts_at`,
++`meeting_point` and `status` (`going`, `waiting` or `offered`). Unless `going`, it also has
++`position`, the caller's place in the waiting list, counted from 1.
++
+ A trip's `meeting_point` is one line of up to 200 characters; `""` means none. Changing it
+ sends no email.
+ 
+diff --git a/club/trips.py b/club/trips.py
+index 6906139..1e9f44b 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -120,9 +120,36 @@ def listing(app, viewer, include_past):
+     return [_summary(app, viewer, trip) for trip in rows]
+ 
+ 
++def mine(app, viewer):
++    """The upcoming trips the viewer is booked on, soonest first."""
++    rows = app.db.all(
++        f"SELECT * FROM trips WHERE {bookings.UPCOMING}"
++        " AND id IN (SELECT trip_id FROM bookings WHERE member_id = ?)"
++        " ORDER BY starts_at, id", app.clock.now(), viewer["id"])
++    result = []
++    for trip in rows:
++        standing = bookings.standing(app, trip["id"], viewer["id"])
++        result.append({
++            "id": trip["id"],
++            "title": trip["title"],
++            "starts_at": format_utc(trip["starts_at"]),
++            "meeting_point": trip["meeting_point"],
++            **standing,  # status, and position if on the waiting list
++            "status": _status(app, trip, standing),
++        })
++    return result
++
++
++def _status(app, trip, standing):
++    """A waiting member is shown as offered while there is a place to accept."""
++    if standing["status"] == "waiting" and bookings.offer_open(app, trip):
++        return "offered"
++    return standing["status"]
++
++
+ def _summary(app, viewer, trip):
+     me = bookings.standing(app, trip["id"], viewer["id"])
+-    if me["status"] == "waiting" and bookings.offer_open(app, trip):
++    if _status(app, trip, me) == "offered":
+         me = {"status": "offered"}
+     booking = bookings.booking_of(app, trip["id"], viewer["id"])
+     return {
+diff --git a/club/web.py b/club/web.py
+index ada1fea..3d9224e 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -90,6 +90,11 @@ def remove_member(request, member_id):
+     return {}
+ 
+ 
++@route("GET", "/me/trips")
++def my_trips(request):
++    return {"trips": trips.mine(request.app, request.member)}
++
++
+ @route("GET", "/trips")
+ def list_trips(request):
+     past = request.query.get("past") == ["true"]

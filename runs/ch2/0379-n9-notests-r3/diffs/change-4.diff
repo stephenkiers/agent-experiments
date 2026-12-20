@@ -1,0 +1,49 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/club/members.py b/club/members.py
+index 60220e3..8defd40 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -74,6 +74,8 @@ def _keep_an_organiser(app, member):
+ 
+ def change(app, organiser, member_id, body):
+     member = find(app, member_id)
++    if not member["active"]:
++        raise Refused(404, "no_such_member", "There is no member with that number.")
+     new = dict(member)
+     if "email" in body:
+         new["email"] = fields.email(body["email"])
+@@ -91,6 +93,11 @@ def change(app, organiser, member_id, body):
+         app.db.run("DELETE FROM trip_contacts WHERE member_id = ?", member_id)
+     if fields.email_key(new["email"]) != member["email_key"]:
+         app.db.run("DELETE FROM login_tokens WHERE member_id = ?", member_id)
++        app.mail.abandon("recipient = ? AND kind = 'login'", member["email"])
++    if new["email"] != member["email"]:
++        # Mail still on its way follows the member to the corrected address.
++        app.db.run("UPDATE mail SET recipient = ? WHERE recipient = ? AND retrying = 1",
++                   new["email"], member["email"])
+     app.db.run(
+         "UPDATE members SET email = ?, email_key = ?, name = ?, phone = ?, organiser = ?"
+         " WHERE id = ?", new["email"], fields.email_key(new["email"]), new["name"],

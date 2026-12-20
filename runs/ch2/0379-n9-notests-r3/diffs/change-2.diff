@@ -1,0 +1,86 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index f61f6b8..150d8be 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 1: a meeting point for each trip
++# Change 2: copy a trip
+ 
+-Organisers want to say where a walk meets, for example "Car park by the church".
++Many walks repeat. Organisers want to set up the next one from the last one.
+ 
+-- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
+-- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
+-  that is not text, or is too long, is refused with a 4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
+-- `GET /export` carries it. An export file made before this change must still load with
+-  `IMPORT_FILE`; its trips simply have no meeting point.
++- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
++  `{"id": <the new trip>}`.
++- The new trip has the same title, places, meeting point and contacts as the one copied, and
++  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
++- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
++  `message`. Copying a trip that does not exist answers 404.
+diff --git a/README.md b/README.md
+index 0d64035..5bc8db5 100644
+--- a/README.md
++++ b/README.md
+@@ -57,6 +57,7 @@ Refusals are `{"error": "code", "message": "A sentence."}`. Times are UTC.
+ | `POST /trips` | organiser | `title`, `starts_at`, `places`, `meeting_point` (optional) |
+ | `PATCH /trips/{id}` | organiser | any of those, or `contacts` (organiser ids) |
+ | `POST /trips/{id}/cancel` | organiser | |
++| `POST /trips/{id}/copy` | organiser | `starts_at` |
+ | `POST /trips/{id}/signup` | member | `guest_name` (optional) |
+ | `POST /trips/{id}/dropout`, `.../accept`, `DELETE .../guest` | member | |
+ | `GET /log`, `GET /mail/failures` | organiser | |
+@@ -64,6 +65,9 @@ Refusals are `{"error": "code", "message": "A sentence."}`. Times are UTC.
+ A trip's `meeting_point` is one line of up to 200 characters; `""` means none. Changing it
+ sends no email.
+ 
++Copying makes a new trip with the same title, places, meeting point and contacts, at the new
++start time, with nobody booked on it. Past and cancelled trips can be copied.
++
+ Organisers can add `member_id` to sign-up, drop-out, accept and guest removal to act for
+ someone else. A trip's `me.status` is `going`, `waiting`, `offered` (a place is free for the
+ first to accept) or `none`.
+diff --git a/club/trips.py b/club/trips.py
+index 5b36968..6906139 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -32,6 +32,20 @@ def create(app, organiser, body):
+     return trip_id
+ 
+ 
++def copy(app, organiser, trip_id, body):
++    """Set up a new trip like an old one. Bookings and cancellation are not carried over."""
++    trip = bookings.find_trip(app, trip_id)
++    starts_at = _future(app, body.get("starts_at"))
++    new_id = app.db.run(
++        "INSERT INTO trips (title, starts_at, places, meeting_point) VALUES (?, ?, ?, ?)",
++        trip["title"], starts_at, trip["places"], trip["meeting_point"]).lastrowid
++    app.db.run(
++        "INSERT INTO trip_contacts SELECT ?, member_id FROM trip_contacts WHERE trip_id = ?",
++        new_id, trip_id)
++    notices.record(app, "trip_created", organiser, trip_id=new_id)
++    return new_id
++
++
+ def _organiser_ids(app, value):
+     """A checked replacement list of contacts."""
+     if not isinstance(value, list) or any(type(item) is not int for item in value):
+diff --git a/club/web.py b/club/web.py
+index 40c3c5f..ada1fea 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -118,6 +118,11 @@ def cancel_trip(request, trip_id):
+     return {}
+ 
+ 
++@route("POST", "/trips/{id}/copy", ORGANISER)
++def copy_trip(request, trip_id):
++    return 201, {"id": trips.copy(request.app, request.member, trip_id, request.body)}
++
++
+ @route("POST", "/trips/{id}/signup")
+ def sign_up(request, trip_id):
+     return bookings.sign_up(request.app, request.member, request.subject(), trip_id,

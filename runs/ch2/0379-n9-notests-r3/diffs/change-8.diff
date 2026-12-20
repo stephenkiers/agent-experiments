@@ -1,0 +1,85 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index d80ada7..37c6f43 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,10 @@
+-# Change 7: put a cancelled trip back on
++# Change 8: a few numbers for the committee
+ 
+-A trip cancelled for weather is sometimes back on the next day.
++The committee asks the organisers the same questions every month.
+ 
+-- `POST /trips/{id}/reopen`, organisers only. Answers 200.
+-- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
+-  was booked when it was cancelled is booked as before, going or waiting, in the same order.
+-- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
+-  wording lives with the other emails.
+-- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
+-- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
++- `GET /stats`, organisers only (members get 403). Answers 200 with:
++  - `members`: how many members the club has now (removed members are not counted);
++  - `upcoming_trips`: how many trips have not started and are not cancelled;
++  - `places`: the places on those trips, added up;
++  - `places_taken`: the places taken on those trips, added up, guests included;
++  - `waiting`: how many bookings are waiting on those trips.
+diff --git a/README.md b/README.md
+index 41c5fca..1b27182 100644
+--- a/README.md
++++ b/README.md
+@@ -63,12 +63,17 @@ Refusals are `{"error": "code", "message": "A sentence."}`. Times are UTC.
+ | `POST /trips/{id}/signup` | member | `guest_name` (optional) |
+ | `POST /trips/{id}/dropout`, `.../accept`, `DELETE .../guest` | member | |
+ | `GET /log`, `GET /mail/failures` | organiser | |
++| `GET /stats` | organiser | |
+ 
+ `GET /me/trips` lists the trips the caller is booked on that have not started and are not
+ cancelled, soonest first: `{"trips": [...]}`, each with `id`, `title`, `starts_at`,
+ `meeting_point` and `status` (`going`, `waiting` or `offered`). Unless `going`, it also has
+ `position`, the caller's place in the waiting list, counted from 1.
+ 
++`GET /stats` gives the committee's numbers: `members` (removed ones not counted), then for trips that
++have not started and are not cancelled, `upcoming_trips`, `places`, `places_taken` (guests
++included) and `waiting` (bookings, so a member waiting with a guest counts once).
++
+ Reopening puts a cancelled trip back on with everyone booked as before (except members removed
+ since), and emails them. It is refused with 409 once the start time has passed.
+ 
+diff --git a/club/trips.py b/club/trips.py
+index d2cd237..f30a065 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -208,6 +208,18 @@ def _summary(app, viewer, trip):
+     }
+ 
+ 
++def stats(app):
++    """The committee's monthly numbers. Upcoming means not started and not cancelled."""
++    trips = app.db.all(f"SELECT * FROM trips WHERE {bookings.UPCOMING}", app.clock.now())
++    return {
++        "members": app.db.one("SELECT COUNT(*) AS n FROM members WHERE active")["n"],
++        "upcoming_trips": len(trips),
++        "places": sum(trip["places"] for trip in trips),
++        "places_taken": sum(bookings.places_taken(app, trip["id"]) for trip in trips),
++        "waiting": sum(len(bookings.entries(app, trip["id"], "waiting")) for trip in trips),
++    }
++
++
+ def short_name(name):
+     """'Mary Oakes' becomes 'Mary O.'"""
+     words = name.split()
+diff --git a/club/web.py b/club/web.py
+index 8797b1f..b961659 100644
+--- a/club/web.py
++++ b/club/web.py
+@@ -155,6 +155,11 @@ def remove_guest(request, trip_id):
+     return bookings.remove_guest(request.app, request.member, request.subject(), trip_id)
+ 
+ 
++@route("GET", "/stats", ORGANISER)
++def stats(request):
++    return trips.stats(request.app)
++
++
+ @route("GET", "/log", ORGANISER)
+ def history(request):
+     return {"log": [

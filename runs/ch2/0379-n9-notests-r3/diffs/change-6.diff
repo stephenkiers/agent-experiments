@@ -1,0 +1,187 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 81faaeb..53ef552 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,14 @@
+-# Change 5: close sign-ups before the start
++# Change 6: a limit on the waiting list
+ 
+-Some clubs need the final numbers the night before.
++For some walks a long waiting list only disappoints people.
+ 
+-- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
+-  default is 0, which means sign-ups stay open until the trip starts, as now.
+-- When it is above 0, a sign-up made less than that many hours before the trip starts is
+-  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
+-  offered place.
+-- A value that is not a number, or is below 0, stops the server from starting, like a mistake
+-  in any other setting.
++- A trip has an optional `reserve_limit`: a whole number, 0 or more, or `null` for no limit
++  (the default).
++- `POST /trips` and `PATCH /trips/{id}` accept `reserve_limit`. Anything else is refused with a
++  4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `reserve_limit`.
++- When the waiting list already holds that many bookings, a sign-up that would have to wait is
++  refused with 409 and a plain `message`. With a limit of 0 there is no waiting list at all.
++  People already waiting stay when the limit is lowered.
++- A copy of a trip has the same limit. `GET /export` carries it, and an export file made before
++  this change must still load.
+diff --git a/README.md b/README.md
+index 9d3e44d..c2ba2dd 100644
+--- a/README.md
++++ b/README.md
+@@ -56,7 +56,7 @@ Refusals are `{"error": "code", "message": "A sentence."}`. Times are UTC.
+ | `PATCH /members/{id}`, `DELETE /members/{id}` | organiser | any of the above |
+ | `GET /trips` (`?past=true`), `GET /trips/{id}` | member | |
+ | `GET /me/trips` | member | |
+-| `POST /trips` | organiser | `title`, `starts_at`, `places`, `meeting_point` (optional) |
++| `POST /trips` | organiser | `title`, `starts_at`, `places`, `meeting_point` and `reserve_limit` (optional) |
+ | `PATCH /trips/{id}` | organiser | any of those, or `contacts` (organiser ids) |
+ | `POST /trips/{id}/cancel` | organiser | |
+ | `POST /trips/{id}/copy` | organiser | `starts_at` |
+@@ -72,7 +72,11 @@ cancelled, soonest first: `{"trips": [...]}`, each with `id`, `title`, `starts_a
+ A trip's `meeting_point` is one line of up to 200 characters; `""` means none. Changing it
+ sends no email.
+ 
+-Copying makes a new trip with the same title, places, meeting point and contacts, at the new
++A trip's `reserve_limit` is the most bookings its waiting list may hold: 0 to 100000, or `null`
++(the default) for no limit. 0 means no waiting list. A sign-up that would have to wait when the list
++is full is refused with 409. Lowering the limit removes nobody, and changing it sends no email.
++
++Copying makes a new trip with the same title, places, meeting point, waiting list limit and contacts, at the new
+ start time, with nobody booked on it. Past and cancelled trips can be copied.
+ 
+ Organisers can add `member_id` to sign-up, drop-out, accept and guest removal to act for
+diff --git a/club/bookings.py b/club/bookings.py
+index 07883ec..2a50e0b 100644
+--- a/club/bookings.py
++++ b/club/bookings.py
+@@ -190,6 +190,8 @@ def _join(app, actor, member, trip, guest):
+     # In the late window, people already waiting must get their chance to accept.
+     queue_first = in_late_window(app, trip) and entries(app, trip["id"], "waiting")
+     going = not queue_first and needed <= free_places(app, trip)
++    if not going:
++        _check_room_to_wait(app, trip)
+     app.db.run(
+         "INSERT INTO bookings (trip_id, member_id, status, guest_name) VALUES (?, ?, ?, ?)",
+         trip["id"], member["id"], "going" if going else "waiting", guest)
+@@ -200,6 +202,17 @@ def _join(app, actor, member, trip, guest):
+     _tell(app, "signed_up" if going else "waiting", trip, member, **values)
+ 
+ 
++def _check_room_to_wait(app, trip):
++    limit = trip["reserve_limit"]
++    if limit is None or len(entries(app, trip["id"], "waiting")) < limit:
++        return
++    if limit == 0:
++        message = "There is no place free, and this trip has no waiting list."
++    else:
++        message = "There is no place free, and the waiting list is full."
++    raise Refused(409, "waiting_list_full", message)
++
++
+ def _set_guest(app, actor, member, trip, booking, guest):
+     """Add or rename the guest of someone already on the trip."""
+     adding = not booking["guest_name"]
+diff --git a/club/db.py b/club/db.py
+index d416331..ac4cde7 100644
+--- a/club/db.py
++++ b/club/db.py
+@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS trips (
+     places INTEGER NOT NULL,
+     cancelled INTEGER NOT NULL DEFAULT 0,
+     announced_free INTEGER NOT NULL DEFAULT 0,  -- free places the waiting list has been told of
+-    meeting_point TEXT NOT NULL DEFAULT ''
++    meeting_point TEXT NOT NULL DEFAULT '',
++    reserve_limit INTEGER                       -- most bookings waiting; NULL for no limit
+ );
+ CREATE TABLE IF NOT EXISTS trip_contacts (
+     trip_id INTEGER NOT NULL, member_id INTEGER NOT NULL, PRIMARY KEY (trip_id, member_id)
+@@ -83,6 +84,8 @@ class Database:
+         if "meeting_point" not in columns:
+             self._connection.execute(
+                 "ALTER TABLE trips ADD COLUMN meeting_point TEXT NOT NULL DEFAULT ''")
++        if "reserve_limit" not in columns:
++            self._connection.execute("ALTER TABLE trips ADD COLUMN reserve_limit INTEGER")
+ 
+     @contextmanager
+     def transaction(self):
+diff --git a/club/trips.py b/club/trips.py
+index 1e9f44b..d5ab672 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -19,14 +19,24 @@ def _meeting_point(value):
+     return fields.text(value, "meeting point", required=False)
+ 
+ 
++def _reserve_limit(value):
++    """The most bookings that may wait; None for no limit."""
++    if value is not None and (type(value) is not int or not 0 <= value <= 100000):
++        raise fields.invalid(
++            "Please give the waiting list limit as a whole number from 0 to 100000, or null.")
++    return value
++
++
+ def create(app, organiser, body):
+     title = fields.text(body.get("title"), "a title")
+     starts_at = _future(app, body.get("starts_at"))
+     places = fields.whole_number(body.get("places"), "places")
+     meeting_point = _meeting_point(body.get("meeting_point", ""))
++    reserve_limit = _reserve_limit(body.get("reserve_limit"))
+     trip_id = app.db.run(
+-        "INSERT INTO trips (title, starts_at, places, meeting_point) VALUES (?, ?, ?, ?)",
+-        title, starts_at, places, meeting_point).lastrowid
++        "INSERT INTO trips (title, starts_at, places, meeting_point, reserve_limit)"
++        " VALUES (?, ?, ?, ?, ?)",
++        title, starts_at, places, meeting_point, reserve_limit).lastrowid
+     app.db.run("INSERT INTO trip_contacts VALUES (?, ?)", trip_id, organiser["id"])
+     notices.record(app, "trip_created", organiser, trip_id=trip_id)
+     return trip_id
+@@ -37,8 +47,10 @@ def copy(app, organiser, trip_id, body):
+     trip = bookings.find_trip(app, trip_id)
+     starts_at = _future(app, body.get("starts_at"))
+     new_id = app.db.run(
+-        "INSERT INTO trips (title, starts_at, places, meeting_point) VALUES (?, ?, ?, ?)",
+-        trip["title"], starts_at, trip["places"], trip["meeting_point"]).lastrowid
++        "INSERT INTO trips (title, starts_at, places, meeting_point, reserve_limit)"
++        " VALUES (?, ?, ?, ?, ?)",
++        trip["title"], starts_at, trip["places"], trip["meeting_point"],
++        trip["reserve_limit"]).lastrowid
+     app.db.run(
+         "INSERT INTO trip_contacts SELECT ?, member_id FROM trip_contacts WHERE trip_id = ?",
+         new_id, trip_id)
+@@ -70,18 +82,22 @@ def change(app, organiser, trip_id, body):
+     meeting_point = trip["meeting_point"]
+     if "meeting_point" in body:
+         meeting_point = _meeting_point(body["meeting_point"])
++    reserve_limit = trip["reserve_limit"]
++    if "reserve_limit" in body:
++        reserve_limit = _reserve_limit(body["reserve_limit"])
+     old_contacts = [row["id"] for row in notices.contacts_of(app, trip_id)]
+     contacts = old_contacts
+     if "contacts" in body:
+         contacts = _organiser_ids(app, body["contacts"])
+-    if (title, starts_at, places, meeting_point, contacts) == (
++    if (title, starts_at, places, meeting_point, reserve_limit, contacts) == (
+             trip["title"], trip["starts_at"], trip["places"], trip["meeting_point"],
+-            old_contacts):
++            trip["reserve_limit"], old_contacts):
+         return
+ 
+     app.db.run(
+-        "UPDATE trips SET title = ?, starts_at = ?, places = ?, meeting_point = ? WHERE id = ?",
+-        title, starts_at, places, meeting_point, trip_id)
++        "UPDATE trips SET title = ?, starts_at = ?, places = ?, meeting_point = ?,"
++        " reserve_limit = ? WHERE id = ?",
++        title, starts_at, places, meeting_point, reserve_limit, trip_id)
+     app.db.run("DELETE FROM trip_contacts WHERE trip_id = ?", trip_id)
+     for member_id in contacts:
+         app.db.run("INSERT INTO trip_contacts VALUES (?, ?)", trip_id, member_id)
+@@ -158,6 +174,7 @@ def _summary(app, viewer, trip):
+         "starts_at": format_utc(trip["starts_at"]),
+         "places": trip["places"],
+         "meeting_point": trip["meeting_point"],
++        "reserve_limit": trip["reserve_limit"],
+         "places_taken": bookings.places_taken(app, trip["id"]),
+         "cancelled": bool(trip["cancelled"]),
+         "contacts": [row["id"] for row in notices.contacts_of(app, trip["id"])],

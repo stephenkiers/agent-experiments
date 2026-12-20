@@ -1,0 +1,88 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index c0f33f1..81faaeb 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,11 @@
+-# Change 4: correct a member's details
++# Change 5: close sign-ups before the start
+ 
+-People change phone and email address. Today the only way is to remove and add them again.
++Some clubs need the final numbers the night before.
+ 
+-- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
+-- Each value is checked as it is when a member is added. An email address that another member
+-  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
+-  plain `message`. A member may keep their own address, written differently.
+-- A member who does not exist, or has been removed, answers 404.
+-- After a change of address, login links go to the new address and the old address can no
+-  longer be used to log in. The member's bookings stay as they are.
++- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
++  default is 0, which means sign-ups stay open until the trip starts, as now.
++- When it is above 0, a sign-up made less than that many hours before the trip starts is
++  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
++  offered place.
++- A value that is not a number, or is below 0, stops the server from starting, like a mistake
++  in any other setting.
+diff --git a/README.md b/README.md
+index 090462b..9d3e44d 100644
+--- a/README.md
++++ b/README.md
+@@ -19,6 +19,7 @@ Created on first start. Restart after changing it. A mistake stops the server wi
+ | `club_contact` | empty (first organiser) | where replies go when a trip has no contacts |
+ | `late_window_hours` | 24 | free places are offered, not handed out, this close to a trip |
+ | `reminder_days`, `reminder_hour` | 2, 9 | when the reminder goes, in club time |
++| `signup_closes_hours` | 0 | no new sign-ups or added guests this close to a trip, organisers included; 0 means open until the start |
+ | `guest_limit` | 1 | guests per member per trip (0 or 1) |
+ | `login_link_days`, `session_days` | 7, 90 | how long links and logins last |
+ | `login_links_per_hour` | 3 | per email address |
+diff --git a/club/bookings.py b/club/bookings.py
+index 33520f6..07883ec 100644
+--- a/club/bookings.py
++++ b/club/bookings.py
+@@ -59,6 +59,12 @@ def in_late_window(app, trip):
+     return trip["starts_at"] - hours * 3600 <= app.clock.now() < trip["starts_at"]
+ 
+ 
++def signups_closed(app, trip):
++    """True once it is too late to add anyone. 0 hours means open until the start."""
++    hours = app.settings.signup_closes_hours
++    return hours > 0 and trip["starts_at"] - app.clock.now() < hours * 3600
++
++
+ def offer_open(app, trip):
+     return not trip["cancelled"] and in_late_window(app, trip) and free_places(app, trip) > 0
+ 
+@@ -167,6 +173,10 @@ def sign_up(app, actor, member, trip_id, guest_name):
+     if guest and not app.settings.guest_limit:
+         raise Refused(409, "guests_not_allowed", "Guests cannot be brought on trips.")
+     booking = booking_of(app, trip_id, member["id"])
++    # A new booking or an extra guest changes the numbers; a repeat or a renamed guest does not.
++    adds_someone = booking is None or (guest and not booking["guest_name"])
++    if adds_someone and signups_closed(app, trip):
++        raise Refused(409, "signups_closed", "Sign-ups for this trip have closed.")
+     if booking is None:
+         _join(app, actor, member, trip, guest)
+     elif guest and guest != booking["guest_name"]:
+diff --git a/club/settings.py b/club/settings.py
+index 0faf6a7..9439dd1 100644
+--- a/club/settings.py
++++ b/club/settings.py
+@@ -37,6 +37,7 @@ class Settings:
+     login_links_per_hour: int = 3
+     mail_retry_minutes: int = 5
+     mail_retry_hours: int = 24
++    signup_closes_hours: float = 0
+ 
+     @property
+     def zone(self):
+@@ -62,6 +63,10 @@ class Settings:
+         for name, (low, high) in LIMITS.items():
+             if name in values and not (type(values[name]) is int and low <= values[name] <= high):
+                 raise StartupError(f"{path}: {name} must be a whole number from {low} to {high}.")
++        closes = values.get("signup_closes_hours", 0)
++        # type() keeps out true and false; the range keeps out NaN and Infinity.
++        if not (type(closes) in (int, float) and 0 <= closes < float("inf")):
++            raise StartupError(f"{path}: signup_closes_hours must be a number, 0 or more.")
+         for name in ("timezone", "club_contact"):
+             if name in values and not isinstance(values[name], str):
+                 raise StartupError(f"{path}: {name} must be text.")
