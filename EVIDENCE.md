@@ -508,6 +508,7 @@ single tickets ran ($21.51 of $80; one floor, one ceiling and three planned buil
 new-domain decisions: request only 6, full record 40, planned 26.0. By domain: `cabins` 10.7 of 14 (8, 11, 13),
 `meals` 6.7 of 13 (6, 7, 7), `budget` 8.7 of 13 (10, 8, 8). The full-record builds matched everything, so the
 fixed checks can be reached. Planned misses were not read one by one for check flaws.
+Why both ticket-size runs stopped, and a proposal for a third, is in `GATE-ANALYSIS.md`.
 
 ## Flaw search in the meals and budget checks (MB1, stopped)
 
