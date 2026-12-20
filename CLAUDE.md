@@ -20,6 +20,9 @@ It is pushed to a public GitHub repository. Before every commit:
 
 - No home paths (`/Users/...`); write `~` or `Path.home()`. No account names, email addresses or
   private project names. Strip them from logs, tracebacks and session records before they are added.
+  One exception, decided by the owner on 2026-12-20: **Lotl**, the owner's own product, may be named
+  (for example "measured on Lotl's check"). Its test names, issue numbers, paths, code and logs
+  still stay out.
 - `private/` is gitignored on purpose (spend ledgers, raw logs, scrub terms). Don't copy anything
   out of it into a tracked file.
 - `*.local.md` files are local notes and are not committed.

@@ -28,6 +28,10 @@ Give it the spec's path, the private note's path if the spec says `private: yes`
   out as written, do not improvise a different test: write down why and report `stopped`.
 - Set `BENCH_EXP=<id>` and `BENCH_CAP=<cap_usd>` for every model call, so the harness's ledger
   refuses to pass the cap. Hold a session's full limit against the cap while it runs.
+- Record the environment before the first run (standing rule 9): run
+  `experiments/devtools-exemption-speed/layers/env.py` into the results folder, and for a timed test
+  start `sampler.py run` there for the whole test. Put the Mac and macOS version at the top of the
+  results file.
 - Before the first run, copy the spec's predictions into the results file unchanged. Add your own
   only if marked as the runner's.
 - Reuse the harness under `harness/` where the spec's runner notes point. Harness you write goes in

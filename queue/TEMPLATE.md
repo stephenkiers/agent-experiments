@@ -43,6 +43,11 @@ Written by the author before queueing. Numbered, each one checkable.
 
 When the runner stops early and files what it has.
 
+## Environment
+
+What is recorded at the start of each run (standing rule 9): Mac, macOS build, XProtect, tool and
+model versions. For timed tests, the load sampler runs for the whole test.
+
 ## Evidence
 
 The results file, the run folders, and whether anything goes in `EVIDENCE.md`.

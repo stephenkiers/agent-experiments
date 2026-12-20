@@ -7,6 +7,14 @@ macOS scans each newly written executable the first time it runs. An app added u
 Security, Developer Tools, skips that scan for the processes it starts. Check gates for agent work
 write and run many new scripts and binaries, so the scan could be a real cost.
 
+"The private app" below is Lotl. Its check gate is the suite measured here; its code, test names and logs
+stay private.
+
+**2026-12-20: layered harness.** A probe of the scan itself, a pinned public suite (tokio) and a slot for
+your own suite, with the Mac, macOS build, XProtect version and load recorded for every run. See
+[`layers/`](layers/README.md): [results](layers/RESULTS.md), [every earlier run and its
+confounders](layers/PAST-RUNS.md), and [prior art](layers/PRIOR-ART.md).
+
 ## Hypothesis and decision rule
 
 - **Hypothesis:** the first-run scan slows our process-heavy checks.

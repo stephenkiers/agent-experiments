@@ -50,7 +50,9 @@ A spec is not edited once its test has started. A change after that is a new tes
 
 This repository is public. A test that uses a private repository or a person's own replies still
 gets a public spec, written neutrally: "a private project", no repository name, no issue numbers,
-no personal paths, no code. What a runner needs beyond that (which repository, where the materials
+no personal paths, no code. The one exception is the name **Lotl**, the owner's own product, which
+may appear (owner's decision, 2026-12-20); its test names, issue numbers, paths and code may not.
+What a runner needs beyond that (which repository, where the materials
 are) goes in a note of the same id in the private folder, which is not in git:
 `private/queue/<id>.md` under the main checkout, or `$BENCH_PRIVATE_DIR/<id>.md`.
 
@@ -68,6 +70,13 @@ dollars) come back into this repository.
 6. A test that is dropped or stopped gets a written reason. Runs are never deleted.
 7. An arm designed after seeing results is flagged as such.
 8. A result that looks far out is rerun on a later day before it is believed.
+9. Record the environment of every run, at its start, next to its results: the Mac (model, chip,
+   cores, memory), the macOS version and build, the XProtect version, SIP, power, load, and the
+   versions of every tool the test uses (Claude Code, models, compilers, runtimes). For tests that
+   time anything, also run a load sampler for the whole run, so other work on the machine and any
+   sleep show up next to the numbers. `experiments/devtools-exemption-speed/layers/env.py` and
+   `sampler.py` do both; `analysis/environment/` holds the same record for older rounds. Results
+   name the Mac and macOS version at the top, not in a footnote.
 
 ## State
 
