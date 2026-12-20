@@ -1,0 +1,223 @@
+diff --git a/club/cabins.py b/club/cabins.py
+index c02cb9b..134b59e 100644
+--- a/club/cabins.py
++++ b/club/cabins.py
+@@ -245,22 +245,49 @@ def _make_room_for(trip: Trip, room: Room, unit: Unit, units: list[Unit], needs:
+     return False
+ 
+ 
++def guest_joined(trip: Trip, member_id: int) -> None:
++    """A seated member has brought a guest (K14). If their room is now over capacity, only their own
++    booking gives up its bed, so nobody else is moved; `arrange` then seats it again if a room has two
++    free beds, and otherwise leaves it unplaced."""
++    room = room_named(trip, trip.seating.get(member_id))
++    if room is None or beds_taken(trip, room.name) <= room.beds:
++        return
++    for unit in units_of(trip):
++        if member_id in unit.members:
++            _unseat(trip, unit)
++
++
+ def _seat_the_rest(trip: Trip, record: ClubRecord, settings: ClubSettings, units: list[Unit],
+                    prefer: dict[int, str]) -> None:
+     needs = set(trip.accessible_needs)
+     for unit in units:
+         if _room_of(trip, unit) is not None or _pin_of(trip, unit) is not None:
+             continue  # a pinned unit that cannot be given its room stays without one, for the organiser
+-        rooms = [room for room in trip.rooms if room.accessible] if needs.intersection(unit.members) \
++        mates = mutual_mates(trip, record, unit.members)
++        # Mutual mates still to be seated go in with this unit, if one room holds them all (K1).
++        joined = [other for other in units
++                  if other is not unit and _room_of(trip, other) is None and _pin_of(trip, other) is None
++                  and mates.intersection(other.members)]
++        group = unit
++        if joined:
++            group = Unit(sorted([booking for part in [unit, *joined] for booking in part.bookings],
++                                key=lambda booking: booking.order))
++        rooms = [room for room in trip.rooms if room.accessible] if needs.intersection(group.members) \
+             else list(trip.rooms)
+-        mate_rooms = {trip.seating[mate] for mate in mutual_mates(trip, record, unit.members)
+-                      if mate in trip.seating}
+         spot = None
+         preferred = room_named(trip, prefer.get(unit.order))
+         if preferred is not None and preferred in rooms and _fits(trip, preferred, unit):
+             spot = preferred
+-        if spot is None:
+-            spot = _best_room(trip, [room for room in rooms if room.name in mate_rooms], unit, settings)
++        if spot is not None:
++            _seat(trip, unit, spot.name)
++            continue
++        if joined:
++            spot = _best_room(trip, rooms, group, settings)
++            if spot is not None:
++                _seat(trip, group, spot.name)
++                continue
++        mate_rooms = {trip.seating[mate] for mate in mates if mate in trip.seating}
++        spot = _best_room(trip, [room for room in rooms if room.name in mate_rooms], unit, settings)
+         if spot is None:
+             spot = _best_room(trip, rooms, unit, settings)
+         if spot is not None:
+@@ -361,25 +388,28 @@ def set_requests(trip: Trip, record: ClubRecord, member_id: int, body: dict, max
+     if "with" not in body and "accessible" not in body:
+         raise bad_request("Please say who you would like to share with, or whether you need an accessible room.",
+                           "bunkmates_required")
++    # Every field is checked before anything is changed, so a refused call changes nothing.
++    needs = checks.yes_or_no(body, "accessible", "accessible need") if "accessible" in body else None
++    addresses: list[str] | None = None
+     if "with" in body:
+         raw = body["with"]
+         if not isinstance(raw, list) or any(not isinstance(address, str) for address in raw):
+             raise bad_request("The people to share with must be a list of email addresses.", "with_bad")
+         own = record.member(member_id)
+         own_address = own.email.strip().lower() if own else ""
+-        addresses: list[str] = []
++        addresses = []
+         for address in raw:
+             address = address.strip().lower()
+             if address and address != own_address and address not in addresses:
+                 addresses.append(address)
+         if len(addresses) > max_bunkmates:
+             raise bad_request(f"You can name at most {max_bunkmates} people to share with.", "too_many_bunkmates")
++    if addresses is not None:
+         if addresses:
+             trip.bunk_requests[member_id] = addresses
+         else:
+             trip.bunk_requests.pop(member_id, None)
+-    if "accessible" in body:
+-        needs = checks.yes_or_no(body, "accessible", "accessible need")
++    if needs is not None:
+         if needs and member_id not in trip.accessible_needs:
+             trip.accessible_needs.append(member_id)
+         if not needs and member_id in trip.accessible_needs:
+@@ -388,8 +418,10 @@ def set_requests(trip: Trip, record: ClubRecord, member_id: int, body: dict, max
+ 
+ def place_by_hand(trip: Trip, member_id: int, room_name: str | None) -> None:
+     """An organiser puts someone in a room (K7), or lifts a placement by hand with no room given."""
+-    if room_name is None:
+-        trip.pins.pop(member_id, None)
++    if room_name is None:  # lifting applies to the whole group, as placing did (K12)
++        unit = next((unit for unit in units_of(trip) if member_id in unit.members), None)
++        for other in (unit.members if unit else [member_id]):
++            trip.pins.pop(other, None)
+         return
+     room = room_named(trip, room_name)
+     if room is None:
+diff --git a/club/desk_meals.py b/club/desk_meals.py
+index da05a66..d8a96d7 100644
+--- a/club/desk_meals.py
++++ b/club/desk_meals.py
+@@ -129,8 +129,10 @@ class MealsDesk:
+ 
+     def shopping_list(self, caller, trip_id: int) -> dict:
+         with self._work() as places:
+-            self._who(places, caller)
++            asker = self._who(places, caller)
+             trip = self._trip(trip_id)
++            if not _may_shop(trip, asker.id, asker.organiser):
++                raise Refusal(403, "Only an organiser or a shopper can see the shopping list.", "not_a_shopper")
+             lines = meals.shopping_lines(trip, self.record, self.settings)
+             return {"items": meals.shopping_items(lines, self.settings), "shopped": trip.shopped,
+                     "top_up": meals.top_up(trip, lines, self.settings)}
+diff --git a/club/meals.py b/club/meals.py
+index b27b2d8..d66811c 100644
+--- a/club/meals.py
++++ b/club/meals.py
+@@ -195,9 +195,12 @@ def print_fields(trip: Trip, lines: dict[str, ShoppingLine], settings: ClubSetti
+ # ----- cooks and shoppers ---------------------------------------------------------------------------
+ 
+ def let_go(trip: Trip, member_id: int, record: ClubRecord, notices: list[Notice]) -> None:
+-    """Someone stops going: they lose any cook or shopper role, and the contacts are told once per meal."""
++    """Someone stops going: they lose any cook or shopper role, and the contacts are told once per meal.
++    Any step-out from a meal is cleared too, so a later sign-up starts as eating everything."""
+     contacts = contact_ids(trip, record)
+     for meal in trip.meals:
++        while member_id in meal.skips:
++            meal.skips.remove(member_id)
+         roles = []
+         if meal.cook == member_id:
+             roles.append("cook")
+diff --git a/club/money.py b/club/money.py
+index 6cb7d25..9a44b48 100644
+--- a/club/money.py
++++ b/club/money.py
+@@ -24,7 +24,6 @@ from .settings import StartupProblem
+ # An amount as a person types it: an optional currency sign, whole pounds, an optional point or
+ # comma with one or two decimals, and an optional currency sign at the end. Nothing else.
+ AMOUNT = re.compile(r"^\s*([£€$])?\s*(\d+)(?:[.,](\d{1,2}))?\s*([£€$])?\s*$")
+-EXHAUSTIVE_LIMIT = 14  # beyond this many people, only pairs are looked for as zero-sum groups
+ 
+ 
+ def read_amount(value: object) -> int:
+@@ -67,28 +66,45 @@ def split(amount_pence: int, member_ids: list[int]) -> list[int]:
+ def plan(balances: list[dict]) -> list[dict]:
+     """The payments that clear the balances, with as few as can be managed.
+ 
+-    Groups of people whose balances cancel out among themselves are settled first, each within its
+-    own group, so a group of k people needs at most k - 1 payments. Whatever is left is settled
+-    largest-first.
++    The people are split into as many groups as possible whose balances cancel out among themselves
++    (an exact search). Each group of k people then needs at most k - 1 payments. Anyone left over
++    (only if the balances do not add to zero) is settled as one more group.
+     """
+     remaining = {item["member_id"]: item["balance_pence"] for item in balances if item["balance_pence"]}
+     payments: list[dict] = []
+-    while remaining:
+-        group = _smallest_zero_sum_group(remaining)
++    covered: set[int] = set()
++    for group in _most_zero_sum_groups(remaining):
+         payments.extend(_settle_group({member: remaining[member] for member in group}))
+-        for member in group:
+-            del remaining[member]
++        covered.update(group)
++    leftover = {member: amount for member, amount in remaining.items() if member not in covered}
++    if leftover:
++        payments.extend(_settle_group(leftover))
+     return payments
+ 
+ 
+-def _smallest_zero_sum_group(balances: dict[int, int]) -> list[int]:
+-    members = list(balances)
+-    largest = len(members) if len(members) <= EXHAUSTIVE_LIMIT else 2
+-    for size in range(2, largest + 1):
+-        for group in itertools.combinations(members, size):
+-            if sum(balances[member] for member in group) == 0:
+-                return list(group)
+-    return members
++def _most_zero_sum_groups(balances: dict[int, int]) -> tuple[tuple[int, ...], ...]:
++    """The largest number of disjoint groups, each with balances summing to zero."""
++    return _best_split(tuple(sorted(balances)), balances, {})
++
++
++def _best_split(ids: tuple[int, ...], balances: dict[int, int],
++                memo: dict[tuple[int, ...], tuple[tuple[int, ...], ...]]) -> tuple[tuple[int, ...], ...]:
++    if ids in memo:
++        return memo[ids]
++    best: tuple[tuple[int, ...], ...] = ()
++    if ids:
++        first, rest = ids[0], ids[1:]
++        best = _best_split(rest, balances, memo)  # the first person is in no group
++        for size in range(1, len(rest) + 1):
++            for chosen in itertools.combinations(rest, size):
++                if balances[first] + sum(balances[member] for member in chosen) != 0:
++                    continue
++                left = tuple(member for member in rest if member not in chosen)
++                candidate = ((first, *chosen),) + _best_split(left, balances, memo)
++                if len(candidate) > len(best):
++                    best = candidate
++    memo[ids] = best
++    return best
+ 
+ 
+ def _settle_group(balances: dict[int, int]) -> list[dict]:
+diff --git a/club/places.py b/club/places.py
+index 6eda6e8..2daea14 100644
+--- a/club/places.py
++++ b/club/places.py
+@@ -106,6 +106,7 @@ class TripPlaces:
+             raise Refusal(409, "There is no free place for a guest on this trip, so your booking is unchanged.",
+                           "no_place_for_guest")
+         booking.guest_name = guest_name
++        cabins.guest_joined(trip, booking.member_id)
+ 
+     def _places_open_to_newcomers(self, trip: Trip) -> int:
+         """Free places belong to the people already waiting, and to any open offer."""
