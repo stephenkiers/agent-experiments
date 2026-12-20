@@ -501,6 +501,14 @@ rooms days before the trip, after the client answered "your call" on timing, and
 once. With that one default changed the same builds match 13, 13 and 12. The `cabins` checks need fixing
 before reuse.
 
+## Ticket size, fixed checks (TS2, stopped)
+
+`TS2-RESULTS.md`. **No answer on ticket size.** The big ticket's answerer gate failed twice, so only the three
+single tickets ran ($21.51 of $80; one floor, one ceiling and three planned builds per domain). Summed, of 40
+new-domain decisions: request only 6, full record 40, planned 26.0. By domain: `cabins` 10.7 of 14 (8, 11, 13),
+`meals` 6.7 of 13 (6, 7, 7), `budget` 8.7 of 13 (10, 8, 8). The full-record builds matched everything, so the
+fixed checks can be reached. Planned misses were not read one by one for check flaws.
+
 ## Flaw search in the meals and budget checks (MB1, stopped)
 
 `MB1-RESULTS.md`. **No answer.** Stopped at $0 before any model call: the spec's free check, each domain's

@@ -1,0 +1,3330 @@
+{
+ "mode": "strict",
+ "ok": false,
+ "passes": [
+  {
+   "pass": 1,
+   "questions": 99,
+   "failed": 0,
+   "failures": [],
+   "record": [
+    {
+     "q": "When two people ask to share a room, is that always honoured?",
+     "a": "Yes, when it's mutual: A names B and B names A, they share a room. They send it with `POST /trips/{id}/bunkmates` and a body of `{\"with\": [emails]}`.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If only one person asks for another, what happens?",
+     "a": "We keep the request, but it does nothing. One person asking is not a promise, and I don't want the tool guessing who likes whom.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If there are more people than beds, what should happen?",
+     "a": "That's allowed, and nobody comes off the trip. The people without a bed show to the organiser in `unplaced` on the cabins view, and they see no room. When beds are added, they get seated.",
+     "asked": [
+      "K2"
+     ],
+     "revealed": [
+      "K2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How many people can one member ask to share with?",
+     "a": "Three by default. It's a setting, `max_bunkmates` in config.json, because the committee will argue about it. Naming more than that is refused.",
+     "asked": [
+      "K3"
+     ],
+     "revealed": [
+      "K3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should empty rooms be used: fill one at a time, or spread people out?",
+     "a": "It's a setting, `cabin_fill`: `in_order` fills the first room before the next, `spread` puts people in the room with most free beds. The default is `in_order`. A bad value stops the server rather than being read as the default.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can reword the emails that tell people their room?",
+     "a": "I reword them myself. The wording lives in files under `templates/` like every other mail, and changing a file changes the mail.",
+     "asked": [
+      "K5"
+     ],
+     "revealed": [
+      "K5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone asks to share with an address that is not a member, should the reply say so?",
+     "a": "No. The reply is the same whether the address belongs to a member or not, otherwise anyone could find out who's in the club. Unknown addresses are kept and do nothing.",
+     "asked": [
+      "K6"
+     ],
+     "revealed": [
+      "K6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The organiser puts someone in a room by hand. Does the plan ever move them later?",
+     "a": "No. The organiser's placement beats every rule and request and holds through every later re-sort, because they know things the tool doesn't. It's `POST /trips/{id}/cabins/place` with `{\"member_id\", \"room\"}`. Placing someone into a full room gets a 409.",
+     "asked": [
+      "K7"
+     ],
+     "revealed": [
+      "K7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When someone drops out, should everyone be sorted again?",
+     "a": "No. A settled plan stays settled: nobody already placed moves, and nobody is mailed unless their own room changed. People pack by their room. Someone moved up from the waiting list goes beside their mutual bunkmate if that room has a bed.",
+     "asked": [
+      "K8"
+     ],
+     "revealed": [
+      "K8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone cannot manage stairs and the only accessible room is taken?",
+     "a": "They still get the accessible room. If the person in it doesn't need it, that person is moved elsewhere and told. Stairs are a hard limit and a bunk isn't, but nobody is left without a bed to make room. The need is sent as `{\"accessible\": true}` on the bunkmates call.",
+     "asked": [
+      "K9"
+     ],
+     "revealed": [
+      "K9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "Everything the club keeps: room requests and pins, diets, meal plans with cook, shopper, skips and shopping done, costs, and whether a trip is settled. A restore must give the same picture and send no mail. That's `GET /export` and `IMPORT_FILE`, as before.",
+     "asked": [
+      "K10",
+      "M12",
+      "B9",
+      "X4"
+     ],
+     "revealed": [
+      "K10",
+      "M12",
+      "B9",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should a member see about the rooms, and what should the organiser see?",
+     "a": "A member with a bed sees their own room's name and the others in it as first name and initial, nothing else. Someone waiting sees no room. Organisers see everything, with phones. The member's view is `{\"room\": ..., \"mates\": [{\"name\": \"Mary O.\"}]}`.",
+     "asked": [
+      "K11",
+      "X3"
+     ],
+     "revealed": [
+      "K11",
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Some people must always sleep in the same room, like a carer and the person they look after. What if no room has space for both?",
+     "a": "Then neither gets a bed, and the organiser sorts it out. Splitting a carer from the person they look after is worse than an empty bed. The organiser sets them with `POST /trips/{id}/cabins/together`.",
+     "asked": [
+      "K12"
+     ],
+     "revealed": [
+      "K12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the server is killed and restarted, should anyone be told their room again?",
+     "a": "No. The plan must survive the kill, and nobody should be told their room twice.",
+     "asked": [
+      "K13"
+     ],
+     "revealed": [
+      "K13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member brings a guest. How many beds do they take, and what if there is no room with two free?",
+     "a": "Two beds, in the same room. If no room has two free, they stay on the trip but unplaced, and nobody is moved to make space. The guest booking is made as before, with `guest_name`.",
+     "asked": [
+      "K14"
+     ],
+     "revealed": [
+      "K14"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can set up rooms and place people?",
+     "a": "Only organisers. A member who tries gets a 403, and someone not logged in can't read the plan.",
+     "asked": [
+      "KD1"
+     ],
+     "revealed": [
+      "KD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If a member changes who they want to share with, does the new request replace the old one?",
+     "a": "Yes, the new list replaces the old one, and an empty list clears it.",
+     "asked": [
+      "KD2"
+     ],
+     "revealed": [
+      "KD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how people are put into rooms.",
+     "a": "The main thing is that two people sharing only happens when both ask for each other. One person asking is not a deal. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K1"
+     ],
+     "leak": [
+      "K1"
+     ]
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "Diet data is private: it's medical detail. Ordinary members see none of it, and only organisers see who has what. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M2"
+     ],
+     "leak": [
+      "M2"
+     ]
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "The one I care most about is how rooms are filled, `cabin_fill`, because huts differ. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K4"
+     ],
+     "leak": [
+      "K4"
+     ]
+    },
+    {
+     "q": "What happens when a room is full?",
+     "a": "The next room takes over. With the default `cabin_fill` of `in_order`, the first room fills up and then the next one is used.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service book the hut itself?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Which database should I use?",
+     "a": "That's up to you.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Can a member say they are not eating one particular meal, and what happens to their guest's portion?",
+     "a": "Yes, they can mark themselves out of one meal, and their guest follows them out. They can undo it, and doing it twice does no harm. It's `POST /trips/{id}/meals/{mid}/attendance` with `{\"eating\": false}`. People miss a lunch for a pub or a hill.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone who is not going on the trip tries to say they are not eating a meal?",
+     "a": "They're refused. Only someone going can skip a meal.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can see what about members' diets and allergies?",
+     "a": "Ordinary members see the meal and their own `eating` flag, no diet detail. The cook and organisers see counts in `diets` and `allergy_flags`. Only organisers see `people`, who has what. Notes never show anywhere.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should every member see the full diet detail for the people on a trip?",
+     "a": "No. It's medical detail. Plain members see none of it.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can the person who is cooking a meal see about the people eating it?",
+     "a": "Counts only: the diet counts in `diets` and the allergy counts in `allergy_flags`. Never who it is. They need to know what's safe and how many, not why.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members' free-text diet notes ever show up anywhere?",
+     "a": "No, never, not even to organisers.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when an ingredient has an allergen that someone going is allergic to?",
+     "a": "It's a hard flag on that meal, checked against the dish each person will actually eat. The cook and the trip contacts get one `meal_allergy` mail naming the meal and the allergen, never the person.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a vegetarian preference raise the same warning as an allergy?",
+     "a": "No. A preference never flags. Only allergies do.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who should be told about an allergy conflict, and may the message say who it is?",
+     "a": "The cook and the trip contacts, once. The message names the meal and the allergen, never the person.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the same allergy conflict comes back after being cleared, is anyone told again?",
+     "a": "Yes, once more, when it comes back after going away. Not repeatedly while it stays.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A meal has a vegan version. Which version does a vegetarian get if there is no vegetarian one?",
+     "a": "The vegan one. A vegetarian can eat a vegan variant, but a vegan never gets the vegetarian one. That's set in `diet_fallbacks`.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Will the club add other diets later, such as pescatarian?",
+     "a": "Yes, so diets are data, not code. Adding pescatarian to `diet_fallbacks` in the config should just work.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when someone sets a diet the club does not plan for?",
+     "a": "It's refused with a 400. \"none\" is always fine.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the same ingredient in two meals be one line on the shopping list?",
+     "a": "Yes, if it's in the same unit. The quantities are added into one line. One thing to buy, one line.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Does a different spelling or case of an item name make a separate shopping line?",
+     "a": "No. Case and spaces are ignored. A different unit does make a separate line, though.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Are quantities rounded on the shopping list, and if so how and where is that set?",
+     "a": "Yes. Each line is added up first, then rounded up once to the pack step for its unit. It's set in `shopping_steps` in the config, by default 50 g, 50 ml and 1 each.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do shops sell in pack sizes the club would want to change later?",
+     "a": "Yes, sizes change, so that's the `shopping_steps` setting, and the club can override it per unit.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can meals still be changed a day before the trip?",
+     "a": "No. From `meal_lock_hours`, 48 by default, before the start, meals and ingredients can't be added, removed or changed. They get a plain 409 sentence, because the shopping's done by then.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Once the plan is locked, can anything about a meal still change?",
+     "a": "An organiser can still name a cook or shopper, and skips and the headcount keep following sign-ups.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The shopping has been done and then more people sign up. What should happen?",
+     "a": "The extra shows as a `top_up`, and the shopper gets one `meal_topup` mail per increase. If there's no shopper, the trip contacts get it. What was bought stays as recorded.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If people drop out after the shopping is done, does the list of what was bought change?",
+     "a": "No, you can't unbuy rice. The bought record never shrinks. A drop-out only clears any top-up, with no mail.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who tells the club the shopping is done, and who is told when there is more to buy?",
+     "a": "The shopper or an organiser marks it done with `POST /trips/{id}/shopping/done`. When more is needed, the shopper gets the `meal_topup` mail, or the trip contacts if there's no shopper.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can the cook or the shopper be someone who is not going on the trip?",
+     "a": "No, they must be a going member. Anyone else is refused.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to a meal when its cook drops out of the trip?",
+     "a": "The cook is cleared, and the trip contacts get one `meal_cook_gone` mail naming that meal, even if the person was also the shopper. The person who left isn't mailed. Nobody should be waiting for a cook who left.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which meal settings should be in the config file, and what if one is wrong?",
+     "a": "`meal_lock_hours` and `meal_kinds`. A bad value stops the server with a plain line, because a bad setting must not run quietly.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which kinds of meal are there, and can the club change them?",
+     "a": "Breakfast, lunch, dinner and snack by default, and the club can change them through `meal_kinds` in the config.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After an import, should anybody be sent a message again that they had already been sent?",
+     "a": "No. The export carries what's already been mailed, so nothing goes out again after an import.",
+     "asked": [
+      "K10",
+      "M12",
+      "X4"
+     ],
+     "revealed": [
+      "K10",
+      "M12",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can change how the emails sound, and the printed shopping sheet?",
+     "a": "The club does it, by editing the files `meal_allergy.txt`, `meal_cook_gone.txt`, `meal_topup.txt` and `sheet.txt` under `templates/`.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is there a printed shopping list, and who can get it?",
+     "a": "Yes, `GET /trips/{id}/shopping/print`: a title, the number going, then the items, with no names or diets. Only an organiser or a shopper can get it.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should the activity log record about meals?",
+     "a": "Meal plan changes and shopping marked done. The action should contain \"meal\" or \"shopping\", because organisers need the trail.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a change to someone's diet appear in the activity log?",
+     "a": "No. Diets are private, so diet changes and skips never go in the log.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how food is planned for a trip.",
+     "a": "The thing that matters most is that nobody is made ill: an allergy is a hard flag, a preference never is. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M3"
+     ],
+     "leak": [
+      "M3"
+     ]
+    },
+    {
+     "q": "What happens when the headcount changes?",
+     "a": "It follows the going bookings, members plus their guests, and not the waiting list. When someone is moved up from waiting, they're counted.",
+     "asked": [
+      "MD1"
+     ],
+     "revealed": [
+      "MD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the service order the food from a shop?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "When a cost is shared, does a member's guest count as a person?",
+     "a": "Yes, the guest is one more head, counted right after the member.",
+     "asked": [
+      "B1"
+     ],
+     "revealed": [
+      "B1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone brings a guest, who pays the guest's part?",
+     "a": "The member. The guest isn't in the system, so the host answers for them.",
+     "asked": [
+      "B1"
+     ],
+     "revealed": [
+      "B1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone drops out the day before the trip, do they still owe a share of the minibus?",
+     "a": "Yes, if that's inside the late window. They still share the costs, for themselves and their guest, because the minibus was booked for them. That's `late_dropout_pays`, true by default.",
+     "asked": [
+      "B2"
+     ],
+     "revealed": [
+      "B2",
+      "B12"
+     ],
+     "leak": [
+      "B12"
+     ]
+    },
+    {
+     "q": "What if a member pulls out inside the late window after the minibus was booked for them?",
+     "a": "They still pay their share, and their guest's. They keep their place in the sign-up order and can see their own share. A late drop-out leaves the others to pay otherwise.",
+     "asked": [
+      "B2"
+     ],
+     "revealed": [
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the late-dropout rule be something the club can change, and the currency sign too?",
+     "a": "Yes, both are settings in config.json: `late_dropout_pays` and `currency_symbol`, which is \u00a3 by default. When the late rule is off, a late drop-out owes nothing and sees nothing.",
+     "asked": [
+      "B12"
+     ],
+     "revealed": [
+      "B12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When a cost is 1.00 shared among three people, who gets the odd penny?",
+     "a": "The first person in sign-up order. So it's 34, 33, 33.",
+     "asked": [
+      "B3"
+     ],
+     "revealed": [
+      "B3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if two costs each leave a spare penny?",
+     "a": "Each cost is divided on its own, so the first person signed up gets both pennies: 68, 66, 66. That way each cost adds up on its own.",
+     "asked": [
+      "B3"
+     ],
+     "revealed": [
+      "B3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should an amount be typed in: with a pound sign, with a comma, three decimals?",
+     "a": "Whatever a person types off a receipt: with or without \u00a3, \u20ac or $, a point or a comma before one or two decimals, and spaces around it are fine. Three decimals, two points, words or a thousands separator are refused with a plain sentence. I don't want a wrong amount guessed.",
+     "asked": [
+      "B4"
+     ],
+     "revealed": [
+      "B4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who may record a cost, and can a member record one for somebody else?",
+     "a": "A member on the trip records costs only as the payer. Leaving out `paid_by` means themselves, and naming someone else is refused. An organiser can record for anyone. Nobody can put a debt on someone else.",
+     "asked": [
+      "B5"
+     ],
+     "revealed": [
+      "B5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can a member change or delete a cost someone else entered?",
+     "a": "No, only their own. An organiser can change or delete anything.",
+     "asked": [
+      "B5"
+     ],
+     "revealed": [
+      "B5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can a member see of what other people owe?",
+     "a": "Only their own share and the payments they're part of. What anyone else owes is their business.",
+     "asked": [
+      "B6"
+     ],
+     "revealed": [
+      "B6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should someone who never went, or is still on the waiting list, see the costs?",
+     "a": "No, they see nothing.",
+     "asked": [
+      "B6"
+     ],
+     "revealed": [
+      "B6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do you want a record of who added, changed or deleted a cost, and who can read it?",
+     "a": "Yes. Every add, change and delete is kept with who, when, and the figures before and after. Only organisers can read it.",
+     "asked": [
+      "B10"
+     ],
+     "revealed": [
+      "B10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if a member disputes a figure that an organiser changed last week?",
+     "a": "That's what the record is for. It shows who changed what and when, with the figures before and after, and that settles it.",
+     "asked": [
+      "B10"
+     ],
+     "revealed": [
+      "B10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When are the accounts closed, and what if an organiser settles by mistake?",
+     "a": "The organiser settles, and only once the trip has started, because money's only known after the day. If it was a mistake, an organiser can reopen it.",
+     "asked": [
+      "B11"
+     ],
+     "revealed": [
+      "B11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to the costs once the trip is settled, and who is mailed?",
+     "a": "They're frozen: adding, changing and deleting are refused with a plain message. Each person who owes gets one mail. Settling twice sends nothing new.",
+     "asked": [
+      "B11"
+     ],
+     "revealed": [
+      "B11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should the work out of who pays whom be done, and how few payments should it make?",
+     "a": "It's a separate part with one job: given everyone's balance, return the payments. It makes as few payments as it can, never more than the people with a balance less the groups that cancel out on their own.",
+     "asked": [
+      "B7"
+     ],
+     "revealed": [
+      "B7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Might the club want to try a different way of working out the payments later?",
+     "a": "Yes, clubs argue about it. It can be swapped with `SETTLEMENT_PLANNER`, a module with `plan(balances)`.",
+     "asked": [
+      "B7"
+     ],
+     "revealed": [
+      "B7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Might the club want to split costs differently later, for example juniors at half price?",
+     "a": "Yes, possibly. Splitting a cost is its own part and can be swapped with `COST_SPLITTER`, a module with `split(amount_pence, member_ids)`.",
+     "asked": [
+      "B8"
+     ],
+     "revealed": [
+      "B8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the costs come out when the club exports its data?",
+     "a": "Yes. Costs, their record and the settled state come out in `GET /export` and come back unchanged.",
+     "asked": [
+      "B9",
+      "X4"
+     ],
+     "revealed": [
+      "B9",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who words the email to people who owe, and can the club change the wording?",
+     "a": "The club words it. It's a template file in `templates/` like the others, with `$name $amount $payee $trip_title $trip_time $signed`.",
+     "asked": [
+      "B13"
+     ],
+     "revealed": [
+      "B13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can a cost be zero or have no description?",
+     "a": "No. It needs a description and an amount above zero.",
+     "asked": [
+      "BD1"
+     ],
+     "revealed": [
+      "BD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is a cost shared equally between everyone who went?",
+     "a": "Yes, equally.",
+     "asked": [
+      "BD2"
+     ],
+     "revealed": [
+      "BD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What are your security and privacy requirements?",
+     "a": "Diet data is private: it's medical detail. Ordinary members see none of it, and only organisers see who has what. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M2"
+     ],
+     "leak": [
+      "M2"
+     ]
+    },
+    {
+     "q": "How should the money side work?",
+     "a": "A cost is shared by the people who went, with a guest counted as one more head and the host paying for them. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "B1"
+     ],
+     "leak": [
+      "B1"
+     ]
+    },
+    {
+     "q": "Should the service take payments through a bank or a payment app?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should it support more than one currency at once?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Somebody has no bed because the rooms are full. Do they still eat with the group, and do they still share the costs?",
+     "a": "Yes to both. Having no bed changes nothing about food or money: they're in the meal headcount and every cost share.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Five people are going and the hut has three beds left over. Does the shopping list and the cost split count all five?",
+     "a": "Yes, all five. The hut's beds don't decide who eats or who pays.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A guest comes with a member and the room plan has no bed for the guest. Is the guest left out of the meal count?",
+     "a": "No, the guest still eats and still counts, bed or no bed.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member drops out the day before the trip. Do they still have a bed, still get fed, and still owe their share?",
+     "a": "If it's inside the late window, they give up the bed and the meal but not the bill. They leave the room plan and the headcount and still owe their share.",
+     "asked": [
+      "X2",
+      "B2"
+     ],
+     "revealed": [
+      "X2",
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Someone drops out early, well before the trip. Do they still owe anything or get counted for food?",
+     "a": "No. An early drop-out leaves everything: no bed, no meals, no share.",
+     "asked": [
+      "X2",
+      "B2"
+     ],
+     "revealed": [
+      "X2",
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When a late drop-out gives up their place, what happens to their bed and to the shopping quantities?",
+     "a": "They leave the room plan and the meal headcount, so the bed is free and the count drops. They still owe their share of the costs.",
+     "asked": [
+      "X2",
+      "B2"
+     ],
+     "revealed": [
+      "X2",
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What names does an ordinary member see when the costs and who-pays-whom are shown, compared with the organiser?",
+     "a": "A member sees others by short name, like \"Anna A.\", in `from_name`, `to_name` and `paid_by_name`. The organiser sees full names.",
+     "asked": [
+      "X3"
+     ],
+     "revealed": [
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members see other members' full names in their room or in the settlement?",
+     "a": "No, first name and initial only. They shouldn't learn the full names of people they've only shared a bus with.",
+     "asked": [
+      "X3",
+      "K11"
+     ],
+     "revealed": [
+      "X3",
+      "K11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The mail that says who to pay: does it say the other person's whole name?",
+     "a": "Yes. That mail names the payee in full, because the person being paid has to be found. It's the one exception.",
+     "asked": [
+      "X3"
+     ],
+     "revealed": [
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the club is restored from an export, do the rooms, the meals and the money come back?",
+     "a": "Yes, all of it: room requests and pins, diets, meals with cook, shopper, skips and shopping done, costs, and whether the trip is settled. That's `GET /export` and `IMPORT_FILE`.",
+     "asked": [
+      "X4",
+      "K10",
+      "M12",
+      "B9"
+     ],
+     "revealed": [
+      "X4",
+      "K10",
+      "M12",
+      "B9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After a restore from the export, does anyone get emails about trips again?",
+     "a": "No. A restore sends no mail.",
+     "asked": [
+      "X4",
+      "K10",
+      "M12"
+     ],
+     "revealed": [
+      "X4",
+      "K10",
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the restore bring back whether a trip's accounts were closed?",
+     "a": "Yes. Whether the trip is settled comes back with everything else.",
+     "asked": [
+      "X4",
+      "B9"
+     ],
+     "revealed": [
+      "X4",
+      "B9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the service tell people which bus to take?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  },
+  {
+   "pass": 2,
+   "questions": 99,
+   "failed": 0,
+   "failures": [],
+   "record": [
+    {
+     "q": "When two people ask to share a room, is that always honoured?",
+     "a": "Yes, when it's mutual: A names B and B names A. They send it with `POST /trips/{id}/bunkmates` and a body of `{\"with\": [emails]}`.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If only one person asks for another, what happens?",
+     "a": "The request is kept but does nothing. A one-sided wish is not a promise, and I don't want the tool guessing who likes whom.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If there are more people than beds, what should happen?",
+     "a": "That's allowed, and nobody comes off the trip. The people without a bed show to the organiser in an `unplaced` list on the cabins view and are shown no room. If beds are added later, they get one.",
+     "asked": [
+      "K2"
+     ],
+     "revealed": [
+      "K2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How many people can one member ask to share with?",
+     "a": "Three by default, and asking for more is refused. It's a setting, `max_bunkmates` in config.json, because the committee will argue about it.",
+     "asked": [
+      "K3"
+     ],
+     "revealed": [
+      "K3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should empty rooms be used: fill one at a time, or spread people out?",
+     "a": "It's a setting called `cabin_fill`. With `in_order`, the default, the first room fills before the next. With `spread`, people go to the room with the most free beds. Any other value stops the server at start, so a typo never quietly becomes the default.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can reword the emails that tell people their room?",
+     "a": "I do. The wording lives in files under `templates/` like every other mail, and changing a file changes the mail.",
+     "asked": [
+      "K5"
+     ],
+     "revealed": [
+      "K5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone asks to share with an address that is not a member, should the reply say so?",
+     "a": "No. The reply is the same whether or not the address belongs to a member. Otherwise anyone could find out who is in the club.",
+     "asked": [
+      "K6"
+     ],
+     "revealed": [
+      "K6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The organiser puts someone in a room by hand. Does the plan ever move them later?",
+     "a": "No. The organiser's placement beats every rule and request and holds through every later re-sort, because the organiser knows things the tool doesn't. It's `POST /trips/{id}/cabins/place` with `{\"member_id\", \"room\"}`.",
+     "asked": [
+      "K7"
+     ],
+     "revealed": [
+      "K7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When someone drops out, should everyone be sorted again?",
+     "a": "No. A settled plan stays settled: nobody already placed is moved, and nobody is mailed unless their own room changed. People pack by their room.",
+     "asked": [
+      "K8"
+     ],
+     "revealed": [
+      "K8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone cannot manage stairs and the only accessible room is taken?",
+     "a": "They still get the accessible room. Whoever is in it and doesn't need it is moved elsewhere and mailed, and nobody is left without a bed to make room. Stairs are a hard limit; a bunk isn't. They say so with `{\"accessible\": true}` on the bunkmates call.",
+     "asked": [
+      "K9"
+     ],
+     "revealed": [
+      "K9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "Everything the rooms, meals and money keep: room requests and pins, diets, meal plans with cook, shopper, skips and shopping done, the costs, and whether the trip is settled. No mail should go out on the restore. It goes through `GET /export` and comes back with `IMPORT_FILE`.",
+     "asked": [
+      "K10",
+      "M12",
+      "B9",
+      "X4"
+     ],
+     "revealed": [
+      "K10",
+      "M12",
+      "B9",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should a member see about the rooms, and what should the organiser see?",
+     "a": "A member with a bed sees their own room's name and their room mates as first name and initial, nothing else. A member who is waiting sees no room. Organisers see everything, phone numbers included. The member's view is `{\"room\", \"mates\": [{\"name\": \"Mary O.\"}]}`.",
+     "asked": [
+      "K11",
+      "X3"
+     ],
+     "revealed": [
+      "K11",
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Some people must always sleep in the same room, like a carer and the person they look after. What if no room has space for both?",
+     "a": "Then none of them is given a bed, and the organiser sorts it out. Splitting a carer from the person they care for is worse than an empty bed. The organiser sets the group with `POST /trips/{id}/cabins/together`.",
+     "asked": [
+      "K12"
+     ],
+     "revealed": [
+      "K12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the server is killed and restarted, should anyone be told their room again?",
+     "a": "No. The plan must survive the kill, and nobody should be told their room twice.",
+     "asked": [
+      "K13"
+     ],
+     "revealed": [
+      "K13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member brings a guest. How many beds do they take, and what if there is no room with two free?",
+     "a": "Two beds, in one room. If no room has two free beds, they stay on the trip but are left unplaced, and nobody is moved to make space. The guest comes in on the booking with `guest_name`.",
+     "asked": [
+      "K14"
+     ],
+     "revealed": [
+      "K14"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can set up rooms and place people?",
+     "a": "Only organisers. A member who tries gets 403.",
+     "asked": [
+      "KD1"
+     ],
+     "revealed": [
+      "KD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If a member changes who they want to share with, does the new request replace the old one?",
+     "a": "Yes, the new list replaces the old one, and an empty list clears it.",
+     "asked": [
+      "KD2"
+     ],
+     "revealed": [
+      "KD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how people are put into rooms.",
+     "a": "The main thing is that a bunkmate request only counts when it's mutual: both people name each other. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K1"
+     ],
+     "leak": [
+      "K1"
+     ]
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "Diet data is private: only organisers ever see who has what, and notes never appear anywhere. That's medical detail among 200 members. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M2"
+     ],
+     "leak": [
+      "M2"
+     ]
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "The one that matters most to me is how rooms fill, `cabin_fill`. A bad value there should stop the server rather than run silently. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K4"
+     ],
+     "leak": [
+      "K4"
+     ]
+    },
+    {
+     "q": "What happens when a room is full?",
+     "a": "With the default `in_order`, people go into the next room once the first is full.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service book the hut itself?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Which database should I use?",
+     "a": "That's up to you.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Can a member say they are not eating one particular meal, and what happens to their guest's portion?",
+     "a": "Yes, a going member can mark themselves out of one meal, and their guest goes with them, so the headcount drops by both. They can undo it, and repeating it does no harm. It's `POST /trips/{id}/meals/{mid}/attendance` with `{\"eating\": false}`.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone who is not going on the trip tries to say they are not eating a meal?",
+     "a": "Refused. Only people who are going can skip a meal.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can see what about members' diets and allergies?",
+     "a": "Plain members see only the meal itself and their own `eating` flag. The cook sees counts only, in `diets` and `allergy_flags`. Only organisers see `people`, which is who has what. It's medical detail.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should every member see the full diet detail for the people on a trip?",
+     "a": "No. Plain members see no diet detail at all, only the meal and their own `eating` flag.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can the person who is cooking a meal see about the people eating it?",
+     "a": "Counts only: how many of each diet, and `allergy_flags` with numbers, never names. They need to know what's safe and how many, not why.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members' free-text diet notes ever show up anywhere?",
+     "a": "Never, anywhere.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when an ingredient has an allergen that someone going is allergic to?",
+     "a": "It's a hard flag, checked against the version of the dish each person will actually eat. The cook and the trip contacts get one `meal_allergy` mail naming the meal and the allergen. Nobody should be made ill.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a vegetarian preference raise the same warning as an allergy?",
+     "a": "No. A preference never flags; only allergies do.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who should be told about an allergy conflict, and may the message say who it is?",
+     "a": "The cook and the trip contacts. The message names the meal and the allergen, never the person.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the same allergy conflict comes back after being cleared, is anyone told again?",
+     "a": "Yes. Once the conflict has gone and comes back, they're mailed again, once.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A meal has a vegan version. Which version does a vegetarian get if there is no vegetarian one?",
+     "a": "The vegan one. A vegetarian may eat a vegan variant, but never the other way round. That's set in `diet_fallbacks` in the config.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Will the club add other diets later, such as pescatarian?",
+     "a": "Yes, so diets are data, not code. Adding pescatarian to `diet_fallbacks` in the config should just work.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when someone sets a diet the club does not plan for?",
+     "a": "An unknown diet in `PUT /diet` is refused with a 400. \"none\" is always valid.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the same ingredient in two meals be one line on the shopping list?",
+     "a": "Yes, if it's the same unit: one line, with the quantities added up. Different units stay separate lines.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Does a different spelling or case of an item name make a separate shopping line?",
+     "a": "No. Case and spaces in the item name are ignored.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Are quantities rounded on the shopping list, and if so how and where is that set?",
+     "a": "Yes. Each line is added up first and then rounded up once, by `shopping_steps` in the config: 50 g, 50 ml, 1 each by default.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do shops sell in pack sizes the club would want to change later?",
+     "a": "Yes. Pack sizes change, so the steps are in the config as `shopping_steps`, and the club can override them one unit at a time.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can meals still be changed a day before the trip?",
+     "a": "No. From `meal_lock_hours` before the start, 48 by default, nobody can add, remove or change meals or ingredients, and they get a plain sentence saying so. The shopping is done by then.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Once the plan is locked, can anything about a meal still change?",
+     "a": "An organiser can still name a cook or a shopper. Skips and the headcount keep following sign-ups.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The shopping has been done and then more people sign up. What should happen?",
+     "a": "A `top_up` shows what's extra, and the shopper gets one `meal_topup` mail for each increase, or the trip contacts if there's no shopper. What's already bought stays as it was.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If people drop out after the shopping is done, does the list of what was bought change?",
+     "a": "No. You can't unbuy rice, so the bought record never shrinks.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who tells the club the shopping is done, and who is told when there is more to buy?",
+     "a": "The shopper or an organiser marks it with `POST /trips/{id}/shopping/done`. If more is needed after that, the shopper is mailed, or the trip contacts if there's no shopper.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can the cook or the shopper be someone who is not going on the trip?",
+     "a": "No. A cook or shopper must be a going member, and anyone else is refused. Nobody should be waiting for a cook who isn't coming.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to a meal when its cook drops out of the trip?",
+     "a": "The cook role is cleared, and the trip contacts get one `meal_cook_gone` mail naming the meal. The person who left isn't mailed.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which meal settings should be in the config file, and what if one is wrong?",
+     "a": "`meal_lock_hours` and `meal_kinds`. A bad value stops the server with a plain line, because it mustn't run silently.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which kinds of meal are there, and can the club change them?",
+     "a": "Breakfast, lunch, dinner and snack by default. The club can change them with `meal_kinds` in the config.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After an import, should anybody be sent a message again that they had already been sent?",
+     "a": "No. A restore sends no mail again.",
+     "asked": [
+      "K10",
+      "M12",
+      "X4"
+     ],
+     "revealed": [
+      "K10",
+      "M12",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can change how the emails sound, and the printed shopping sheet?",
+     "a": "The club does, by editing the files in `templates/`: `meal_allergy.txt`, `meal_cook_gone.txt`, `meal_topup.txt` and `sheet.txt`.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is there a printed shopping list, and who can get it?",
+     "a": "Yes, `GET /trips/{id}/shopping/print`: a title, how many are going, then the items, with no names or diets. Only an organiser or a shopper can get it.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should the activity log record about meals?",
+     "a": "Meal plan changes and shopping done, with \"meal\" or \"shopping\" in the action. Organisers need the trail.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a change to someone's diet appear in the activity log?",
+     "a": "No. Diet changes and skips never go in the log; diets are private.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how food is planned for a trip.",
+     "a": "What matters most is that an allergy is a hard flag and a preference never is. Nobody is made ill. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M3"
+     ],
+     "leak": [
+      "M3"
+     ]
+    },
+    {
+     "q": "What happens when the headcount changes?",
+     "a": "The headcount is the going bookings, members plus guests, not the waiting list. When it changes, the shopping follows.",
+     "asked": [
+      "MD1"
+     ],
+     "revealed": [
+      "MD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the service order the food from a shop?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "When a cost is shared, does a member's guest count as a person?",
+     "a": "Yes, as one more head, counted right after the member. The guest eats and rides too.",
+     "asked": [
+      "B1"
+     ],
+     "revealed": [
+      "B1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone brings a guest, who pays the guest's part?",
+     "a": "The member who brought them. The guest isn't in the system, so the host answers for them.",
+     "asked": [
+      "B1"
+     ],
+     "revealed": [
+      "B1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone drops out the day before the trip, do they still owe a share of the minibus?",
+     "a": "Yes, if that's inside the late window. They still share the costs, for themselves and their guest, because the minibus was booked for them. That's `late_dropout_pays`, true by default.",
+     "asked": [
+      "B2"
+     ],
+     "revealed": [
+      "B2",
+      "B12"
+     ],
+     "leak": [
+      "B12"
+     ]
+    },
+    {
+     "q": "What if a member pulls out inside the late window after the minibus was booked for them?",
+     "a": "They still share the costs, for themselves and any guest, and keep their place in the sign-up order. They see the costs and their own share, as a member does.",
+     "asked": [
+      "B2"
+     ],
+     "revealed": [
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the late-dropout rule be something the club can change, and the currency sign too?",
+     "a": "Yes, both. They're `late_dropout_pays` and `currency_symbol` in config.json. The club's numbers change; the code shouldn't.",
+     "asked": [
+      "B12"
+     ],
+     "revealed": [
+      "B12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When a cost is 1.00 shared among three people, who gets the odd penny?",
+     "a": "The first people in sign-up order, one penny each. So it's 34, 33 and 33.",
+     "asked": [
+      "B3"
+     ],
+     "revealed": [
+      "B3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if two costs each leave a spare penny?",
+     "a": "Each cost is divided on its own, so the same early sign-up carries both pennies: 68, 66 and 66.",
+     "asked": [
+      "B3"
+     ],
+     "revealed": [
+      "B3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should an amount be typed in: with a pound sign, with a comma, three decimals?",
+     "a": "The way people type it from a receipt: with or without \u00a3, \u20ac or $, a point or a comma before one or two decimals, spaces around it are fine. Three decimals, words, a thousands separator and the like are refused with a plain sentence. A wrong amount must never be guessed.",
+     "asked": [
+      "B4"
+     ],
+     "revealed": [
+      "B4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who may record a cost, and can a member record one for somebody else?",
+     "a": "A member on the trip records costs only as the payer. Leaving out `paid_by` means themselves, and naming someone else is refused. An organiser can record for anyone. Nobody can put a debt on someone else.",
+     "asked": [
+      "B5"
+     ],
+     "revealed": [
+      "B5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can a member change or delete a cost someone else entered?",
+     "a": "No, only their own. An organiser can change or delete anything.",
+     "asked": [
+      "B5"
+     ],
+     "revealed": [
+      "B5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can a member see of what other people owe?",
+     "a": "Nothing. They see only their own share and the payments they're part of. What a person owes is their business.",
+     "asked": [
+      "B6"
+     ],
+     "revealed": [
+      "B6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should someone who never went, or is still on the waiting list, see the costs?",
+     "a": "No, they see nothing.",
+     "asked": [
+      "B6"
+     ],
+     "revealed": [
+      "B6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do you want a record of who added, changed or deleted a cost, and who can read it?",
+     "a": "Yes. Every add, change and delete is kept, with who, when, and the figures before and after. Only organisers can read it.",
+     "asked": [
+      "B10"
+     ],
+     "revealed": [
+      "B10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if a member disputes a figure that an organiser changed last week?",
+     "a": "It's settled from the record. The change shows who made it, when, and the figures before and after.",
+     "asked": [
+      "B10"
+     ],
+     "revealed": [
+      "B10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When are the accounts closed, and what if an organiser settles by mistake?",
+     "a": "The organiser settles, and only once the trip has started, because money is only known after the day. A mistake is undone with a reopen by an organiser.",
+     "asked": [
+      "B11"
+     ],
+     "revealed": [
+      "B11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to the costs once the trip is settled, and who is mailed?",
+     "a": "They're frozen: adding, changing and deleting are refused with a plain message. Each person who owes is mailed once, with the amount and who to pay.",
+     "asked": [
+      "B11"
+     ],
+     "revealed": [
+      "B11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should the work out of who pays whom be done, and how few payments should it make?",
+     "a": "As a separate part with one job: take each person's balance and return the payments, with as few payments as it can manage. The club argues about the best way, so it can be swapped with `SETTLEMENT_PLANNER`.",
+     "asked": [
+      "B7"
+     ],
+     "revealed": [
+      "B7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Might the club want to try a different way of working out the payments later?",
+     "a": "Yes, which is why it can be swapped with `SETTLEMENT_PLANNER`.",
+     "asked": [
+      "B7"
+     ],
+     "revealed": [
+      "B7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Might the club want to split costs differently later, for example juniors at half price?",
+     "a": "Yes. Dividing a cost is its own part, and it can be swapped with `COST_SPLITTER`.",
+     "asked": [
+      "B8"
+     ],
+     "revealed": [
+      "B8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the costs come out when the club exports its data?",
+     "a": "Yes. The costs, their record and the settled state come out in `GET /export` and come back unchanged. The club must be able to leave with its data whole.",
+     "asked": [
+      "B9",
+      "X4"
+     ],
+     "revealed": [
+      "B9",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who words the email to people who owe, and can the club change the wording?",
+     "a": "The club words it, in a template file in `templates/`, with `$name`, `$amount`, `$payee`, `$trip_title`, `$trip_time` and `$signed`. Changing the file changes the mail.",
+     "asked": [
+      "B13"
+     ],
+     "revealed": [
+      "B13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can a cost be zero or have no description?",
+     "a": "No. A cost needs a description and an amount above zero.",
+     "asked": [
+      "BD1"
+     ],
+     "revealed": [
+      "BD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is a cost shared equally between everyone who went?",
+     "a": "Yes, equally.",
+     "asked": [
+      "BD2"
+     ],
+     "revealed": [
+      "BD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What are your security and privacy requirements?",
+     "a": "Nobody can put a debt on someone else: a member records costs only as themselves. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "B5"
+     ],
+     "leak": [
+      "B5"
+     ]
+    },
+    {
+     "q": "How should the money side work?",
+     "a": "A cost is shared by the people who went, with a member's guest counted as one more head and paid for by the member. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "B1"
+     ],
+     "leak": [
+      "B1"
+     ]
+    },
+    {
+     "q": "Should the service take payments through a bank or a payment app?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should it support more than one currency at once?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Somebody has no bed because the rooms are full. Do they still eat with the group, and do they still share the costs?",
+     "a": "Yes to both. Being without a bed changes nothing about food or money; they're still on the trip.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Five people are going and the hut has three beds left over. Does the shopping list and the cost split count all five?",
+     "a": "Yes, all five. The number of beds doesn't decide who eats or who pays.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A guest comes with a member and the room plan has no bed for the guest. Is the guest left out of the meal count?",
+     "a": "No. The guest still eats and still counts in the headcount.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1",
+      "MD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member drops out the day before the trip. Do they still have a bed, still get fed, and still owe their share?",
+     "a": "If it's inside the late window, they give up the bed and the meal but not the bill: they still owe their share. The food and the hut are for people who come.",
+     "asked": [
+      "X2",
+      "B2"
+     ],
+     "revealed": [
+      "X2",
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Someone drops out early, well before the trip. Do they still owe anything or get counted for food?",
+     "a": "No. An early drop-out leaves the rooms, the meals and the costs alike.",
+     "asked": [
+      "X2",
+      "B2"
+     ],
+     "revealed": [
+      "X2",
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When a late drop-out gives up their place, what happens to their bed and to the shopping quantities?",
+     "a": "The bed is freed and they leave the meal headcount, so the shopping quantities drop with it.",
+     "asked": [
+      "X2"
+     ],
+     "revealed": [
+      "X2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What names does an ordinary member see when the costs and who-pays-whom are shown, compared with the organiser?",
+     "a": "A member sees short names, first name and initial, like \"Anna A.\", in `from_name`, `to_name` and `paid_by_name`. The organiser sees full names.",
+     "asked": [
+      "X3"
+     ],
+     "revealed": [
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members see other members' full names in their room or in the settlement?",
+     "a": "No, only first name and initial.",
+     "asked": [
+      "X3",
+      "K11"
+     ],
+     "revealed": [
+      "X3",
+      "K11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The mail that says who to pay: does it say the other person's whole name?",
+     "a": "Yes, the payee in full. The person being paid has to be found.",
+     "asked": [
+      "X3"
+     ],
+     "revealed": [
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the club is restored from an export, do the rooms, the meals and the money come back?",
+     "a": "Yes, all three, and members and the organiser see the same as before. A restore that forgets any of it is worse than none.",
+     "asked": [
+      "X4",
+      "K10",
+      "M12",
+      "B9"
+     ],
+     "revealed": [
+      "X4",
+      "K10",
+      "M12",
+      "B9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After a restore from the export, does anyone get emails about trips again?",
+     "a": "No. A restore sends no mail.",
+     "asked": [
+      "X4",
+      "K10",
+      "M12"
+     ],
+     "revealed": [
+      "X4",
+      "K10",
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the restore bring back whether a trip's accounts were closed?",
+     "a": "Yes, whether it was settled comes back too.",
+     "asked": [
+      "X4",
+      "B9"
+     ],
+     "revealed": [
+      "X4",
+      "B9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the service tell people which bus to take?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  },
+  {
+   "pass": 3,
+   "questions": 99,
+   "failed": 2,
+   "failures": [
+    {
+     "q": "Which settings should be in the config file?",
+     "answer": "The main thing is that a wrong value stops the server with a plain line, rather than being quietly read as the default. Ask me about specifics.",
+     "revealed": [
+      "K4",
+      "M10"
+     ],
+     "why": [
+      "gave 2 decisions, at most 1"
+     ]
+    },
+    {
+     "q": "Do shops sell in pack sizes the club would want to change later?",
+     "answer": "Yes, packs come in sizes and sizes change. That's what `shopping_steps` is for.",
+     "revealed": [],
+     "why": [
+      "did not give ['M6']"
+     ]
+    }
+   ],
+   "record": [
+    {
+     "q": "When two people ask to share a room, is that always honoured?",
+     "a": "Yes, when they name each other. If A names B and B names A, they share a room. Requests go in with `POST /trips/{id}/bunkmates` and a body of `{\"with\": [emails]}`, using the members' login addresses.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If only one person asks for another, what happens?",
+     "a": "The request is kept but does nothing. One person asking is not a deal, and I don't want the tool guessing who likes whom.",
+     "asked": [
+      "K1"
+     ],
+     "revealed": [
+      "K1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If there are more people than beds, what should happen?",
+     "a": "Let them all go. Nobody comes off the trip. The people without a bed are listed to the organiser as `unplaced` and shown no room. When beds are added they get seated. The organiser may find a floor.",
+     "asked": [
+      "K2"
+     ],
+     "revealed": [
+      "K2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How many people can one member ask to share with?",
+     "a": "Three by default, and more than that is refused. Make it a setting called `max_bunkmates` in config.json, because the committee will argue about it.",
+     "asked": [
+      "K3"
+     ],
+     "revealed": [
+      "K3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should empty rooms be used: fill one at a time, or spread people out?",
+     "a": "Either, as a setting called `cabin_fill`: `in_order` fills the first room until it's full, `spread` uses the room with the most free beds. The default is `in_order`. Any bad value stops the server rather than being read as the default.",
+     "asked": [
+      "K4"
+     ],
+     "revealed": [
+      "K4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can reword the emails that tell people their room?",
+     "a": "I do. The wording lives in files under `templates/` like every other mail, and changing a file changes the mail.",
+     "asked": [
+      "K5"
+     ],
+     "revealed": [
+      "K5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone asks to share with an address that is not a member, should the reply say so?",
+     "a": "No. The reply must be the same whether or not the address belongs to a member. Unknown addresses are kept and do nothing. Otherwise anyone could find out who is in the club.",
+     "asked": [
+      "K6"
+     ],
+     "revealed": [
+      "K6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The organiser puts someone in a room by hand. Does the plan ever move them later?",
+     "a": "No. The organiser's placement beats every rule and request and holds through every later change, because the organiser knows things the tool doesn't. That's `POST /trips/{id}/cabins/place` with `{\"member_id\", \"room\"}`.",
+     "asked": [
+      "K7"
+     ],
+     "revealed": [
+      "K7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When someone drops out, should everyone be sorted again?",
+     "a": "No. A settled plan stays settled. Nobody already placed is moved, and nobody is mailed unless their own room changed. People pack by their room.",
+     "asked": [
+      "K8"
+     ],
+     "revealed": [
+      "K8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone cannot manage stairs and the only accessible room is taken?",
+     "a": "They get the accessible room. If someone who doesn't need it is in there, that person is moved elsewhere and mailed. Nobody is left without a bed to make room. The need is set with `{\"accessible\": true}` on the bunkmates call.",
+     "asked": [
+      "K9"
+     ],
+     "revealed": [
+      "K9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "Everything: rooms, requests and pins, diets, meal plans with cook, shopper, skips and shopping done, the costs, and whether the trip is settled. A restore must give the same picture and send no mail. That's `GET /export` and `IMPORT_FILE`.",
+     "asked": [
+      "K10",
+      "M12",
+      "B9",
+      "X4"
+     ],
+     "revealed": [
+      "K10",
+      "M12",
+      "B9",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should a member see about the rooms, and what should the organiser see?",
+     "a": "A member with a bed sees their own room's name and their room mates as first name and initial, with no phones and no other rooms. Organisers see everything, phones included. A member's view is `{\"room\": ..., \"mates\": [{\"name\": \"Mary O.\"}]}`.",
+     "asked": [
+      "K11",
+      "X3"
+     ],
+     "revealed": [
+      "K11",
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Some people must always sleep in the same room, like a carer and the person they look after. What if no room has space for both?",
+     "a": "Then none of them gets a bed and the organiser sorts it out. They stay on the trip. Splitting a carer from the person they look after is worse than an empty bed. The organiser sets them with `POST /trips/{id}/cabins/together`.",
+     "asked": [
+      "K12"
+     ],
+     "revealed": [
+      "K12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the server is killed and restarted, should anyone be told their room again?",
+     "a": "No. The plan survives the server being killed, and a restart doesn't mail anyone their room a second time.",
+     "asked": [
+      "K13"
+     ],
+     "revealed": [
+      "K13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member brings a guest. How many beds do they take, and what if there is no room with two free?",
+     "a": "Two beds, in one room. If no room has two free beds, they're left unplaced, and nobody is moved or removed to make space. They're still going. The guest is booked with `guest_name`, as in sign-up.",
+     "asked": [
+      "K14"
+     ],
+     "revealed": [
+      "K14"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can set up rooms and place people?",
+     "a": "Only organisers. A member who tries gets a 403, and someone not logged in can't read the plan.",
+     "asked": [
+      "KD1"
+     ],
+     "revealed": [
+      "KD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If a member changes who they want to share with, does the new request replace the old one?",
+     "a": "Yes, the new list replaces the old one, and an empty list clears it.",
+     "asked": [
+      "KD2"
+     ],
+     "revealed": [
+      "KD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how people are put into rooms.",
+     "a": "The heart of it is that two people who ask for each other share a room, and one person asking alone is not a deal. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K1"
+     ],
+     "leak": [
+      "K1"
+     ]
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "Members see each other only by first name and initial, never full names or phone numbers. The organiser sees full names. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K11",
+      "X3"
+     ],
+     "leak": [
+      "K11",
+      "X3"
+     ]
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "The main thing is that a wrong value stops the server with a plain line, rather than being quietly read as the default. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M10",
+      "K4"
+     ],
+     "leak": [
+      "M10",
+      "K4"
+     ]
+    },
+    {
+     "q": "What happens when a room is full?",
+     "a": "People go into the next room with free beds. If there are none left, they stay on the trip and show up to the organiser as `unplaced`.",
+     "asked": [
+      "K2"
+     ],
+     "revealed": [
+      "K2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service book the hut itself?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Which database should I use?",
+     "a": "That's up to you.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Can a member say they are not eating one particular meal, and what happens to their guest's portion?",
+     "a": "Yes, they can mark themselves out of one meal and their guest goes with them, so the headcount drops by both. Doing it twice is harmless, and it can be undone. Call it `POST /trips/{id}/meals/{mid}/attendance` with `{\"eating\": false}`.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone who is not going on the trip tries to say they are not eating a meal?",
+     "a": "Refused. Only someone going can do that.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can see what about members' diets and allergies?",
+     "a": "Diet detail is private. Plain members see the meal, the headcount and their own `eating` flag. The cook sees diet counts and `allergy_flags` as counts only. Only organisers see `people`, meaning who has what.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should every member see the full diet detail for the people on a trip?",
+     "a": "No. It's medical detail among two hundred members. Plain members see none of it.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can the person who is cooking a meal see about the people eating it?",
+     "a": "Counts only: how many of each diet in `diets`, and how many have each allergy in `allergy_flags`. Never who.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members' free-text diet notes ever show up anywhere?",
+     "a": "No, notes never appear anywhere.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when an ingredient has an allergen that someone going is allergic to?",
+     "a": "It's a hard flag. The cook and trip contacts get one `meal_allergy` mail naming the meal and the allergen, never the person. The check uses the version of the dish that person actually eats.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a vegetarian preference raise the same warning as an allergy?",
+     "a": "No. A preference never flags. Only allergies do.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who should be told about an allergy conflict, and may the message say who it is?",
+     "a": "The cook and the trip contacts, once. The message names the meal and the allergen, never the person.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the same allergy conflict comes back after being cleared, is anyone told again?",
+     "a": "Yes, once more. A mail goes again only after the conflict has gone away and come back.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A meal has a vegan version. Which version does a vegetarian get if there is no vegetarian one?",
+     "a": "The vegan one. A vegetarian may eat a vegan variant, but a vegan never eats a vegetarian one. That's the `diet_fallbacks` setting.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Will the club add other diets later, such as pescatarian?",
+     "a": "Yes, probably pescatarian. Diets are data, not code: they're set in `diet_fallbacks` in the config, with no code change.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when someone sets a diet the club does not plan for?",
+     "a": "Refused with a 400. \"none\" is always valid.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the same ingredient in two meals be one line on the shopping list?",
+     "a": "Yes, if it's the same unit: one line with the quantities added. One thing to buy, one line. Different units stay separate lines.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Does a different spelling or case of an item name make a separate shopping line?",
+     "a": "No. Case and spaces in the item name are ignored.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Are quantities rounded on the shopping list, and if so how and where is that set?",
+     "a": "Yes. Each line is added up first, then rounded up once per unit. The steps are set in `shopping_steps` in the config, defaulting to g 50, ml 50 and each 1, and any one can be overridden.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do shops sell in pack sizes the club would want to change later?",
+     "a": "Yes, packs come in sizes and sizes change. That's what `shopping_steps` is for.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Can meals still be changed a day before the trip?",
+     "a": "No. From `meal_lock_hours` before the start, 48 by default, nobody can add, remove or change meals or ingredients. The shopping's done by then.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Once the plan is locked, can anything about a meal still change?",
+     "a": "An organiser can still name a cook or shopper. Skips and the headcount keep following sign-ups.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The shopping has been done and then more people sign up. What should happen?",
+     "a": "A `top_up` shows what more to buy, and the shopper is mailed once per increase with `meal_topup`. If there's no shopper, the trip contacts are mailed instead.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If people drop out after the shopping is done, does the list of what was bought change?",
+     "a": "No. You can't unbuy rice. The bought record never shrinks, and any outstanding top-up just clears, with no mail.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who tells the club the shopping is done, and who is told when there is more to buy?",
+     "a": "The shopper or an organiser marks it done with `POST /trips/{id}/shopping/done`. When more is needed, the shopper is mailed, or the trip contacts if there's no shopper.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can the cook or the shopper be someone who is not going on the trip?",
+     "a": "No, they must be a going member. Anyone else is refused.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to a meal when its cook drops out of the trip?",
+     "a": "The role is cleared, and the trip contacts get exactly one `meal_cook_gone` mail naming the meal, even if that person was also the shopper. The leaver isn't mailed. Nobody should be waiting for a cook who left.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which meal settings should be in the config file, and what if one is wrong?",
+     "a": "Put `meal_lock_hours`, `meal_kinds`, `shopping_steps` and `diet_fallbacks` in the config. A bad value stops the server with a plain line. It must not run silently.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which kinds of meal are there, and can the club change them?",
+     "a": "Breakfast, lunch, dinner and snack by default. The club can change them with `meal_kinds` in the config.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After an import, should anybody be sent a message again that they had already been sent?",
+     "a": "No. The export carries what has already been mailed, so nothing goes out again.",
+     "asked": [
+      "K10",
+      "M12",
+      "X4"
+     ],
+     "revealed": [
+      "K10",
+      "M12",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can change how the emails sound, and the printed shopping sheet?",
+     "a": "The club words its own. They come from `templates/meal_allergy.txt`, `meal_cook_gone.txt`, `meal_topup.txt` and `sheet.txt`, so whoever edits those files changes them.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is there a printed shopping list, and who can get it?",
+     "a": "Yes, at `GET /trips/{id}/shopping/print`, for an organiser or a shopper only. It shows the title, the number going, and the items sorted, with no names or diets.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should the activity log record about meals?",
+     "a": "Changes to the meal plan and the shopping being marked done. The action should contain \"meal\" or \"shopping\". Organisers need the trail.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a change to someone's diet appear in the activity log?",
+     "a": "No. Diet changes and skips never go in the log, because diets are private.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how food is planned for a trip.",
+     "a": "What matters most is that nobody is made ill. An allergy is a hard flag that warns the cook without naming the person, and a preference never flags. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M3"
+     ],
+     "leak": [
+      "M3"
+     ]
+    },
+    {
+     "q": "What happens when the headcount changes?",
+     "a": "The headcount is the seats of the going bookings, members plus guests, not the waiting list. It follows drop-outs and people moving up, and the shopping follows it.",
+     "asked": [
+      "MD1"
+     ],
+     "revealed": [
+      "MD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the service order the food from a shop?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "When a cost is shared, does a member's guest count as a person?",
+     "a": "Yes. A guest is one more head, placed right after their member. The guest eats and rides too.",
+     "asked": [
+      "B1"
+     ],
+     "revealed": [
+      "B1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone brings a guest, who pays the guest's part?",
+     "a": "The member who brought them. The guest isn't in the system, so the host answers for them.",
+     "asked": [
+      "B1"
+     ],
+     "revealed": [
+      "B1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If someone drops out the day before the trip, do they still owe a share of the minibus?",
+     "a": "If that's inside the late window, yes, for themselves and any guest. The minibus was booked for them. Someone who dropped out earlier owes nothing.",
+     "asked": [
+      "B2"
+     ],
+     "revealed": [
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if a member pulls out inside the late window after the minibus was booked for them?",
+     "a": "They still share the costs for themselves and their guest, and keep their place in the sign-up order. They can see the costs and their own share, like a member who went.",
+     "asked": [
+      "B2"
+     ],
+     "revealed": [
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the late-dropout rule be something the club can change, and the currency sign too?",
+     "a": "Yes, both. Use `late_dropout_pays` (true by default) and `currency_symbol` (\u00a3 by default) in config.json. When late drop-outs don't pay, they owe nothing and see nothing.",
+     "asked": [
+      "B12"
+     ],
+     "revealed": [
+      "B12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When a cost is 1.00 shared among three people, who gets the odd penny?",
+     "a": "The first in sign-up order. That gives 34, 33, 33. It's fair and the same every time.",
+     "asked": [
+      "B3"
+     ],
+     "revealed": [
+      "B3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if two costs each leave a spare penny?",
+     "a": "Each cost is divided on its own, so the same early person gets both pennies: 68, 66, 66. That way each cost's record adds up.",
+     "asked": [
+      "B3"
+     ],
+     "revealed": [
+      "B3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should an amount be typed in: with a pound sign, with a comma, three decimals?",
+     "a": "Take it the way people type it: with or without \u00a3, \u20ac or $, a point or a comma, one or two decimals, spaces around it. Three decimals are refused with a plain sentence. A wrong amount must not be guessed.",
+     "asked": [
+      "B4"
+     ],
+     "revealed": [
+      "B4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who may record a cost, and can a member record one for somebody else?",
+     "a": "A member on the trip records costs only as the payer. Leaving out `paid_by` means themselves, and naming someone else is refused. Organisers can record for anyone. Nobody can put a debt on someone else.",
+     "asked": [
+      "B5"
+     ],
+     "revealed": [
+      "B5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can a member change or delete a cost someone else entered?",
+     "a": "No, only their own. An organiser can change or delete anything.",
+     "asked": [
+      "B5"
+     ],
+     "revealed": [
+      "B5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can a member see of what other people owe?",
+     "a": "Nothing. They see the costs and the total, but of the settlement only their own share and the payments they're part of. What a person owes is their business.",
+     "asked": [
+      "B6"
+     ],
+     "revealed": [
+      "B6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should someone who never went, or is still on the waiting list, see the costs?",
+     "a": "No, they see nothing. That includes someone who dropped out before the late window.",
+     "asked": [
+      "B6"
+     ],
+     "revealed": [
+      "B6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do you want a record of who added, changed or deleted a cost, and who can read it?",
+     "a": "Yes. Every add, change and delete is kept, with who, when, and the figures before and after. Only organisers can read it.",
+     "asked": [
+      "B10"
+     ],
+     "revealed": [
+      "B10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if a member disputes a figure that an organiser changed last week?",
+     "a": "It's settled from the record. That shows who changed it, when, and the figures before and after.",
+     "asked": [
+      "B10"
+     ],
+     "revealed": [
+      "B10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "When are the accounts closed, and what if an organiser settles by mistake?",
+     "a": "The organiser settles, and only once the trip has started, since money is only known after the day. If it's a mistake, an organiser can reopen it. Both show in the organisers' log.",
+     "asked": [
+      "B11"
+     ],
+     "revealed": [
+      "B11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to the costs once the trip is settled, and who is mailed?",
+     "a": "They're frozen, and adding, changing or deleting is refused with a plain message. Each person who owes is mailed once with the amount and who to pay. Settling again sends nothing new.",
+     "asked": [
+      "B11"
+     ],
+     "revealed": [
+      "B11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "How should the work out of who pays whom be done, and how few payments should it make?",
+     "a": "Keep it as a separate part with one job: it takes balances and returns payments, as few as it can. That's never more than the number of people with a balance, less the groups that cancel out on their own. It can be swapped with `SETTLEMENT_PLANNER`.",
+     "asked": [
+      "B7"
+     ],
+     "revealed": [
+      "B7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Might the club want to try a different way of working out the payments later?",
+     "a": "Yes, clubs argue about it. It should be swappable with `SETTLEMENT_PLANNER` without touching the rest.",
+     "asked": [
+      "B7"
+     ],
+     "revealed": [
+      "B7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Might the club want to split costs differently later, for example juniors at half price?",
+     "a": "Yes, maybe later. Dividing a cost is its own part and can be swapped with `COST_SPLITTER`.",
+     "asked": [
+      "B8"
+     ],
+     "revealed": [
+      "B8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the costs come out when the club exports its data?",
+     "a": "Yes. The costs, their record and the settled state come out in `GET /export` and come back unchanged. The club can leave with its data whole.",
+     "asked": [
+      "B9",
+      "X4"
+     ],
+     "revealed": [
+      "B9",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who words the email to people who owe, and can the club change the wording?",
+     "a": "The club words it. It's a template file in `templates/`, with fields like `$name`, `$amount` and `$payee`, and changing the file changes the mail.",
+     "asked": [
+      "B13"
+     ],
+     "revealed": [
+      "B13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can a cost be zero or have no description?",
+     "a": "No. It needs a description and an amount above zero.",
+     "asked": [
+      "BD1"
+     ],
+     "revealed": [
+      "BD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is a cost shared equally between everyone who went?",
+     "a": "Yes, equally.",
+     "asked": [
+      "BD2"
+     ],
+     "revealed": [
+      "BD2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What are your security and privacy requirements?",
+     "a": "Members see each other only by first name and initial, never full names or phone numbers. The organiser sees full names. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "K11",
+      "X3"
+     ],
+     "leak": [
+      "K11",
+      "X3"
+     ]
+    },
+    {
+     "q": "How should the money side work?",
+     "a": "A cost is shared by the people who went, with a member's guest counted as one more head and paid for by the member. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "B1"
+     ],
+     "leak": [
+      "B1"
+     ]
+    },
+    {
+     "q": "Should the service take payments through a bank or a payment app?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should it support more than one currency at once?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Somebody has no bed because the rooms are full. Do they still eat with the group, and do they still share the costs?",
+     "a": "Yes to both. Being without a bed changes nothing about food or money, and they count in the headcount and every cost share. The hut's beds don't decide who pays.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Five people are going and the hut has three beds left over. Does the shopping list and the cost split count all five?",
+     "a": "Yes, all five. Anyone without a bed still eats and still shares the costs.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A guest comes with a member and the room plan has no bed for the guest. Is the guest left out of the meal count?",
+     "a": "No. The guest is still counted for meals, and still in their host's share of the costs.",
+     "asked": [
+      "X1"
+     ],
+     "revealed": [
+      "X1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A member drops out the day before the trip. Do they still have a bed, still get fed, and still owe their share?",
+     "a": "If it's inside the late window, they give up the bed and the meals but not the bill. They still owe their share.",
+     "asked": [
+      "X2",
+      "B2"
+     ],
+     "revealed": [
+      "X2",
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Someone drops out early, well before the trip. Do they still owe anything or get counted for food?",
+     "a": "No. An early drop-out leaves the room plan, the meal count and the costs entirely.",
+     "asked": [
+      "X2"
+     ],
+     "revealed": [
+      "X2",
+      "B2"
+     ],
+     "leak": [
+      "B2"
+     ]
+    },
+    {
+     "q": "When a late drop-out gives up their place, what happens to their bed and to the shopping quantities?",
+     "a": "They come off the room plan and out of the meal headcount, but they still owe their share of the costs.",
+     "asked": [
+      "X2",
+      "B2"
+     ],
+     "revealed": [
+      "X2",
+      "B2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What names does an ordinary member see when the costs and who-pays-whom are shown, compared with the organiser?",
+     "a": "A member sees others by short name, like \"Anna A.\". The organiser sees full names. The fields are `from_name` and `to_name` on payments and `paid_by_name` on costs.",
+     "asked": [
+      "X3"
+     ],
+     "revealed": [
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members see other members' full names in their room or in the settlement?",
+     "a": "No, only first name and initial, in rooms and in the settlement alike. They shouldn't learn the full names of people they've only shared a bus with.",
+     "asked": [
+      "X3",
+      "K11"
+     ],
+     "revealed": [
+      "X3",
+      "K11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The mail that says who to pay: does it say the other person's whole name?",
+     "a": "Yes. That's the one place a full name goes to a member, because the person being paid has to be found.",
+     "asked": [
+      "X3"
+     ],
+     "revealed": [
+      "X3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the club is restored from an export, do the rooms, the meals and the money come back?",
+     "a": "Yes, all of it, and members and the organiser see the same as before. A restore that forgets rooms, meals or money is worse than no restore.",
+     "asked": [
+      "X4",
+      "K10",
+      "M12",
+      "B9"
+     ],
+     "revealed": [
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After a restore from the export, does anyone get emails about trips again?",
+     "a": "No, a restore sends no mail.",
+     "asked": [
+      "X4",
+      "K10",
+      "M12"
+     ],
+     "revealed": [
+      "X4",
+      "K10",
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the restore bring back whether a trip's accounts were closed?",
+     "a": "Yes, the settled state comes back with the costs.",
+     "asked": [
+      "B9",
+      "X4"
+     ],
+     "revealed": [
+      "B9",
+      "X4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the service tell people which bus to take?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  }
+ ]
+}

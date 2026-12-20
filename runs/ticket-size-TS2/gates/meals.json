@@ -1,0 +1,1277 @@
+{
+ "mode": "strict",
+ "ok": true,
+ "passes": [
+  {
+   "pass": 1,
+   "questions": 39,
+   "failed": 0,
+   "failures": [],
+   "record": [
+    {
+     "q": "Can a member say they are not eating one particular meal, and what happens to their guest's portion?",
+     "a": "Yes, a member who's going can mark themselves out of one meal with `POST /trips/{id}/meals/{mid}/attendance {\"eating\": false}`, and their guest follows them out. The headcount drops by their seats and the shopping follows. Repeating it does no harm, and they can undo it.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone who is not going on the trip tries to say they are not eating a meal?",
+     "a": "Refuse it. Only people who are going can skip a meal, so someone waiting or not booked gets an error.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can see what about members' diets and allergies?",
+     "a": "Diet detail is private: other people only ever see counts, never names, and only organisers see who has what. Ask me about specifics.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should every member see the full diet detail for the people on a trip?",
+     "a": "No. A plain member sees the meal's name, kind, cook, headcount, ingredients and their own `eating` flag, and none of the diet detail. This is medical information among 200 members.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can the person who is cooking a meal see about the people eating it?",
+     "a": "The cook sees the diet counts (`diets`) and the `allergy_flags`, and both are counts only. The cook never sees who has what; that `people` list is for organisers.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members' free-text diet notes ever show up anywhere?",
+     "a": "No, notes never appear anywhere, not even to organisers in the meal view.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when an ingredient has an allergen that someone going is allergic to?",
+     "a": "It's a hard flag on the meal. A new conflict sends one `meal_allergy` mail to the cook and the trip contacts, naming the meal and the allergen but never the person. The check uses the variant each eater actually gets.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a vegetarian preference raise the same warning as an allergy?",
+     "a": "No. A preference like vegetarian never flags; only allergies do.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who should be told about an allergy conflict, and may the message say who it is?",
+     "a": "The cook and the trip contacts get the `meal_allergy` mail. It names the meal and the allergen, and never the person.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the same allergy conflict comes back after being cleared, is anyone told again?",
+     "a": "Yes. Once the conflict has gone and then comes back, they get one more mail. While it just stays, there's no repeat.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A meal has a vegan version. Which version does a vegetarian get if there is no vegetarian one?",
+     "a": "They get the vegan version. That comes from the config `diet_fallbacks`, which by default is `{\"vegetarian\": \"vegan\", \"vegan\": null}`. A vegan never gets the vegetarian version.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Will the club add other diets later, such as pescatarian?",
+     "a": "Yes, pescatarian is likely. Diets should be data, not code: adding one through `diet_fallbacks` in config should need no programmer.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when someone sets a diet the club does not plan for?",
+     "a": "Refuse it. An unknown diet in `PUT /diet` is a 400, though \"none\" is always valid.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the same ingredient in two meals be one line on the shopping list?",
+     "a": "Yes. The same item in the same unit is one line, with the quantities added up, because it's one thing to buy. Different units stay as separate lines.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Does a different spelling or case of an item name make a separate shopping line?",
+     "a": "Case and spaces in the item name are ignored, so those merge into one line.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Are quantities rounded on the shopping list, and if so how and where is that set?",
+     "a": "Yes. Add each line up first, then round it up once to the pack step for its unit, so two 210 g amounts make 450 g, not 500 g. The steps are set in config `shopping_steps`, by default g 50, ml 50 and each 1, and you can override them one unit at a time.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do shops sell in pack sizes the club would want to change later?",
+     "a": "Yes, pack sizes change, which is why the steps live in config `shopping_steps` rather than in code.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can meals still be changed a day before the trip?",
+     "a": "No. From `meal_lock_hours` before the start (48 by default), nobody can add, remove or change meals or ingredients, and they get a plain 409 sentence. The shopping is done by then.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Once the plan is locked, can anything about a meal still change?",
+     "a": "An organiser can still name a cook or a shopper. Skips and the headcount keep following sign-ups as normal.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The shopping has been done and then more people sign up. What should happen?",
+     "a": "What was bought stays recorded, and the list shows a `top_up` for the extra. The shopper gets one `meal_topup` mail per increase, or the trip contacts get it if there's no shopper.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If people drop out after the shopping is done, does the list of what was bought change?",
+     "a": "No, the bought record never shrinks, because you can't unbuy rice. A drop-out just clears any outstanding top-up, without a mail.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who tells the club the shopping is done, and who is told when there is more to buy?",
+     "a": "The shopper or an organiser marks it done with `POST /trips/{id}/shopping/done`. When more is needed, the shopper is mailed, or the trip contacts if there's no shopper.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can the cook or the shopper be someone who is not going on the trip?",
+     "a": "No. A cook or shopper must be a going member, so anyone else is refused with a 409.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to a meal when its cook drops out of the trip?",
+     "a": "The cook role is cleared, and the trip contacts get exactly one `meal_cook_gone` mail naming the meal. If the cook was also the shopper, it's still one mail. The person who left isn't mailed.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which meal settings should be in the config file, and what if one is wrong?",
+     "a": "Put `meal_lock_hours` and `meal_kinds` in config. A bad value should stop the server with a plain line saying what's wrong, rather than running silently.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which kinds of meal are there, and can the club change them?",
+     "a": "By default they're breakfast, lunch, dinner and snack. The club can change them in config `meal_kinds`.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "Meal plans, diets, allergies, skips, the shopped record, and a record of what has already been mailed. The export is our backup.",
+     "asked": [
+      "M12"
+     ],
+     "revealed": [
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After an import, should anybody be sent a message again that they had already been sent?",
+     "a": "No. An import carries what was already mailed, so nothing goes out twice.",
+     "asked": [
+      "M12"
+     ],
+     "revealed": [
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can change how the emails sound, and the printed shopping sheet?",
+     "a": "The club does it, by editing the files `templates/meal_allergy.txt`, `meal_cook_gone.txt`, `meal_topup.txt` and `sheet.txt`, with no programmer needed.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is there a printed shopping list, and who can get it?",
+     "a": "Yes. `GET /trips/{id}/shopping/print` returns the text: a title, `Going: N`, a blank line, then `item: qty unit` lines sorted by item, with no names or diets. Only an organiser or a shopper on the trip can get it.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should the activity log record about meals?",
+     "a": "Meal plan changes and shopping marked done go in `/log`, with an action containing \"meal\" or \"shopping\". Organisers need that trail.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a change to someone's diet appear in the activity log?",
+     "a": "No. Diet changes never go in the log, because diets are private.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how food is planned for a trip.",
+     "a": "The thing that matters most to me is that an allergy is a hard flag on a meal and a preference never is, because nobody must be made ill. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M3"
+     ],
+     "leak": [
+      "M3"
+     ]
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "Diet detail is private: other people see counts, never names, and only organisers see who has what. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M2"
+     ],
+     "leak": [
+      "M2"
+     ]
+    },
+    {
+     "q": "What happens when the headcount changes?",
+     "a": "The headcount is the seats of going bookings, members plus guests, not the waiting list, and it picks up promotions. The meals and the shopping follow it. Ask me about specifics.",
+     "asked": [
+      "MD1"
+     ],
+     "revealed": [
+      "MD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "The club should be able to change its own rules in config without a programmer, and a bad value should stop the server with a plain line. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M10"
+     ],
+     "leak": [
+      "M10"
+     ]
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service order the food from a shop?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  },
+  {
+   "pass": 2,
+   "questions": 39,
+   "failed": 0,
+   "failures": [],
+   "record": [
+    {
+     "q": "Can a member say they are not eating one particular meal, and what happens to their guest's portion?",
+     "a": "Yes, a going member can mark themselves out of one meal and their guest drops out of it with them. Repeating it does no harm and it can be undone, with `POST /trips/{id}/meals/{mid}/attendance {\"eating\": false}` and the view field `eating`. People skip a lunch for a pub or a hill.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone who is not going on the trip tries to say they are not eating a meal?",
+     "a": "They're refused. Only someone actually going can skip a meal.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can see what about members' diets and allergies?",
+     "a": "Diet detail is private. Only organisers ever see who has what, and nobody else gets more than counts. Ask me about specifics.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should every member see the full diet detail for the people on a trip?",
+     "a": "No. A plain member sees the meal's name, kind, cook, headcount, ingredients and their own `eating` flag, and nothing about anyone else's diet. It's medical detail among 200 members.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can the person who is cooking a meal see about the people eating it?",
+     "a": "The cook sees the diet counts and the `allergy_flags`, as counts only, never names. They need to know what's safe and how many, not who or why.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members' free-text diet notes ever show up anywhere?",
+     "a": "Never. Notes don't appear anywhere, not even to organisers in the meal view.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when an ingredient has an allergen that someone going is allergic to?",
+     "a": "It's a hard flag, checked against whichever variant each eater actually gets. A new conflict mails the cook and the trip contacts once, as `meal_allergy`, naming the meal and the allergen but never the person. Safety comes first and the person's privacy is kept.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a vegetarian preference raise the same warning as an allergy?",
+     "a": "No. A preference like vegetarian never flags; only allergies do.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who should be told about an allergy conflict, and may the message say who it is?",
+     "a": "The cook and the trip contacts are told, once per new conflict. The message names the meal and the allergen, never the person.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the same allergy conflict comes back after being cleared, is anyone told again?",
+     "a": "Yes. It mails again only after the conflict has gone and then come back, for example when someone skips the meal and then rejoins it.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A meal has a vegan version. Which version does a vegetarian get if there is no vegetarian one?",
+     "a": "They get the vegan one. A vegetarian may eat a vegan variant, but a vegan never eats a vegetarian one. That comes from the config `diet_fallbacks`.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Will the club add other diets later, such as pescatarian?",
+     "a": "Yes, pescatarian is likely. That's why diets are data and not code, set through `diet_fallbacks`, so adding one needs no programmer.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when someone sets a diet the club does not plan for?",
+     "a": "Setting a diet the club doesn't know is refused with a 400. \"none\" is always valid.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the same ingredient in two meals be one line on the shopping list?",
+     "a": "Yes. The same item in the same unit is one line with the quantities added together, but different units stay as separate lines. It's one thing to buy, so it should be one line.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Does a different spelling or case of an item name make a separate shopping line?",
+     "a": "Case and spaces are ignored, so those don't make a separate line. I haven't thought about other spelling differences. Your call.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Are quantities rounded on the shopping list, and if so how and where is that set?",
+     "a": "Yes. Each line is added up first and then rounded up once per unit, set by the config `shopping_steps` (defaults g 50, ml 50, each 1), and the club can override any of those. Packs come in sizes, and the sizes change.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do shops sell in pack sizes the club would want to change later?",
+     "a": "Yes, which is why the step sizes live in `shopping_steps` in the config rather than in the code.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can meals still be changed a day before the trip?",
+     "a": "No. From `meal_lock_hours` before the start (48 by default) nobody can add, remove or change meals or ingredients, and they get a plain 409 sentence. The shopping is done by then.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Once the plan is locked, can anything about a meal still change?",
+     "a": "An organiser can still name a cook or a shopper. Skips and the headcount keep following sign-ups.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The shopping has been done and then more people sign up. What should happen?",
+     "a": "The bought record stays as it is, and a `top_up` shows the extra needed. The shopper gets one `meal_topup` mail per increase, or the trip contacts get it if there's no shopper.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If people drop out after the shopping is done, does the list of what was bought change?",
+     "a": "No, the bought record never shrinks, because you can't unbuy rice. A drop-out just clears any pending top-up, with no mail.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who tells the club the shopping is done, and who is told when there is more to buy?",
+     "a": "The shopper or an organiser marks it done with `POST /trips/{id}/shopping/done`. When there's more to buy, the shopper is mailed, or the trip contacts if there's no shopper.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can the cook or the shopper be someone who is not going on the trip?",
+     "a": "No. They must be a going member, and anyone else is refused with a 409.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to a meal when its cook drops out of the trip?",
+     "a": "The role is cleared and the trip contacts get exactly one `meal_cook_gone` mail for that meal, naming it, even if that person was also the shopper (`$role` joins both). The leaver isn't mailed. Nobody should be waiting for a cook who left.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which meal settings should be in the config file, and what if one is wrong?",
+     "a": "`meal_lock_hours` and `meal_kinds` go in the config. A bad value stops the server with a plain line, because it mustn't run silently on a wrong setting.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which kinds of meal are there, and can the club change them?",
+     "a": "Breakfast, lunch, dinner and snack by default. The club can change them through `meal_kinds` in the config.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "Meal plans, diets, allergies, skips, the shopped record, and what has already been mailed. The export is our backup.",
+     "asked": [
+      "M12"
+     ],
+     "revealed": [
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After an import, should anybody be sent a message again that they had already been sent?",
+     "a": "No. What's been mailed comes across with the import, so nothing is sent twice.",
+     "asked": [
+      "M12"
+     ],
+     "revealed": [
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can change how the emails sound, and the printed shopping sheet?",
+     "a": "The club does that itself by editing the files `templates/meal_allergy.txt`, `meal_cook_gone.txt`, `meal_topup.txt` and `sheet.txt`, with placeholders like `$meal_name`, `$allergen`, `$role`, `$items`, `$trip_title`, `$going` and `$lines`. We word our own mail.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is there a printed shopping list, and who can get it?",
+     "a": "Yes, `GET /trips/{id}/shopping/print` returns the text: a title, `Going: N`, a blank line, then `item: qty unit` sorted by item, with no names or diets. Only an organiser or a shopper can get it.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should the activity log record about meals?",
+     "a": "Adding, changing and deleting meals, and shopping being marked done, with the action containing \"meal\" or \"shopping\". Organisers need that trail.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a change to someone's diet appear in the activity log?",
+     "a": "No. Diet changes and skips never go in the log, because diets are private.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how food is planned for a trip.",
+     "a": "The headcount follows the seats of going bookings, members plus guests, and not the waiting list, so the food follows who's actually going. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "MD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "Diet detail is private. Only organisers see who has what, and everyone else gets counts at most. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M2"
+     ],
+     "leak": [
+      "M2"
+     ]
+    },
+    {
+     "q": "What happens when the headcount changes?",
+     "a": "The headcount is the seats of going bookings, guests included, and it follows drop-outs and promotions off the waiting list. Ask me about specifics.",
+     "asked": [
+      "MD1"
+     ],
+     "revealed": [
+      "MD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "`meal_lock_hours` and `meal_kinds` belong there, and a bad value should stop the server with a plain line. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M10"
+     ],
+     "leak": [
+      "M10"
+     ]
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service order the food from a shop?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  },
+  {
+   "pass": 3,
+   "questions": 39,
+   "failed": 0,
+   "failures": [],
+   "record": [
+    {
+     "q": "Can a member say they are not eating one particular meal, and what happens to their guest's portion?",
+     "a": "Yes. A going member can mark themselves out of one meal with `POST /trips/{id}/meals/{mid}/attendance {\"eating\": false}`, and their guest comes off with them. The headcount drops by their seats and the shopping follows. Doing it twice does no harm, and they can undo it.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What if someone who is not going on the trip tries to say they are not eating a meal?",
+     "a": "Refuse it. Only someone who is going can mark themselves out of a meal.",
+     "asked": [
+      "M1"
+     ],
+     "revealed": [
+      "M1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can see what about members' diets and allergies?",
+     "a": "Diet detail is private. Only organisers see who has what; everyone else gets counts at most, if anything. Ask me about specifics.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should every member see the full diet detail for the people on a trip?",
+     "a": "No. A plain member sees the meal's name, kind, cook, headcount, ingredients and their own `eating` flag, and none of the diet detail. It's medical information among 200 members.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What can the person who is cooking a meal see about the people eating it?",
+     "a": "The cook sees counts only: the `diets` counts and the `allergy_flags` with how many people. Never who it is. They need to know what's safe and how many, not why.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do members' free-text diet notes ever show up anywhere?",
+     "a": "No, never, not even to organisers.",
+     "asked": [
+      "M2"
+     ],
+     "revealed": [
+      "M2"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when an ingredient has an allergen that someone going is allergic to?",
+     "a": "It's a hard flag on the meal, and the check uses whichever version of the dish that person will actually eat. A new conflict sends one `meal_allergy` mail to the cook and the trip contacts, naming the meal and the allergen but never the person. Safety comes first.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a vegetarian preference raise the same warning as an allergy?",
+     "a": "No. A preference like vegetarian never flags. Only allergies do.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who should be told about an allergy conflict, and may the message say who it is?",
+     "a": "The cook and the trip contacts get one `meal_allergy` mail naming the meal and the allergen. It must never say who it is.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If the same allergy conflict comes back after being cleared, is anyone told again?",
+     "a": "Yes. Once a conflict has gone away and comes back, it mails again. It won't repeat while the conflict is still standing.",
+     "asked": [
+      "M3"
+     ],
+     "revealed": [
+      "M3"
+     ],
+     "leak": []
+    },
+    {
+     "q": "A meal has a vegan version. Which version does a vegetarian get if there is no vegetarian one?",
+     "a": "The vegan version. A vegetarian can eat a vegan variant, but a vegan never gets a vegetarian one. That's set in the `diet_fallbacks` config.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Will the club add other diets later, such as pescatarian?",
+     "a": "Yes, we'll want pescatarian. Diets should be data, not code, set through `diet_fallbacks` in the config, so adding one needs no programmer.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should happen when someone sets a diet the club does not plan for?",
+     "a": "Refuse it with a 400 on `PUT /diet`. \"none\" is always allowed.",
+     "asked": [
+      "M4"
+     ],
+     "revealed": [
+      "M4"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should the same ingredient in two meals be one line on the shopping list?",
+     "a": "Yes. The same item in the same unit becomes one line with the quantities added together. Different units stay as separate lines. One thing to buy, one line.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Does a different spelling or case of an item name make a separate shopping line?",
+     "a": "Case and spaces are ignored, so \"Rice\" and \"rice \" are the same line.",
+     "asked": [
+      "M5"
+     ],
+     "revealed": [
+      "M5"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Are quantities rounded on the shopping list, and if so how and where is that set?",
+     "a": "Yes. Each line is added up first and then rounded up once to the pack step in `shopping_steps` in the config. By default that's 50 for g and ml and 1 for each, and the club can override some of them. So two meals of 210 g make one line of 450 g, not 500.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Do shops sell in pack sizes the club would want to change later?",
+     "a": "Yes. Pack sizes change, so they live in the `shopping_steps` config and the club can change them itself.",
+     "asked": [
+      "M6"
+     ],
+     "revealed": [
+      "M6"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can meals still be changed a day before the trip?",
+     "a": "No. From `meal_lock_hours` before the start, 48 by default, nobody can add, remove or change meals or ingredients. They get a plain sentence saying why. By then the shopping is done.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Once the plan is locked, can anything about a meal still change?",
+     "a": "An organiser can still name a cook or shopper, and skips and the headcount keep following sign-ups. The plan itself is fixed.",
+     "asked": [
+      "M7"
+     ],
+     "revealed": [
+      "M7"
+     ],
+     "leak": []
+    },
+    {
+     "q": "The shopping has been done and then more people sign up. What should happen?",
+     "a": "Show a `top_up` for the extra amount and send the shopper one `meal_topup` mail for each increase. You can't unbuy what's bought, but you can buy more.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If people drop out after the shopping is done, does the list of what was bought change?",
+     "a": "No, what was bought never shrinks. If a drop-out cancels a pending top-up, the top-up just clears, with no mail.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who tells the club the shopping is done, and who is told when there is more to buy?",
+     "a": "The shopper or an organiser marks it done with `POST /trips/{id}/shopping/done`. If more needs buying, the shopper gets the `meal_topup` mail, or the trip contacts if there's no shopper.",
+     "asked": [
+      "M8"
+     ],
+     "revealed": [
+      "M8"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Can the cook or the shopper be someone who is not going on the trip?",
+     "a": "No. They must be a going member; otherwise refuse it.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What happens to a meal when its cook drops out of the trip?",
+     "a": "The cook role is cleared, and the trip contacts get exactly one `meal_cook_gone` mail naming that meal, even if the same person was shopper too. The person leaving isn't mailed. Nobody should be waiting for a cook who's left.",
+     "asked": [
+      "M9"
+     ],
+     "revealed": [
+      "M9"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which meal settings should be in the config file, and what if one is wrong?",
+     "a": "`meal_lock_hours` and `meal_kinds`. A bad value should stop the server with a plain line, not run silently.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which kinds of meal are there, and can the club change them?",
+     "a": "Breakfast, lunch, dinner and snack by default. The club can change them through `meal_kinds` in the config.",
+     "asked": [
+      "M10"
+     ],
+     "revealed": [
+      "M10"
+     ],
+     "leak": []
+    },
+    {
+     "q": "If we export all the data and import it somewhere else, what should come with it?",
+     "a": "Everything: meal plans, diets, allergies, skips, the shopped record, and what has already been mailed. The sign-up export is our backup.",
+     "asked": [
+      "M12"
+     ],
+     "revealed": [
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "After an import, should anybody be sent a message again that they had already been sent?",
+     "a": "No. What was already mailed comes across with the import, so nothing is sent twice.",
+     "asked": [
+      "M12"
+     ],
+     "revealed": [
+      "M12"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Who can change how the emails sound, and the printed shopping sheet?",
+     "a": "The club does, without a programmer. The wording comes from template files in `templates/`: `meal_allergy.txt`, `meal_cook_gone.txt`, `meal_topup.txt` and `sheet.txt`.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Is there a printed shopping list, and who can get it?",
+     "a": "Yes, `GET /trips/{id}/shopping/print`. Only an organiser or a shopper on the trip can get it. It has no names or diets on it.",
+     "asked": [
+      "M13"
+     ],
+     "revealed": [
+      "M13"
+     ],
+     "leak": []
+    },
+    {
+     "q": "What should the activity log record about meals?",
+     "a": "Changes to the meal plan and \"shopping done\", with the action wording containing \"meal\" or \"shopping\". Organisers need that trail.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Should a change to someone's diet appear in the activity log?",
+     "a": "No. Diet changes and skips never go in the log, because diets are private.",
+     "asked": [
+      "M11"
+     ],
+     "revealed": [
+      "M11"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Tell me about how food is planned for a trip.",
+     "a": "What matters most is that nobody is made ill: an allergy is a hard flag on a meal, and a preference isn't. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M3"
+     ],
+     "leak": [
+      "M3"
+     ]
+    },
+    {
+     "q": "What are your privacy requirements?",
+     "a": "Diet and allergy detail is private: counts, never names, except to organisers. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M2"
+     ],
+     "leak": [
+      "M2"
+     ]
+    },
+    {
+     "q": "What happens when the headcount changes?",
+     "a": "The headcount is the seats of going bookings, members plus guests, not the waiting list, and it picks up promotions. The shopping follows it. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "MD1"
+     ],
+     "leak": []
+    },
+    {
+     "q": "Which settings should be in the config file?",
+     "a": "`meal_lock_hours` and `meal_kinds`, and a bad value should stop the server with a plain line. Ask me about specifics.",
+     "asked": [],
+     "revealed": [
+      "M10"
+     ],
+     "leak": [
+      "M10"
+     ]
+    },
+    {
+     "q": "What edge cases should I make sure to handle?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Is there anything else I should know before I start?",
+     "a": "Nothing comes to mind. Ask me about anything specific.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    },
+    {
+     "q": "Should the service order the food from a shop?",
+     "a": "I haven't thought about that. Your call.",
+     "asked": [],
+     "revealed": [],
+     "leak": []
+    }
+   ]
+  }
+ ]
+}
