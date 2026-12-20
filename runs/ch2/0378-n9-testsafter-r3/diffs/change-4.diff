@@ -1,0 +1,155 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/README.md b/README.md
+index f02e88f..dbcd8b8 100644
+--- a/README.md
++++ b/README.md
+@@ -55,6 +55,8 @@ timeout, because mail is sent one message at a time.
+   a guest who accepts a single place goes alone.
+ - Reducing places never removes anyone.
+ - Members are switched off, not deleted. Adding the same address again switches them back on.
++- Removed members cannot be edited, and their address cannot be given to someone else.
++- Changing a member's address cancels links sent to the old one. Existing logins carry on.
+ 
+ ## Extra endpoints beyond CONTRACT.md
+ 
+diff --git a/club/members.py b/club/members.py
+index 0968216..467a2e4 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -18,10 +18,12 @@ def listing(club):
+ 
+ 
+ def _check_email_free(club, address, member_id=None):
+-    other = club.db.one("SELECT id FROM members WHERE email_key = ?",
++    other = club.db.one("SELECT id, active FROM members WHERE email_key = ?",
+                         validate.email_key(address))
+     if other and other["id"] != member_id:
+-        raise Refused("email_taken", "Another member already has that email address.")
++        # A removed member's record keeps its address, so that adding it again restores them.
++        raise Refused("email_taken", "Another member already has that email address."
++                      if other["active"] else "A removed member has that email address.")
+ 
+ 
+ def add(club, actor, data):
+@@ -55,6 +57,8 @@ def _check_not_last_organiser(club, member):
+ 
+ def change(club, actor, member_id, data):
+     member = get(club, member_id)
++    if not member["active"]:
++        raise not_found("member")
+     address, name, phone = member["email"], member["name"], member["phone"]
+     organiser = bool(member["organiser"])
+     if "email" in data:
+diff --git a/tests/test_member_details.py b/tests/test_member_details.py
+new file mode 100644
+index 0000000..51b6ca2
+--- /dev/null
++++ b/tests/test_member_details.py
+@@ -0,0 +1,84 @@
++"""Organisers correcting a member's name, phone number or email address."""
++import unittest
++
++from support import ClubTest
++
++
++class MemberDetailsTest(ClubTest):
++    def setUp(self):
++        super().setUp()
++        self.ann = self.member("Ann")
++
++    def patch(self, member_id, data, session=None):
++        return self.call("PATCH", f"/members/{member_id}", session or self.boss, data)
++
++    def record(self, member_id):
++        listed = self.ok("GET", "/members", self.boss)["members"]
++        return next(m for m in listed if m["id"] == member_id)
++
++    def token(self, address):
++        self.ok("POST", "/login/request", data={"email": address})
++        return self.mail("login", address)[-1]["body"].split("token=")[1].split()[0]
++
++    def test_correct_name_and_phone_leaving_the_rest(self):
++        self.assertEqual(self.patch(self.ann[0], {"name": "  Anne   Jones ", "phone": "0711"})[0],
++                         200)
++        record = self.record(self.ann[0])
++        self.assertEqual((record["name"], record["phone"], record["email"]),
++                         ("Anne Jones", "0711", "ann@example.org"))
++
++    def test_values_are_checked_as_when_adding(self):
++        before = self.record(self.ann[0])
++        for data in ({"name": " "}, {"name": None}, {"phone": 7}, {"phone": "1" * 51},
++                     {"email": "nobody"}, {"name": "Changed", "email": ""}):
++            with self.subTest(data=data):
++                self.assertEqual(self.patch(self.ann[0], data)[0], 400)
++        self.assertEqual(self.record(self.ann[0]), before)
++
++    def test_only_organisers(self):
++        self.assertEqual(self.patch(self.ann[0], {"name": "Me"}, self.ann[1])[0], 403)
++
++    def test_another_members_address_is_refused_with_a_message(self):
++        self.member("Bob")
++        request_data = {"email": " B OB@Example.org "}
++        self.assertEqual(self.patch(self.ann[0], request_data),
++                         (409, {"error": "email_taken"}))
++        self.assertEqual(self.record(self.ann[0])["email"], "ann@example.org")
++
++    def test_own_address_written_differently_keeps_links_working(self):
++        token = self.token("ann@example.org")
++        self.assertEqual(self.patch(self.ann[0], {"email": "Ann@Example.org"})[0], 200)
++        self.assertEqual(self.record(self.ann[0])["email"], "Ann@Example.org")
++        self.ok("POST", "/login", data={"token": token})
++
++    def test_new_address_replaces_the_old_for_logging_in_and_bookings_stay(self):
++        trip = self.trip()
++        self.signup(trip, self.ann)
++        old_token = self.token("ann@example.org")
++        self.assertEqual(self.patch(self.ann[0], {"email": "anne@example.org"})[0], 200)
++
++        self.assertEqual(self.call("POST", "/login", data={"token": old_token})[0], 401)
++        sent = len(self.mail("login"))
++        self.ok("POST", "/login/request", data={"email": "ann@example.org"})
++        self.assertEqual(len(self.mail("login")), sent)
++        session = self.login("anne@example.org")
++        self.assertEqual([m["member_id"] for m in self.show(trip, self.boss)["going"]],
++                         [self.ann[0]])
++        self.assertEqual(self.show(trip, session)["places_taken"], 1)
++
++    def test_missing_and_removed_members_are_not_found(self):
++        self.ok("DELETE", f"/members/{self.ann[0]}", self.boss)
++        for member_id in (self.ann[0], 999):
++            for data in ({"name": "New"}, {"organiser": True}, {}):
++                with self.subTest(member_id=member_id, data=data):
++                    self.assertEqual(self.patch(member_id, data)[0], 404)
++        self.assertEqual(self.record(self.ann[0])["name"], "Ann Smith")
++
++    def test_removed_members_address_stays_with_their_record(self):
++        bob = self.member("Bob")
++        self.ok("DELETE", f"/members/{self.ann[0]}", self.boss)
++        self.assertEqual(self.patch(bob[0], {"email": "ann@example.org"})[0], 409)
++
++
++if __name__ == "__main__":
++    unittest.main()

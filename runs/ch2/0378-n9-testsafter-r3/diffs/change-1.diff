@@ -1,0 +1,183 @@
+diff --git a/CHANGE.md b/CHANGE.md
+new file mode 100644
+index 0000000..f61f6b8
+--- /dev/null
++++ b/CHANGE.md
+@@ -0,0 +1,10 @@
++# Change 1: a meeting point for each trip
++
++Organisers want to say where a walk meets, for example "Car park by the church".
++
++- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
++- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
++  that is not text, or is too long, is refused with a 4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
++- `GET /export` carries it. An export file made before this change must still load with
++  `IMPORT_FILE`; its trips simply have no meeting point.
+diff --git a/club/db.py b/club/db.py
+index 963e890..cca7306 100644
+--- a/club/db.py
++++ b/club/db.py
+@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS trips (
+     title TEXT NOT NULL,
+     starts_at TEXT NOT NULL,
+     places INTEGER NOT NULL,
+-    cancelled INTEGER NOT NULL DEFAULT 0
++    cancelled INTEGER NOT NULL DEFAULT 0,
++    meeting_point TEXT NOT NULL DEFAULT ''
+ );
+ CREATE TABLE IF NOT EXISTS contacts (
+     trip_id INTEGER NOT NULL,
+@@ -89,6 +90,13 @@ class Database:
+             os.path.join(data_dir, "club.db"), isolation_level=None, check_same_thread=False)
+         self._connection.row_factory = sqlite3.Row
+         self._connection.executescript(SCHEMA)
++        self._upgrade()
++
++    def _upgrade(self):
++        """Add what a database made by an earlier version does not have yet."""
++        columns = [row["name"] for row in self.all("PRAGMA table_info(trips)")]
++        if "meeting_point" not in columns:
++            self.run("ALTER TABLE trips ADD COLUMN meeting_point TEXT NOT NULL DEFAULT ''")
+ 
+     @contextmanager
+     def transaction(self):
+diff --git a/club/trips.py b/club/trips.py
+index fea82fe..6b59913 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -18,11 +18,18 @@ def _future_start(club, data):
+     return stamp(starts_at)
+ 
+ 
++def _meeting_point(data):
++    """One line, "" for none. Left out is allowed; null is not text."""
++    if "meeting_point" in data and not isinstance(data["meeting_point"], str):
++        raise bad_request("meeting_point must be text.")
++    return validate.text(data, "meeting_point", required=False)
++
++
+ def create(club, actor, data):
+     trip_id = club.db.run(
+-        "INSERT INTO trips (title, starts_at, places) VALUES (?, ?, ?)",
++        "INSERT INTO trips (title, starts_at, places, meeting_point) VALUES (?, ?, ?, ?)",
+         validate.text(data, "title"), _future_start(club, data),
+-        validate.whole_number(data, "places")).lastrowid
++        validate.whole_number(data, "places"), _meeting_point(data)).lastrowid
+     club.db.run("INSERT INTO contacts VALUES (?, ?)", trip_id, actor["id"])
+     club.record("trip_created", actor, trip_id=trip_id)
+     return trip_id
+@@ -50,7 +57,11 @@ def change(club, actor, trip_id, data):
+             starts_at = _future_start(club, data)
+     if "places" in data:
+         places = validate.whole_number(data, "places")
+-    changed = (title, starts_at, places) != (trip["title"], trip["starts_at"], trip["places"])
++    meeting_point = trip["meeting_point"]
++    if "meeting_point" in data:
++        meeting_point = _meeting_point(data)
++    changed = (title, starts_at, places, meeting_point) != (
++        trip["title"], trip["starts_at"], trip["places"], trip["meeting_point"])
+ 
+     if "contacts" in data:
+         wanted = _check_contacts(club, data["contacts"])
+@@ -62,8 +73,8 @@ def change(club, actor, trip_id, data):
+     if not changed:
+         return
+ 
+-    club.db.run("UPDATE trips SET title = ?, starts_at = ?, places = ? WHERE id = ?",
+-                title, starts_at, places, trip_id)
++    club.db.run("UPDATE trips SET title = ?, starts_at = ?, places = ?, meeting_point = ? "
++                "WHERE id = ?", title, starts_at, places, meeting_point, trip_id)
+     club.record("trip_changed", actor, trip_id=trip_id)
+     updated = get(club, trip_id)
+     if starts_at != trip["starts_at"]:
+@@ -107,6 +118,7 @@ def view(club, trip, viewer):
+         "id": trip["id"], "title": trip["title"], "starts_at": trip["starts_at"],
+         "places": trip["places"], "places_taken": bookings.places_taken(club, trip["id"]),
+         "cancelled": bool(trip["cancelled"]),
++        "meeting_point": trip["meeting_point"],
+         "contacts": [c["id"] for c in notices.contacts(club, trip["id"])],
+         "me": me, "my_guest_name": booking["guest_name"] if booking else None,
+     }
+diff --git a/tests/test_meeting_point.py b/tests/test_meeting_point.py
+new file mode 100644
+index 0000000..237f04b
+--- /dev/null
++++ b/tests/test_meeting_point.py
+@@ -0,0 +1,76 @@
++import os
++import sqlite3
++import unittest
++
++from support import ClubTest
++
++PLACE = "Car park by the church"
++
++
++class MeetingPointTest(ClubTest):
++    def create(self, **extra):
++        return self.call("POST", "/trips", self.boss, {
++            "title": "Walk", "starts_at": "2027-05-01T08:00:00Z", "places": 5, **extra})
++
++    def patch(self, trip, data):
++        return self.call("PATCH", f"/trips/{trip}", self.boss, data)
++
++    def point(self, trip):
++        return self.show(trip, self.boss)["meeting_point"]
++
++    def test_set_shown_to_members_changed_and_cleared(self):
++        trip = self.create(meeting_point=PLACE)[1]["id"]
++        ann = self.member("Ann")
++        self.assertEqual(self.show(trip, ann[1])["meeting_point"], PLACE)
++        listed = self.ok("GET", "/trips", ann[1])["trips"]
++        self.assertEqual(listed[0]["meeting_point"], PLACE)
++        self.assertEqual(self.patch(trip, {"meeting_point": "The station"})[0], 200)
++        self.assertEqual(self.point(trip), "The station")
++        self.patch(trip, {"title": "Longer walk"})
++        self.assertEqual(self.point(trip), "The station")
++        self.patch(trip, {"meeting_point": ""})
++        self.assertEqual(self.point(trip), "")
++
++    def test_none_given_is_empty(self):
++        self.assertEqual(self.point(self.trip()), "")
++
++    def test_kept_to_one_line_of_at_most_200_characters(self):
++        trip = self.create(meeting_point="  Car park\r\nby the church ")[1]["id"]
++        self.assertEqual(self.point(trip), PLACE)
++        self.assertEqual(self.patch(trip, {"meeting_point": "x" * 200})[0], 200)
++        self.assertEqual(self.point(trip), "x" * 200)
++
++    def test_bad_values_are_refused_and_change_nothing(self):
++        trip = self.create(meeting_point=PLACE)[1]["id"]
++        for value in (None, 7, True, ["a"], {}, "x" * 201):
++            with self.subTest(value=value):
++                self.assertEqual(self.create(meeting_point=value)[0], 400)
++                self.assertEqual(
++                    self.patch(trip, {"title": "New", "meeting_point": value})[0], 400)
++                shown = self.show(trip, self.boss)
++                self.assertEqual((shown["title"], shown["meeting_point"]), ("Walk", PLACE))
++        self.assertEqual(len(self.ok("GET", "/trips", self.boss)["trips"]), 1)
++
++    def test_members_cannot_set_it(self):
++        trip = self.trip()
++        ann = self.member("Ann")
++        status, _ = self.call("PATCH", f"/trips/{trip}", ann[1], {"meeting_point": PLACE})
++        self.assertEqual(status, 403)
++
++    def test_database_from_before_the_change_is_upgraded(self):
++        trip = self.trip()
++        self.club.db.close()
++        old = sqlite3.connect(os.path.join(self.dir, "club.db"))
++        old.execute("ALTER TABLE trips DROP COLUMN meeting_point")
++        old.commit()
++        old.close()
++        self.start()
++        self.assertEqual(self.point(trip), "")
++        self.assertEqual(self.patch(trip, {"meeting_point": PLACE})[0], 200)
++        self.club.db.close()
++        self.start()  # upgrading happens only once
++        self.assertEqual(self.point(trip), PLACE)
++
++
++if __name__ == "__main__":
++    unittest.main()

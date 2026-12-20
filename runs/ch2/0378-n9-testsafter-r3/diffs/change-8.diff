@@ -1,0 +1,139 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index d80ada7..37c6f43 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,10 @@
+-# Change 7: put a cancelled trip back on
++# Change 8: a few numbers for the committee
+ 
+-A trip cancelled for weather is sometimes back on the next day.
++The committee asks the organisers the same questions every month.
+ 
+-- `POST /trips/{id}/reopen`, organisers only. Answers 200.
+-- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
+-  was booked when it was cancelled is booked as before, going or waiting, in the same order.
+-- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
+-  wording lives with the other emails.
+-- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
+-- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
++- `GET /stats`, organisers only (members get 403). Answers 200 with:
++  - `members`: how many members the club has now (removed members are not counted);
++  - `upcoming_trips`: how many trips have not started and are not cancelled;
++  - `places`: the places on those trips, added up;
++  - `places_taken`: the places taken on those trips, added up, guests included;
++  - `waiting`: how many bookings are waiting on those trips.
+diff --git a/README.md b/README.md
+index b40ed91..70c6a3d 100644
+--- a/README.md
++++ b/README.md
+@@ -71,5 +71,6 @@ timeout, because mail is sent one message at a time.
+ cancelled trip back on, bookings and all, if it has not started), `DELETE /trips/{id}/guest`, `GET /trips?past=true`, `GET /me/trips` (the caller's own
+ upcoming bookings), `GET /log`,
+ `GET /export` (organisers; every trip's details, not members or bookings),
+-`GET /mail/failures`. Organisers may pass `member_id` to sign-up, drop-out, accept and
++`GET /mail/failures`,
++`GET /stats` (organisers; members, and totals for trips still to come). Organisers may pass `member_id` to sign-up, drop-out, accept and
+ guest removal.
+diff --git a/club/api.py b/club/api.py
+index 6ff4803..91f5d7e 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -171,6 +171,11 @@ def guest_remove(club, request, trip_id):
+                                  request.member)
+ 
+ 
++@route("GET", "/stats", "organiser")
++def stats(club, request):
++    return trips.stats(club)
++
++
+ @route("GET", "/export", "organiser")
+ def export(club, request):
+     return {"trips": trips.export(club)}
+diff --git a/club/trips.py b/club/trips.py
+index 1020b34..a3aaa16 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -198,6 +198,21 @@ def listing(club, viewer, include_past):
+     return [view(club, trip, viewer) for trip in rows]
+ 
+ 
++def stats(club):
++    """The committee's monthly numbers. Upcoming means not started and not cancelled."""
++    upcoming = "FROM trips t WHERE NOT t.cancelled AND t.starts_at > ?"
++    now = stamp(club.clock.now())
++    trips, places = club.db.one(
++        f"SELECT COUNT(*), COALESCE(SUM(t.places), 0) {upcoming}", now)
++    taken, waiting = club.db.one(
++        "SELECT COALESCE(SUM((b.status = 'going') * (1 + (b.guest_name IS NOT NULL))), 0), "
++        "COALESCE(SUM(b.status = 'waiting'), 0) "
++        f"FROM bookings b WHERE b.trip_id IN (SELECT t.id {upcoming})", now)
++    return {"members": club.db.one("SELECT COUNT(*) FROM members WHERE active")[0],
++            "upcoming_trips": trips, "places": places, "places_taken": taken,
++            "waiting": waiting}
++
++
+ def export(club):
+     """Every trip's own details, past and cancelled ones included. Nothing about bookings."""
+     return [{**dict(trip), "cancelled": bool(trip["cancelled"]),
+diff --git a/tests/test_stats.py b/tests/test_stats.py
+new file mode 100644
+index 0000000..bdc1fc5
+--- /dev/null
++++ b/tests/test_stats.py
+@@ -0,0 +1,55 @@
++import unittest
++
++from support import ClubTest
++
++
++class StatsTest(ClubTest):
++    def stats(self):
++        return self.ok("GET", "/stats", self.boss)
++
++    def test_a_new_club(self):
++        self.assertEqual(self.stats(), {"members": 1, "upcoming_trips": 0, "places": 0,
++                                        "places_taken": 0, "waiting": 0})
++
++    def test_totals_count_guests_as_places_and_pairs_as_one_booking(self):
++        first = self.trip(places=2)
++        second = self.trip(places=5, starts_at="2027-06-01T08:00:00Z")
++        ann, bob, cat = self.member("Ann"), self.member("Bob"), self.member("Cat")
++        self.signup(first, ann, guest="Gus")
++        self.signup(first, bob, guest="Hal")
++        self.signup(first, cat)
++        self.signup(second, ann)
++        self.assertEqual(self.stats(), {"members": 4, "upcoming_trips": 2, "places": 7,
++                                        "places_taken": 3, "waiting": 2})
++
++    def test_started_and_cancelled_trips_are_left_out(self):
++        started = self.trip(starts_at="2027-05-01T08:00:00Z")
++        cancelled = self.trip(places=3, starts_at="2027-06-01T08:00:00Z")
++        self.trip(places=4, starts_at="2027-06-01T08:00:00Z")
++        ann, bob = self.member("Ann"), self.member("Bob")
++        for trip in (started, cancelled):
++            self.signup(trip, ann)
++            self.signup(trip, bob)
++        self.ok("POST", f"/trips/{cancelled}/cancel", self.boss)
++        self.clock("2027-05-01T08:00:00Z")
++        self.assertEqual(self.stats(), {"members": 3, "upcoming_trips": 1, "places": 4,
++                                        "places_taken": 0, "waiting": 0})
++
++    def test_removed_members_are_not_counted(self):
++        trip = self.trip()
++        ann, bob = self.member("Ann"), self.member("Bob")
++        self.signup(trip, ann)
++        self.signup(trip, bob)
++        self.ok("DELETE", f"/members/{ann[0]}", self.boss)
++        self.assertEqual(self.stats(), {"members": 2, "upcoming_trips": 1, "places": 1,
++                                        "places_taken": 1, "waiting": 0})
++
++    def test_organisers_only(self):
++        ann = self.member("Ann")
++        self.assertEqual(self.call("GET", "/stats", ann[1]),
++                         (403, {"error": "organisers_only"}))
++        self.assertEqual(self.call("GET", "/stats")[0], 401)
++
++
++if __name__ == "__main__":
++    unittest.main()

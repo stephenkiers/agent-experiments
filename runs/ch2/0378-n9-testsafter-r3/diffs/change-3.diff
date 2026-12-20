@@ -1,0 +1,171 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index 36870bd..f02e88f 100644
+--- a/README.md
++++ b/README.md
+@@ -59,6 +59,7 @@ timeout, because mail is sent one message at a time.
+ ## Extra endpoints beyond CONTRACT.md
+ 
+ `POST /logout`, `POST /logout/all`, `GET /members`, `PATCH /members/{id}`,
+-`POST /trips/{id}/accept`, `POST /trips/{id}/copy` (organisers; `{"starts_at"}`), `DELETE /trips/{id}/guest`, `GET /trips?past=true`, `GET /log`,
++`POST /trips/{id}/accept`, `POST /trips/{id}/copy` (organisers; `{"starts_at"}`), `DELETE /trips/{id}/guest`, `GET /trips?past=true`, `GET /me/trips` (the caller's own
++upcoming bookings), `GET /log`,
+ `GET /mail/failures`. Organisers may pass `member_id` to sign-up, drop-out, accept and
+ guest removal.
+diff --git a/club/api.py b/club/api.py
+index be8e03c..d82149b 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -90,6 +90,11 @@ def member_remove(club, request, member_id):
+     members.switch_off(club, request.member, member_id)
+ 
+ 
++@route("GET", "/me/trips")
++def my_trips(club, request):
++    return {"trips": trips.mine(club, request.member)}
++
++
+ @route("GET", "/trips")
+ def trip_list(club, request):
+     include_past = request.query.get("past") == "true"
+diff --git a/club/trips.py b/club/trips.py
+index 15ad455..e6b3b15 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -118,12 +118,16 @@ def _short_name(name):
+     return f"{parts[0]} {parts[-1][0].upper()}." if len(parts) > 1 else name
+ 
+ 
++def _is_offered(club, trip):
++    """Whether those waiting for this trip may accept a place now."""
++    return not trip["cancelled"] and not bookings.has_started(club, trip) \
++        and bookings.in_late_window(club, trip) and bookings.free_places(club, trip) > 0
++
++
+ def view(club, trip, viewer):
+     """A trip as this viewer may see it, without the lists of people."""
+     me = bookings.standing(club, trip, viewer["id"])
+-    if me["status"] == "waiting" and not trip["cancelled"] \
+-            and not bookings.has_started(club, trip) and bookings.in_late_window(club, trip) \
+-            and bookings.free_places(club, trip) > 0:
++    if me["status"] == "waiting" and _is_offered(club, trip):
+         me = {"status": "offered"}
+     booking = bookings.find(club, trip["id"], viewer["id"])
+     return {
+@@ -142,6 +146,23 @@ def listing(club, viewer, include_past):
+     return [view(club, trip, viewer) for trip in rows]
+ 
+ 
++def mine(club, member):
++    """The trips still to come that this member is booked on or waiting for, soonest first."""
++    rows = club.db.all(
++        "SELECT t.* FROM trips t JOIN bookings b ON b.trip_id = t.id "
++        "WHERE b.member_id = ? AND NOT t.cancelled AND t.starts_at > ? "
++        "ORDER BY t.starts_at, t.id", member["id"], stamp(club.clock.now()))
++    result = []
++    for trip in rows:
++        # An offered member is still on the waiting list, so keeps a position here.
++        where = bookings.standing(club, trip, member["id"])
++        if where["status"] == "waiting" and _is_offered(club, trip):
++            where["status"] = "offered"
++        result.append({"id": trip["id"], "title": trip["title"], "starts_at": trip["starts_at"],
++                       "meeting_point": trip["meeting_point"], **where})
++    return result
++
++
+ def detail(club, trip_id, viewer):
+     """Organisers see everyone in full. A member with a place sees short names of those going."""
+     trip = get(club, trip_id)
+diff --git a/tests/test_my_trips.py b/tests/test_my_trips.py
+new file mode 100644
+index 0000000..62631c1
+--- /dev/null
++++ b/tests/test_my_trips.py
+@@ -0,0 +1,65 @@
++import unittest
++
++from support import ClubTest
++
++
++class MyTripsTest(ClubTest):
++    def mine(self, member):
++        return self.ok("GET", "/me/trips", member[1])["trips"]
++
++    def ids(self, member):
++        return [t["id"] for t in self.mine(member)]
++
++    def test_entries_for_going_and_waiting(self):
++        trip = self.trip()
++        self.ok("PATCH", f"/trips/{trip}", self.boss, {"meeting_point": "The station"})
++        ann, bob, cat = self.member("Ann"), self.member("Bob"), self.member("Cat")
++        for member in (ann, bob, cat):
++            self.signup(trip, member)
++        entry = {"id": trip, "title": "Pen y Fan", "starts_at": "2027-05-01T08:00:00Z",
++                 "meeting_point": "The station"}
++        self.assertEqual(self.mine(ann), [{**entry, "status": "going"}])
++        self.assertEqual(self.mine(bob), [{**entry, "status": "waiting", "position": 1}])
++        self.assertEqual(self.mine(cat), [{**entry, "status": "waiting", "position": 2}])
++
++    def test_offered_keeps_the_position_in_the_queue(self):
++        trip = self.trip()
++        ann, bob, cat = self.member("Ann"), self.member("Bob"), self.member("Cat")
++        for member in (ann, bob, cat):
++            self.signup(trip, member)
++        self.tick("2027-04-30T12:00:00Z")
++        self.dropout(trip, ann)
++        for member, position in ((bob, 1), (cat, 2)):
++            entry = self.mine(member)[0]
++            self.assertEqual((entry["status"], entry["position"]), ("offered", position))
++        self.ok("POST", f"/trips/{trip}/accept", cat[1])
++        self.assertEqual(self.mine(cat)[0]["status"], "going")
++        self.assertNotIn("position", self.mine(cat)[0])
++        self.assertEqual(self.mine(bob)[0]["status"], "waiting")
++
++    def test_only_own_upcoming_uncancelled_trips_soonest_first(self):
++        later = self.trip(starts_at="2027-06-01T08:00:00Z")
++        sooner = self.trip(starts_at="2027-05-01T08:00:00Z")
++        cancelled = self.trip()
++        dropped = self.trip()
++        others = self.trip()
++        ann, bob = self.member("Ann"), self.member("Bob")
++        for trip in (later, sooner, cancelled, dropped):
++            self.signup(trip, ann)
++        self.signup(others, bob)
++        self.ok("POST", f"/trips/{cancelled}/cancel", self.boss)
++        self.dropout(dropped, ann)
++        self.assertEqual(self.ids(ann), [sooner, later])
++        self.assertEqual(self.ids(bob), [others])
++        self.assertEqual(self.ids(("", self.boss)), [])
++        self.clock("2027-05-01T07:59:59Z")
++        self.assertEqual(self.ids(ann), [sooner, later])
++        self.clock("2027-05-01T08:00:00Z")
++        self.assertEqual(self.ids(ann), [later])
++
++    def test_login_is_needed(self):
++        self.assertEqual(self.call("GET", "/me/trips")[0], 401)
++
++
++if __name__ == "__main__":
++    unittest.main()

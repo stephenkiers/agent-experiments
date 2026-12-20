@@ -1,0 +1,346 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 81faaeb..53ef552 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,14 @@
+-# Change 5: close sign-ups before the start
++# Change 6: a limit on the waiting list
+ 
+-Some clubs need the final numbers the night before.
++For some walks a long waiting list only disappoints people.
+ 
+-- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
+-  default is 0, which means sign-ups stay open until the trip starts, as now.
+-- When it is above 0, a sign-up made less than that many hours before the trip starts is
+-  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
+-  offered place.
+-- A value that is not a number, or is below 0, stops the server from starting, like a mistake
+-  in any other setting.
++- A trip has an optional `reserve_limit`: a whole number, 0 or more, or `null` for no limit
++  (the default).
++- `POST /trips` and `PATCH /trips/{id}` accept `reserve_limit`. Anything else is refused with a
++  4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `reserve_limit`.
++- When the waiting list already holds that many bookings, a sign-up that would have to wait is
++  refused with 409 and a plain `message`. With a limit of 0 there is no waiting list at all.
++  People already waiting stay when the limit is lowered.
++- A copy of a trip has the same limit. `GET /export` carries it, and an export file made before
++  this change must still load.
+diff --git a/README.md b/README.md
+index 5b8fad2..68a82fc 100644
+--- a/README.md
++++ b/README.md
+@@ -55,6 +55,9 @@ timeout, because mail is sent one message at a time.
+ - In the late window everyone waiting is emailed and the first to accept wins. A member with
+   a guest who accepts a single place goes alone.
+ - Reducing places never removes anyone.
++- A trip may have a `reserve_limit`: the most bookings its waiting list takes (a member and
++  guest are one). 0 means no waiting list, `null` (the default) no limit. It applies to
++  organisers adding people too, and lowering it removes nobody.
+ - Once sign-ups close, nobody new can sign up or add a guest, organisers included. Dropping
+   out, accepting an offer, moving up the waiting list and renaming a guest still work.
+ - Members are switched off, not deleted. Adding the same address again switches them back on.
+@@ -66,5 +69,6 @@ timeout, because mail is sent one message at a time.
+ `POST /logout`, `POST /logout/all`, `GET /members`, `PATCH /members/{id}`,
+ `POST /trips/{id}/accept`, `POST /trips/{id}/copy` (organisers; `{"starts_at"}`), `DELETE /trips/{id}/guest`, `GET /trips?past=true`, `GET /me/trips` (the caller's own
+ upcoming bookings), `GET /log`,
++`GET /export` (organisers; every trip's details, not members or bookings),
+ `GET /mail/failures`. Organisers may pass `member_id` to sign-up, drop-out, accept and
+ guest removal.
+diff --git a/club/api.py b/club/api.py
+index d82149b..388de5b 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -166,6 +166,11 @@ def guest_remove(club, request, trip_id):
+                                  request.member)
+ 
+ 
++@route("GET", "/export", "organiser")
++def export(club, request):
++    return {"trips": trips.export(club)}
++
++
+ @route("GET", "/log", "organiser")
+ def history(club, request):
+     return {"log": club.history()}
+diff --git a/club/bookings.py b/club/bookings.py
+index 2a5c9bc..98c1c10 100644
+--- a/club/bookings.py
++++ b/club/bookings.py
+@@ -130,6 +130,8 @@ def sign_up(club, trip, member, actor, guest_name):
+     queue_first = in_late_window(club, trip) and bool(bookings(club, trip["id"], "waiting"))
+     fits = party_size(guest_name) <= free_places(club, trip)
+     status = "going" if fits and not queue_first else "waiting"
++    if status == "waiting":
++        _check_waiting_list_open(club, trip)
+     club.db.run("INSERT INTO bookings (trip_id, member_id, status, guest_name) VALUES (?, ?, ?, ?)",
+                 trip["id"], member["id"], status, guest_name or None)
+     club.record("signed_up", actor, member, trip["id"])
+@@ -142,6 +144,16 @@ def sign_up(club, trip, member, actor, guest_name):
+     return where
+ 
+ 
++def _check_waiting_list_open(club, trip):
++    """Refuses a new booking on a waiting list that is at, or over, the trip's limit."""
++    limit = trip["reserve_limit"]
++    if limit is None or len(bookings(club, trip["id"], "waiting")) < limit:
++        return
++    raise Refused("waiting_list_full",
++                  "This trip is full and has no waiting list." if limit == 0
++                  else "This trip is full and so is its waiting list.")
++
++
+ def _check_guests_allowed(club):
+     if club.config["guest_limit"] < 1:
+         raise Refused("guests_not_allowed", "Guests cannot be brought on trips.")
+diff --git a/club/db.py b/club/db.py
+index cca7306..1309ab3 100644
+--- a/club/db.py
++++ b/club/db.py
+@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS trips (
+     starts_at TEXT NOT NULL,
+     places INTEGER NOT NULL,
+     cancelled INTEGER NOT NULL DEFAULT 0,
+-    meeting_point TEXT NOT NULL DEFAULT ''
++    meeting_point TEXT NOT NULL DEFAULT '',
++    reserve_limit INTEGER  -- NULL for no limit on the waiting list
+ );
+ CREATE TABLE IF NOT EXISTS contacts (
+     trip_id INTEGER NOT NULL,
+@@ -97,6 +98,8 @@ class Database:
+         columns = [row["name"] for row in self.all("PRAGMA table_info(trips)")]
+         if "meeting_point" not in columns:
+             self.run("ALTER TABLE trips ADD COLUMN meeting_point TEXT NOT NULL DEFAULT ''")
++        if "reserve_limit" not in columns:
++            self.run("ALTER TABLE trips ADD COLUMN reserve_limit INTEGER")
+ 
+     @contextmanager
+     def transaction(self):
+diff --git a/club/trips.py b/club/trips.py
+index e6b3b15..1f5d1e4 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -25,11 +25,20 @@ def _meeting_point(data):
+     return validate.text(data, "meeting_point", required=False)
+ 
+ 
++def _reserve_limit(data):
++    """None, or left out, is no limit."""
++    if data.get("reserve_limit") is None:
++        return None
++    return validate.whole_number(data, "reserve_limit", low=0)
++
++
+ def create(club, actor, data):
+     trip_id = club.db.run(
+-        "INSERT INTO trips (title, starts_at, places, meeting_point) VALUES (?, ?, ?, ?)",
++        "INSERT INTO trips (title, starts_at, places, meeting_point, reserve_limit) "
++        "VALUES (?, ?, ?, ?, ?)",
+         validate.text(data, "title"), _future_start(club, data),
+-        validate.whole_number(data, "places"), _meeting_point(data)).lastrowid
++        validate.whole_number(data, "places"), _meeting_point(data),
++        _reserve_limit(data)).lastrowid
+     club.db.run("INSERT INTO contacts VALUES (?, ?)", trip_id, actor["id"])
+     club.record("trip_created", actor, trip_id=trip_id)
+     return trip_id
+@@ -39,8 +48,10 @@ def copy(club, actor, trip_id, data):
+     """A new trip like this one at another time, with nobody booked and not cancelled."""
+     trip = get(club, trip_id)
+     new_id = club.db.run(
+-        "INSERT INTO trips (title, starts_at, places, meeting_point) VALUES (?, ?, ?, ?)",
+-        trip["title"], _future_start(club, data), trip["places"], trip["meeting_point"]).lastrowid
++        "INSERT INTO trips (title, starts_at, places, meeting_point, reserve_limit) "
++        "VALUES (?, ?, ?, ?, ?)",
++        trip["title"], _future_start(club, data), trip["places"], trip["meeting_point"],
++        trip["reserve_limit"]).lastrowid
+     club.db.run("INSERT INTO contacts SELECT ?, member_id FROM contacts WHERE trip_id = ?",
+                 new_id, trip_id)
+     club.record("trip_created", actor, trip_id=new_id)
+@@ -72,8 +83,12 @@ def change(club, actor, trip_id, data):
+     meeting_point = trip["meeting_point"]
+     if "meeting_point" in data:
+         meeting_point = _meeting_point(data)
+-    changed = (title, starts_at, places, meeting_point) != (
+-        trip["title"], trip["starts_at"], trip["places"], trip["meeting_point"])
++    reserve_limit = trip["reserve_limit"]
++    if "reserve_limit" in data:
++        reserve_limit = _reserve_limit(data)
++    changed = (title, starts_at, places, meeting_point, reserve_limit) != (
++        trip["title"], trip["starts_at"], trip["places"], trip["meeting_point"],
++        trip["reserve_limit"])
+ 
+     if "contacts" in data:
+         wanted = _check_contacts(club, data["contacts"])
+@@ -85,8 +100,9 @@ def change(club, actor, trip_id, data):
+     if not changed:
+         return
+ 
+-    club.db.run("UPDATE trips SET title = ?, starts_at = ?, places = ?, meeting_point = ? "
+-                "WHERE id = ?", title, starts_at, places, meeting_point, trip_id)
++    club.db.run("UPDATE trips SET title = ?, starts_at = ?, places = ?, meeting_point = ?, "
++                "reserve_limit = ? WHERE id = ?",
++                title, starts_at, places, meeting_point, reserve_limit, trip_id)
+     club.record("trip_changed", actor, trip_id=trip_id)
+     updated = get(club, trip_id)
+     if starts_at != trip["starts_at"]:
+@@ -135,6 +151,7 @@ def view(club, trip, viewer):
+         "places": trip["places"], "places_taken": bookings.places_taken(club, trip["id"]),
+         "cancelled": bool(trip["cancelled"]),
+         "meeting_point": trip["meeting_point"],
++        "reserve_limit": trip["reserve_limit"],
+         "contacts": [c["id"] for c in notices.contacts(club, trip["id"])],
+         "me": me, "my_guest_name": booking["guest_name"] if booking else None,
+     }
+@@ -146,6 +163,13 @@ def listing(club, viewer, include_past):
+     return [view(club, trip, viewer) for trip in rows]
+ 
+ 
++def export(club):
++    """Every trip's own details, past and cancelled ones included. Nothing about bookings."""
++    return [{**dict(trip), "cancelled": bool(trip["cancelled"]),
++             "contacts": [c["id"] for c in notices.contacts(club, trip["id"])]}
++            for trip in club.db.all("SELECT * FROM trips ORDER BY starts_at, id")]
++
++
+ def mine(club, member):
+     """The trips still to come that this member is booked on or waiting for, soonest first."""
+     rows = club.db.all(
+diff --git a/tests/test_reserve_limit.py b/tests/test_reserve_limit.py
+new file mode 100644
+index 0000000..c88f66e
+--- /dev/null
++++ b/tests/test_reserve_limit.py
+@@ -0,0 +1,133 @@
++import os
++import sqlite3
++import unittest
++
++from club import api
++from club.errors import Refused
++from support import ClubTest
++
++START = "2027-05-01T08:00:00Z"
++LATE = "2027-04-30T12:00:00Z"
++
++
++class ReserveLimitTest(ClubTest):
++    def setUp(self):
++        super().setUp()
++        self.ann, self.bob, self.cat = map(self.member, ("Ann", "Bob", "Cat"))
++
++    def create(self, **extra):
++        return self.call("POST", "/trips", self.boss,
++                         {"title": "Walk", "starts_at": START, "places": 1, **extra})
++
++    def limited(self, limit):
++        return self.create(reserve_limit=limit)[1]["id"]
++
++    def patch(self, trip, **data):
++        return self.call("PATCH", f"/trips/{trip}", self.boss, data)
++
++    def limit(self, trip):
++        return self.show(trip, self.boss)["reserve_limit"]
++
++    def full(self, trip, member, data=None, session=None):
++        self.assertEqual(
++            self.call("POST", f"/trips/{trip}/signup", session or member[1], data),
++            (409, {"error": "waiting_list_full"}))
++
++    def test_default_is_no_limit_and_every_view_has_it(self):
++        trip = self.trip()
++        for who in (self.ann, self.bob, self.cat):
++            self.signup(trip, who)
++        self.assertIsNone(self.show(trip, self.cat[1])["reserve_limit"])
++        self.patch(trip, reserve_limit=4)
++        self.assertEqual(self.ok("GET", "/trips", self.ann[1])["trips"][0]["reserve_limit"], 4)
++        self.patch(trip, title="Longer walk")
++        self.assertEqual(self.limit(trip), 4)
++        self.patch(trip, reserve_limit=None)
++        self.assertIsNone(self.limit(trip))
++
++    def test_bad_values_are_refused_and_change_nothing(self):
++        trip = self.limited(2)
++        for value in (-1, 1.5, 2.0, "3", True, [], {}, 10**30):
++            with self.subTest(value=value):
++                self.assertEqual(self.create(reserve_limit=value)[0], 400)
++                self.assertEqual(self.patch(trip, title="New", reserve_limit=value)[0], 400)
++        self.assertEqual(self.limit(trip), 2)
++        self.assertEqual(len(self.ok("GET", "/trips", self.boss)["trips"]), 1)
++
++    def test_full_list_refuses_members_and_organisers_without_side_effects(self):
++        trip = self.limited(1)
++        self.signup(trip, self.ann)
++        self.signup(trip, self.bob)
++        sent, log = len(self.mail()), self.ok("GET", "/log", self.boss)["log"]
++        self.full(trip, self.cat)
++        self.full(trip, self.cat, {"member_id": self.cat[0]}, self.boss)
++        with self.assertRaises(Refused) as refused:
++            api.handle(self.club, "POST", f"/trips/{trip}/signup",
++                       api.Request({}, {}, self.cat[1]))
++        self.assertIn("waiting list", refused.exception.message)
++        self.assertEqual(len(self.mail()), sent)
++        self.assertEqual(self.ok("GET", "/log", self.boss)["log"], log)
++        # Signing up again is not a new booking.
++        self.assertEqual(self.signup(trip, self.bob), {"status": "waiting", "position": 1})
++        # A drop-out moves Bob up, which makes room on the list.
++        self.dropout(trip, self.ann)
++        self.assertEqual(self.signup(trip, self.cat), {"status": "waiting", "position": 1})
++
++    def test_zero_means_no_waiting_list_but_places_can_be_taken(self):
++        trip = self.limited(0)
++        self.assertEqual(self.signup(trip, self.ann), {"status": "going"})
++        self.full(trip, self.bob)
++
++    def test_a_pair_counts_as_one_booking(self):
++        trip = self.limited(2)
++        self.signup(trip, self.ann)
++        self.signup(trip, self.bob, guest="Gil")
++        self.assertEqual(self.signup(trip, self.cat), {"status": "waiting", "position": 2})
++
++    def test_lowering_keeps_those_waiting(self):
++        trip = self.limited(2)
++        for who in (self.ann, self.bob, self.cat):
++            self.signup(trip, who)
++        self.assertEqual(self.patch(trip, reserve_limit=0)[0], 200)
++        self.assertEqual(len(self.show(trip, self.boss)["waiting"]), 2)
++        self.dropout(trip, self.ann)
++        self.assertEqual(self.show(trip, self.bob[1])["me"], {"status": "going"})
++
++    def test_late_window_newcomer_cannot_join_a_full_list(self):
++        trip = self.limited(1)
++        self.signup(trip, self.ann)
++        self.signup(trip, self.bob)
++        self.clock(LATE)
++        self.dropout(trip, self.ann)  # offered to Bob, so a newcomer would have to wait
++        self.full(trip, self.cat)
++        self.assertEqual(self.ok("POST", f"/trips/{trip}/accept", self.bob[1]),
++                         {"status": "going"})
++
++    def test_copy_and_export_carry_it(self):
++        trip = self.limited(0)
++        copy = self.ok("POST", f"/trips/{trip}/copy", self.boss,
++                       {"starts_at": "2027-06-01T08:00:00Z"})["id"]
++        self.assertEqual(self.limit(copy), 0)
++        unlimited = self.trip()
++        exported = self.ok("GET", "/export", self.boss)["trips"]
++        self.assertEqual({t["id"]: t["reserve_limit"] for t in exported},
++                         {trip: 0, copy: 0, unlimited: None})
++        self.assertEqual(self.call("GET", "/export", self.ann[1])[0], 403)
++
++    def test_database_from_before_the_change_is_upgraded(self):
++        trip = self.trip()
++        self.club.db.close()
++        old = sqlite3.connect(os.path.join(self.dir, "club.db"))
++        old.execute("ALTER TABLE trips DROP COLUMN reserve_limit")
++        old.commit()
++        old.close()
++        self.start()
++        self.assertIsNone(self.limit(trip))
++        self.assertEqual(self.patch(trip, reserve_limit=3)[0], 200)
++        self.club.db.close()
++        self.start()
++        self.assertEqual(self.limit(trip), 3)
++
++
++if __name__ == "__main__":
++    unittest.main()
