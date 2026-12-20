@@ -10,3 +10,4 @@ One line per finished test: date, id, result, spend, where the results are.
 - 2026-12-17 · MB2 · done · $7.40 of $10 · meals checks have flaws, none found in budget · MB2-RESULTS.md
 - 2026-12-20 · DX1 · done · $0 of $5 · whole check 5% faster with the exemption; not settled, every off check stopped early · experiments/devtools-exemption-speed/README.md; raw results private
 - 2026-12-20 · CB1 · done · $4.99 of $8 · every pass line passed; X1 needs a new fixture before BIG1 · CB1-RESULTS.md
+- 2026-12-20 · BIG1P · done · $50.52 of $90 · every pass line met; trial passed 89 of 90, good likely at ceiling; owner decides BIG1 · BIG1P-RESULTS.md
