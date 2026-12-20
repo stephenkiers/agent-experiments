@@ -8,3 +8,4 @@ One line per finished test: date, id, result, spend, where the results are.
 - 2026-12-17 · TS1 · stopped · $8.38 of $80 · all3 answerer gate failed, only the cabins baseline ran; ticket size not tested · TICKET-SIZE-TS1.md, run folders on branch ticket-size
 - 2026-12-17 · MB1 · stopped · $0 of $10 · a free check was worded wrongly (reference over bare base); replaced by MB2 · MB1-RESULTS.md
 - 2026-12-17 · MB2 · done · $7.40 of $10 · meals checks have flaws, none found in budget · MB2-RESULTS.md
+- 2026-12-20 · DX1 · done · $0 of $5 · whole check 5% faster with the exemption; not settled, every off check stopped early · experiments/devtools-exemption-speed/README.md; raw results private
