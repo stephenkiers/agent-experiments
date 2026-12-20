@@ -1,0 +1,185 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/README.md b/README.md
+index 8390a10..0ce0440 100644
+--- a/README.md
++++ b/README.md
+@@ -14,7 +14,7 @@ first start; that person is named "Organiser" until changed with `PATCH /members
+ |---|---|---|
+ | `POST /logout`, `POST /logout/all` | logged in | this device / every device |
+ | `GET /members` | organiser | includes removed members |
+-| `PATCH /members/{id}` | organiser | `name`, `email`, `phone`, `organiser` |
++| `PATCH /members/{id}` | organiser | `name`, `email`, `phone`, `organiser`; 404 for a removed member. A new address ends the member's logins and old links |
+ | `POST /trips/{id}/accept` | waiting member | takes a free place in the late window |
+ | `DELETE /trips/{id}/guest` | member | |
+ | `POST /trips/{id}/copy` | organiser | `starts_at`; new trip with the same title, places, meeting point and contacts (current organisers only), nobody booked |
+diff --git a/club/members.py b/club/members.py
+index b26af38..de61947 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -1,4 +1,6 @@
+ """Members and organisers. Members are switched off, never deleted."""
++import json
++
+ from . import bookings
+ from .errors import Refused, StartupError, invalid, not_found
+ 
+@@ -119,6 +121,8 @@ def require_another_organiser(app, member):
+ 
+ def change(app, actor, member_id, body):
+     member = get(app, member_id)
++    if not member["active"]:
++        raise not_found("member")
+     new = dict(member)
+     if "name" in body:
+         new["name"] = clean_text(body["name"], "name")
+@@ -139,6 +143,7 @@ def change(app, actor, member_id, body):
+                           new["organiser"], member_id))
+     if email_key(new["email"]) != member["email_key"]:
+         sign_out_completely(app, member_id)  # the old address may be someone else's
++        drop_unsent_login_mail(app, member_id)
+     if member["organiser"] and not new["organiser"]:
+         drop_as_contact(app, member_id)
+     record(app, actor, "member_changed", get(app, member_id))
+@@ -163,6 +168,15 @@ def sign_out_completely(app, member_id):
+     app.db.execute("DELETE FROM login_tokens WHERE member_id = ?", (member_id,))
+ 
+ 
++def drop_unsent_login_mail(app, member_id):
++    """A login link still waiting to be sent, or retried, is addressed to the old address."""
++    rows = app.db.execute(
++        "SELECT id, message FROM mail WHERE member_id = ?", (member_id,)).fetchall()
++    for row in rows:
++        if json.loads(row["message"])["kind"] == "login":
++            app.db.execute("UPDATE mail SET retrying = 0 WHERE id = ?", (row["id"],))
++
++
+ def drop_as_contact(app, member_id):
+     app.db.execute(
+         "DELETE FROM contacts WHERE member_id = ? AND trip_id IN"
+diff --git a/tests/test_change_member.py b/tests/test_change_member.py
+new file mode 100644
+index 0000000..3d9434e
+--- /dev/null
++++ b/tests/test_change_member.py
+@@ -0,0 +1,98 @@
++"""Organisers correct a member's details with PATCH /members/{id}."""
++import unittest
++
++from helpers import ClubTest
++from test_time_and_mail import failing
++
++
++class ChangeMemberTest(ClubTest):
++    def setUp(self):
++        super().setUp()
++        self.ann = self.member("Ann Ash")
++
++    def patch(self, who, body):
++        return self.call("PATCH", f"/members/{who['id']}", self.boss, body)
++
++    def details(self, who):
++        listed = self.call("GET", "/members", self.boss)["members"]
++        return next(m for m in listed if m["id"] == who["id"])
++
++    def test_changes_only_what_is_given(self):
++        self.patch(self.ann, {"phone": " 0999 "})
++        self.patch(self.ann, {"name": "Anne Ash"})
++        got = self.details(self.ann)
++        self.assertEqual((got["name"], got["phone"], got["email"]),
++                         ("Anne Ash", "0999", self.ann["email"]))
++        self.patch(self.ann, {"phone": ""})
++        self.assertEqual(self.details(self.ann)["phone"], "")
++
++    def test_bad_values_change_nothing(self):
++        before = self.details(self.ann)
++        for body in ({"name": " "}, {"name": None}, {"email": "nobody"}, {"email": None},
++                     {"phone": "1" * 51}, {"name": "New", "email": "bad"}):
++            with self.subTest(body=body):
++                self.refused("invalid_request", "PATCH", f"/members/{self.ann['id']}",
++                             self.boss, body)
++        self.assertEqual(self.details(self.ann), before)
++
++    def test_another_members_address_is_refused(self):
++        bob = self.member("Bob Birch")
++        path = f"/members/{self.ann['id']}"
++        body = {"email": " BOB@Example.org "}
++        self.refused("email_taken", "PATCH", path, self.boss, body)
++        self.call("DELETE", f"/members/{bob['id']}", self.boss)
++        self.refused("email_taken", "PATCH", path, self.boss, body)
++        self.assertEqual(self.details(self.ann)["email"], self.ann["email"])
++
++    def test_own_address_written_differently_keeps_the_login(self):
++        self.patch(self.ann, {"email": "Ann@Example.org"})
++        self.assertEqual(self.details(self.ann)["email"], "Ann@Example.org")
++        self.call("GET", "/trips", self.ann["session"])
++
++    def test_missing_or_removed_member_is_not_found(self):
++        self.refused("not_found", "PATCH", "/members/999", self.boss, {"name": "X"})
++        self.call("DELETE", f"/members/{self.ann['id']}", self.boss)
++        self.refused("not_found", "PATCH", f"/members/{self.ann['id']}", self.boss,
++                     {"name": "X"})
++        self.assertEqual(self.details(self.ann)["name"], "Ann Ash")
++
++    def test_members_cannot_change_details(self):
++        self.refused("not_allowed", "PATCH", f"/members/{self.ann['id']}",
++                     self.ann["session"], {"phone": "1"})
++
++    def test_new_address_replaces_the_old_for_logging_in(self):
++        self.call("POST", "/login/request", body={"email": self.ann["email"]})
++        token = self.mail("login", self.ann["email"])[-1]["body"].split("token=")[1].split()[0]
++        trip = self.trip()
++        self.signup(self.ann, trip)
++
++        self.patch(self.ann, {"email": "new@example.org"})
++
++        self.refused("invalid_link", "POST", "/login", body={"token": token})
++        self.refused("not_logged_in", "GET", "/trips", self.ann["session"])
++        sent = len(self.mail("login"))
++        self.call("POST", "/login/request", body={"email": self.ann["email"]})
++        self.assertEqual(len(self.mail("login")), sent)
++        session = self.login("new@example.org")
++        self.assertEqual(self.call("GET", f"/trips/{trip}", session)["me"], {"status": "going"})
++
++
++class UnsentLoginMailTest(ClubTest):
++    sender = "failing_sender"
++
++    def test_unsent_login_link_is_not_retried_to_the_old_address(self):
++        self.addCleanup(setattr, failing, "broken", False)
++        ann = self.member("Ann Ash")
++        failing.broken = True
++        self.call("POST", "/login/request", body={"email": ann["email"]})
++        sent = len(self.mail("login", ann["email"]))
++        self.call("PATCH", f"/members/{ann['id']}", self.boss, {"email": "new@example.org"})
++
++        failing.broken = False
++        self.at("2027-05-01T12:10:00Z")
++        self.tick()
++        self.assertEqual(len(self.mail("login", ann["email"])), sent)
++
++
++if __name__ == "__main__":
++    unittest.main()

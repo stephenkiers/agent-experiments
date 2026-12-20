@@ -1,0 +1,150 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index 65cd65b..8390a10 100644
+--- a/README.md
++++ b/README.md
+@@ -18,6 +18,7 @@ first start; that person is named "Organiser" until changed with `PATCH /members
+ | `POST /trips/{id}/accept` | waiting member | takes a free place in the late window |
+ | `DELETE /trips/{id}/guest` | member | |
+ | `POST /trips/{id}/copy` | organiser | `starts_at`; new trip with the same title, places, meeting point and contacts (current organisers only), nobody booked |
++| `GET /me/trips` | logged in | the caller's bookings on trips not yet started or cancelled, soonest first: `id`, `title`, `starts_at`, `meeting_point`, `status` (going, waiting, offered), and `position` unless going |
+ | `GET /trips?past=true` | logged in | includes started trips |
+ | `GET /log`, `GET /mail/failures` | organiser | history; mail that failed |
+ 
+diff --git a/club/api.py b/club/api.py
+index 00df729..6d7d5e4 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -90,6 +90,11 @@ def remove_member(call, member_id):
+     return 200, {}
+ 
+ 
++@route("GET", "/me/trips")
++def my_trips(call):
++    return 200, {"trips": trips.booked_by(call.app, call.me)}
++
++
+ @route("GET", "/trips")
+ def list_trips(call):
+     past = call.query.get("past") == ["true"]
+diff --git a/club/trips.py b/club/trips.py
+index b53937e..0d06a12 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -169,6 +169,24 @@ def detail(app, trip_id, viewer):
+     return result
+ 
+ 
++def booked_by(app, member):
++    """The upcoming trips `member` has a booking on, soonest first, cancelled ones left out."""
++    rows = app.db.execute(
++        "SELECT t.* FROM trips t JOIN bookings b ON b.trip_id = t.id"
++        " WHERE b.member_id = ? AND t.cancelled = 0 AND t.starts_at > ?"
++        " ORDER BY t.starts_at, t.id", (member["id"], app.now_text())).fetchall()
++    result = []
++    for trip in rows:
++        entry = {key: trip[key] for key in ("id", "title", "starts_at", "meeting_point")}
++        entry["status"] = bookings.standing(app, trip, member["id"], offers=True)["status"]
++        if entry["status"] != "going":
++            # standing() gives no position with an offer, so look it up in the queue.
++            queue = [b["member_id"] for b in bookings.waiting(app, trip["id"])]
++            entry["position"] = queue.index(member["id"]) + 1
++        result.append(entry)
++    return result
++
++
+ def listing(app, viewer, include_past):
+     rows = app.db.execute(
+         "SELECT * FROM trips WHERE ? OR starts_at > ? ORDER BY starts_at, id",
+diff --git a/tests/test_my_trips.py b/tests/test_my_trips.py
+new file mode 100644
+index 0000000..44df0eb
+--- /dev/null
++++ b/tests/test_my_trips.py
+@@ -0,0 +1,64 @@
++import unittest
++
++from helpers import LATE, START, ClubTest
++
++SOONER = "2027-05-09T18:00:00Z"
++LATER = "2027-05-20T08:00:00Z"
++
++
++class MyTrips(ClubTest):
++    def mine(self, who):
++        return self.call("GET", "/me/trips", who["session"])["trips"]
++
++    def test_only_own_bookings_soonest_first_with_every_field(self):
++        ann, bob = self.member("Ann Ash"), self.member("Bob Birch")
++        later = self.trip(starts_at=LATER)
++        sooner = self.trip(starts_at=START)
++        other = self.trip()
++        self.signup(bob, later)
++        self.signup(ann, later)
++        self.signup(ann, sooner)
++        self.signup(bob, other)
++        self.call("PATCH", f"/trips/{sooner}", self.boss, {"meeting_point": "Station"})
++        self.assertEqual(self.mine(ann), [
++            {"id": sooner, "title": "Ridge walk", "starts_at": START,
++             "meeting_point": "Station", "status": "going"},
++            {"id": later, "title": "Ridge walk", "starts_at": LATER,
++             "meeting_point": "", "status": "waiting", "position": 1}])
++
++    def test_nothing_booked_or_dropped_out(self):
++        ann = self.member("Ann Ash")
++        trip = self.trip()
++        self.assertEqual(self.mine(ann), [])
++        self.signup(ann, trip)
++        self.dropout(ann, trip)
++        self.assertEqual(self.mine(ann), [])
++
++    def test_started_and_cancelled_trips_are_left_out(self):
++        ann = self.member("Ann Ash")
++        started = self.trip(starts_at=SOONER)
++        cancelled = self.trip(starts_at=LATER)
++        kept = self.trip(starts_at=LATER)
++        for trip in (started, cancelled, kept):
++            self.signup(ann, trip)
++        self.call("POST", f"/trips/{cancelled}/cancel", self.boss)
++        self.at(SOONER)  # a trip starting this very moment has started
++        self.assertEqual([t["id"] for t in self.mine(ann)], [kept])
++
++    def test_offered_keeps_the_place_in_the_queue(self):
++        ann, bob, cat = (self.member(n) for n in ("Ann Ash", "Bob Birch", "Cat Cole"))
++        trip = self.trip()
++        for who in (ann, bob, cat):
++            self.signup(who, trip)
++        self.at(LATE)
++        self.dropout(ann, trip)
++        for who, position in ((bob, 1), (cat, 2)):
++            entry, = self.mine(who)
++            self.assertEqual((entry["status"], entry["position"]), ("offered", position))
++
++    def test_login_is_needed(self):
++        self.refused("not_logged_in", "GET", "/me/trips")
++
++
++if __name__ == "__main__":
++    unittest.main()
