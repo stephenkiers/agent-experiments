@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from . import meal_rules as rules
 from . import meal_words as words
-from .records import TripMeals
+from .records import Diet, TripMeals
+from .meal_settings import NO_DIET
 from .notices import Notice
 from .trip_views import TripPlaces
 from .records import Trip
@@ -38,7 +39,14 @@ def validate_meals(trip: Trip, places: TripPlaces) -> None:
 def _watch_skips(trip: Trip, plan: TripMeals, places: TripPlaces) -> None:
     """A meal nobody is eating any more is flagged to the cook and the contacts, once."""
     for meal in plan.meals:
-        eating = rules.eaters(places.record, trip, meal)
+        eating = []
+        for booking in trip.going:
+            if booking.member_id in meal.skipped:
+                continue
+            own = places.record.diets.get(booking.member_id) or Diet()
+            eating.append(rules.Eater(booking.member_id, own.diet, tuple(own.allergies)))
+            if booking.guest_name:
+                eating.append(rules.Eater(booking.member_id, NO_DIET, (), is_guest=True))
         key = f"{meal.id}:unfed"
         if eating:
             if key in plan.allergies_flagged:
@@ -65,7 +73,24 @@ def _tell(places: TripPlaces, trip: Trip, member_ids: list[int], kind: str, deta
 def _watch_allergies(trip: Trip, plan: TripMeals, places: TripPlaces, settings) -> None:
     now_flagged = []
     for meal in plan.meals:
-        flags = rules.allergy_flags(rules.eaters(places.record, trip, meal), meal, settings)
+        hit: dict[str, set] = {}
+        for person in rules.eaters(places.record, trip, meal):
+            if not person.allergies:
+                continue
+            seen = set()
+            current = person.diet
+            eaten = meal.ingredients
+            while current and current not in seen:
+                seen.add(current)
+                if current in meal.variants:
+                    eaten = meal.variants[current]
+                    break
+                current = settings.diet_fallbacks.get(current)
+            for ingredient in eaten:
+                for allergen in ingredient.allergens:
+                    if allergen.strip().lower() in person.allergies:
+                        hit.setdefault(allergen.strip().lower(), set()).add(person.member_id)
+        flags = [{"allergen": allergen, "people": len(ids)} for allergen, ids in sorted(hit.items())]
         for flag in flags:
             key = f"{meal.id}:{flag['allergen']}"
             now_flagged.append(key)

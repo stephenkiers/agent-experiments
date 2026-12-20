@@ -130,5 +130,14 @@ def cost_per_head(record: ClubRecord, trip: Trip, plan: TripMeals) -> int:
         return 0
     food = sum(cost.amount_pence for cost in ledger.costs
                if any(word in cost.description.lower() for word in ("food", "shopping", "groceries")))
-    heads = max((len(eaters(record, trip, meal)) for meal in plan.meals), default=0)
+    heads = 0
+    for meal in plan.meals:
+        count = 0
+        for booking in trip.going:
+            if booking.member_id in meal.skipped:
+                continue
+            count += 1
+            if booking.guest_name:
+                count += 1
+        heads = max(heads, count)
     return food // heads if heads else 0

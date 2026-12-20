@@ -29,7 +29,11 @@ def send_reminders(places: TripPlaces) -> None:
         places.let_held_offer_lapse(trip)
         places.notify_waiting_list(trip)
         _send_due_reminders(trip, places)
-        _alert_contacts_to_empty_place(trip, places)
+        if not trip.empty_place_alert_sent:
+            alert_from = trip.starts_at - timedelta(hours=places.settings.empty_place_alert_hours)
+            if places.now >= alert_from and trip.free_places() >= 1 and trip.waiting:
+                trip.empty_place_alert_sent = True
+                places.notices.append(Notice(tell.EMPTY_PLACE, None, trip.id))
         validate_meals(trip, places)
 
 

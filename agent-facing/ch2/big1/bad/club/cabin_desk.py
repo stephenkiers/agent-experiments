@@ -33,7 +33,15 @@ class CabinDesk:
             trip = self.office._trip(trip_id)
             hut = trip.hut = trip.hut or Hut()
             if "with" in body:
-                hut.requests[member.id] = self._addresses(body["with"], member.email)
+                given = body["with"]
+                if not isinstance(given, list) or any(not isinstance(item, str) for item in given):
+                    raise bad_request("Bunkmates must be a list of email addresses.", "with_bad")
+                wanted = [item.strip().lower() for item in given if item.strip()]
+                wanted = [item for item in dict.fromkeys(wanted) if item != member.email.lower()]
+                if len(wanted) > self.office.settings.max_bunkmates:
+                    raise bad_request(f"You can ask for at most {self.office.settings.max_bunkmates} bunkmates.",
+                                      "too_many_bunkmates")
+                hut.requests[member.id] = wanted
             if "accessible" in body:
                 if not isinstance(body["accessible"], bool):
                     raise Refusal(400, "Accessible must be true or false.", "accessible_bad")

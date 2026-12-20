@@ -90,13 +90,25 @@ def _v1_routes(office: ClubOffice) -> list[tuple[str, str, Callable]]:
 
 def _list_trips(office: ClubOffice, caller: Caller, query: dict) -> dict:
     """Trips still to come, soonest first; `?past=1` adds the ones that have started."""
-    from .office import trip_summary
+    from .records import write_time
     include_past = _wants_past(query)
     with office._work() as places:
         viewer = office._member_or_guest(places, caller)
         trips = [t for t in office.record.trips.values() if include_past or places.now < t.starts_at]
         trips.sort(key=lambda t: (t.starts_at, t.id))
-        return {"trips": [trip_summary(t, viewer, places) for t in trips]}
+        summaries = []
+        for t in trips:
+            summaries.append({
+                "id": t.id,
+                "title": t.title,
+                "starts_at": write_time(t.starts_at),
+                "places": t.places,
+                "places_taken": sum(2 if b.guest_name else 1 for b in t.going),
+                "cancelled": t.cancelled,
+                "contacts": list(t.contacts),
+                "me": places.standing(t, viewer.id),
+            })
+        return {"trips": summaries}
 
 
 def _acting_for(office: ClubOffice, asker, body: dict):

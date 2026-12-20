@@ -45,7 +45,14 @@ class TripPlaces:
         position = trip.waiting_position(member_id)
         if position is None:
             return {"status": NONE}
-        if self.may_accept(trip, member_id):
+        offer = trip.offer
+        offered = False
+        if offer and trip.is_open(self.now) and trip.free_places() >= 1:
+            if offer.kind == HELD_FOR_ONE:
+                offered = offer.holder == member_id
+            else:
+                offered = offer.kind == FIRST_TO_ACCEPT and member_id in offer.sent_to
+        if offered:
             return {"status": OFFERED}
         return {"status": WAITING, "position": position}
 
@@ -80,7 +87,15 @@ class TripPlaces:
             raise Refusal(400, "This club does not take guests on its trips.", "guests_not_allowed")
         booking = trip.booking_of(member.id)
         if booking:
-            self._sign_up_again(trip, booking, guest_name)
+            adds_guest = bool(guest_name) and not booking.guest_name
+            if adds_guest:
+                if trip.has_started(self.now):
+                    raise Refusal(409, "This trip has already started, so a guest cannot join it now.",
+                                  "trip_started")
+                if booking in trip.going and self._places_open_to_newcomers(trip) < 1:
+                    raise Refusal(409, "There is no free place for a guest on this trip, so your booking is "
+                                       "unchanged.", "no_place_for_guest")
+                booking.guest_name = guest_name
             return self.organiser_view(trip, member.id)
         if trip.has_started(self.now):
             raise Refusal(409, "This trip has already started, so it is too late to sign up.", "trip_started")
@@ -89,7 +104,25 @@ class TripPlaces:
             trip.going.append(booking)
         else:
             self._join_waiting_list(trip, booking)
-        self.notify_waiting_list(trip)
+        if trip.is_open(self.now):
+            if trip.offer and trip.free_places() == 0:
+                self._open_offer(trip, winner=None)
+            window_opens = trip.starts_at - timedelta(hours=self.settings.late_window_hours)
+            if window_opens <= self.now < trip.starts_at:
+                if trip.free_places() >= 1 and trip.waiting:
+                    if not trip.offer or trip.offer.kind != FIRST_TO_ACCEPT:
+                        trip.offer = Offer(FIRST_TO_ACCEPT)
+                    for waiting in trip.waiting:
+                        if waiting.member_id not in trip.offer.sent_to:
+                            trip.offer.sent_to.append(waiting.member_id)
+                            self.notices.append(Notice(tell.OPEN_OFFER, waiting.member_id, trip.id))
+            elif getattr(self.settings, "strict_waiting_order", False):
+                while self._move_up_in_strict_order(trip):
+                    pass
+            else:
+                while self._move_up_first_that_fits(trip):
+                    pass
+                self._hold_place_for_single(trip)
         if for_someone_else:
             self._tell_of_booking(trip, member.id)
         return self.organiser_view(trip, member.id)
@@ -186,7 +219,16 @@ class TripPlaces:
             raise Refusal(409, "This trip has been cancelled, so nobody can join it.", "trip_cancelled")
         if trip.has_started(self.now):
             raise Refusal(409, "This trip has already started, so the place can no longer be taken.", "trip_started")
-        if not self.may_accept(trip, member.id):
+        offer = trip.offer
+        if not offer or not trip.is_open(self.now) or trip.free_places() < 1:
+            allowed = False
+        elif trip.waiting_position(member.id) is None:
+            allowed = False
+        elif offer.kind == HELD_FOR_ONE:
+            allowed = offer.holder == member.id
+        else:
+            allowed = offer.kind == FIRST_TO_ACCEPT and member.id in offer.sent_to
+        if not allowed:
             if trip.waiting_position(member.id) is None:
                 raise Refusal(409, "You have no place on offer for this trip.", "no_offer")
             raise Refusal(409, "Sorry, that place has already gone to someone else.", "place_gone")
@@ -225,7 +267,16 @@ class TripPlaces:
         first = trip.waiting[0]
         free = trip.free_places()
         if first.seats <= free:
-            self._move_up(trip, first)
+            trip.waiting.remove(first)
+            trip.going.append(first)
+            self.notices.append(Notice(tell.MOVED_UP, first.member_id, trip.id))
+            offer = trip.offer
+            if offer and (offer.holder == first.member_id or trip.free_places() == 0):
+                trip.offer = None
+                if offer.kind != TOLD_FIRST:
+                    for member_id in offer.sent_to:
+                        if member_id != first.member_id and trip.waiting_position(member_id) is not None:
+                            self.notices.append(Notice(tell.PLACE_TAKEN, member_id, trip.id))
             return True
         if free == 1 and first.seats == 2:
             offer = trip.offer
@@ -241,7 +292,17 @@ class TripPlaces:
         for booking in trip.waiting:
             room = free if held_for in (None, booking.member_id) else free - 1
             if booking.seats <= room:
-                self._move_up(trip, booking)
+                trip.waiting.remove(booking)
+                trip.going.append(booking)
+                self.notices.append(Notice(tell.MOVED_UP, booking.member_id, trip.id))
+                offer = trip.offer
+                if offer and (offer.holder == booking.member_id or trip.free_places() == 0):
+                    trip.offer = None
+                    if offer.kind == TOLD_FIRST:
+                        return True
+                    for member_id in offer.sent_to:
+                        if member_id != booking.member_id and trip.waiting_position(member_id) is not None:
+                            self.notices.append(Notice(tell.PLACE_TAKEN, member_id, trip.id))
                 return True
         return False
 
@@ -274,7 +335,19 @@ class TripPlaces:
         if offer and offer.kind == HELD_FOR_ONE and offer.holder is not None and offer.expires_at <= self.now:
             offer.holder = None
             offer.expires_at = None
-            self.notify_waiting_list(trip)
+            if not trip.is_open(self.now):
+                return
+            if trip.offer and trip.free_places() == 0:
+                self._open_offer(trip, winner=None)
+            if self.in_claim_window(trip):
+                self._ask_everyone_waiting(trip)
+            elif getattr(self.settings, "strict_waiting_order", False):
+                while self._move_up_in_strict_order(trip):
+                    pass
+            else:
+                while self._move_up_first_that_fits(trip):
+                    pass
+                self._hold_place_for_single(trip)
 
     def _ask_everyone_waiting(self, trip: Trip) -> None:
         """Last hours before the trip: everyone waiting is asked; first to accept gets it."""
@@ -306,7 +379,18 @@ class TripPlaces:
         if raised and getattr(self.settings, "tell_first_on_raise", False):
             self._tell_first_waiting(trip)
             return
-        self.notify_waiting_list(trip)
+        if trip.is_open(self.now):
+            if trip.offer and trip.free_places() == 0:
+                self._open_offer(trip, winner=None)
+            if self.in_claim_window(trip):
+                self._ask_everyone_waiting(trip)
+            elif getattr(self.settings, "strict_waiting_order", False):
+                while self._move_up_in_strict_order(trip):
+                    pass
+            else:
+                while self._move_up_first_that_fits(trip):
+                    pass
+                self._hold_place_for_single(trip)
 
     def _tell_first_waiting(self, trip: Trip) -> None:
         """More places: the first person waiting is told before anyone moves up, and has

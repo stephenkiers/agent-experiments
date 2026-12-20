@@ -8,12 +8,15 @@ themselves are in `meal_rules`, the reading of requests in `meal_input`.
 from __future__ import annotations
 
 from datetime import timedelta
+from fractions import Fraction
+from math import ceil
 
 from . import checks
 from . import meal_input as read
 from . import meal_rules as rules
 from . import meal_words as words
 from .records import Diet, Meal, Shopped, TripMeals
+from .meal_settings import NO_DIET
 from .office import Caller, ClubOffice
 from .trip_views import TripPlaces
 from .records import Member, Trip
@@ -68,7 +71,12 @@ class MealDesk:
         with self.office._work() as places:
             organiser = self.office._organiser(places, caller)
             trip = self.office._trip(trip_id)
-            self._plan_may_change(trip, places)
+            if trip.cancelled:
+                raise Refusal(409, "That trip is cancelled.", "trip_cancelled")
+            hours = self.office.settings.meals.lock_hours
+            if places.now >= trip.starts_at - timedelta(hours=hours):
+                raise Refusal(409, "The meal plan is locked now because the trip is close, so meals "
+                                   "and ingredients can no longer change.", "meals_locked")
             settings = self.office.settings.meals
             meal_id = self._plan(places, trip).next_id
             meal = Meal(meal_id, checks.text(body, "name", "meal name") or "", read.kind(body, settings),
@@ -76,7 +84,14 @@ class MealDesk:
                         read.variants(body.get("variants", {}), settings))
             if not meal.name:
                 raise bad_request("Please give the meal a name.")
-            self._set_roles(places, trip, meal, body)
+            going = [b.member_id for b in trip.going]
+            for role in ("cook", "shopper"):
+                if role not in body:
+                    continue
+                holder = read.member_or_none(body, role)
+                if holder is not None and holder not in going:
+                    raise Refusal(409, f"The {role} must be a member who is going on the trip.", f"{role}_not_going")
+                setattr(meal, role, holder)
             plan = self._plan(places, trip)
             plan.meals.append(meal)
             plan.next_id += 1
@@ -109,8 +124,15 @@ class MealDesk:
         with self.office._work() as places:
             organiser = self.office._organiser(places, caller)
             trip = self.office._trip(trip_id)
-            meal = self._meal(places, trip, meal_id)
-            self._plan_may_change(trip, places)
+            meal = (places.record.meal_plans.get(trip.id) or TripMeals()).meal(meal_id)
+            if meal is None:
+                raise Refusal(404, "We could not find that meal.", "meal_not_found")
+            if trip.cancelled:
+                raise Refusal(409, "That trip is cancelled.", "trip_cancelled")
+            hours = self.office.settings.meals.lock_hours
+            if places.now >= trip.starts_at - timedelta(hours=hours):
+                raise Refusal(409, "The meal plan is locked now because the trip is close, so meals "
+                                   "and ingredients can no longer change.", "meals_locked")
             self._plan(places, trip).meals.remove(meal)
             self.office._log(places, organiser, "removed a meal from the meal plan", trip=trip)
             return {}
@@ -144,7 +166,14 @@ class MealDesk:
     def _view(self, places: TripPlaces, trip: Trip, meal: Meal, viewer: Member) -> dict:
         record = places.record
         settings = self.office.settings.meals
-        eating = rules.eaters(record, trip, meal)
+        eating = []
+        for booking in trip.going:
+            if booking.member_id in meal.skipped:
+                continue
+            own = record.diets.get(booking.member_id) or Diet()
+            eating.append(rules.Eater(booking.member_id, own.diet, tuple(own.allergies)))
+            if booking.guest_name:
+                eating.append(rules.Eater(booking.member_id, NO_DIET, (), is_guest=True))
         view = {"id": meal.id, "name": meal.name, "kind": meal.kind, "cook": meal.cook, "shopper": meal.shopper,
                 "ingredients": [i.to_dict() for i in meal.ingredients],
                 "variants": {diet: [i.to_dict() for i in items] for diet, items in meal.variants.items()},
@@ -221,8 +250,26 @@ class MealDesk:
 
     def print_sheet(self, caller: Caller, trip_id: int) -> dict:
         with self.office._work() as places:
-            trip, plan = self._shopping_access(places, caller, trip_id)
-            needs = rules.shopping_needs(places.record, trip, plan, self.office.settings.meals)
+            who = self.office._member_or_guest(places, caller)
+            trip = self.office._trip(trip_id)
+            plan = places.record.meal_plans.get(trip.id) or TripMeals()
+            if not who.organiser and not any(meal.shopper == who.id for meal in plan.meals):
+                raise Refusal(403, "Only an organiser can do that.", "organiser_only")
+            settings = self.office.settings.meals
+            totals: dict[str, Fraction] = {}
+            names: dict[str, tuple[str, str]] = {}
+            for meal in plan.meals:
+                for person in rules.eaters(places.record, trip, meal):
+                    for ingredient in rules.ingredients_for(meal, person.diet, settings):
+                        totals[ingredient.key] = totals.get(ingredient.key, Fraction(0)) + Fraction(str(ingredient.per_person))
+                        names.setdefault(ingredient.key, (ingredient.item.strip().lower(), ingredient.unit))
+            needs = {}
+            for key, total in sorted(totals.items(), key=lambda pair: pair[0]):
+                if total > 0:
+                    step = Fraction(str(settings.steps[names[key][1]]))
+                    quantity = ceil(total / step) * step
+                    needs[key] = {"item": names[key][0], "unit": names[key][1],
+                                  "quantity": int(quantity) if quantity.denominator == 1 else float(quantity)}
             lines = "\n".join(f"{line['item']}: {line['quantity']} {line['unit']}" for line in rules.lines(needs))
             _, text = self.office.post.wording.write(
                 words.SHEET, {"trip_title": trip.title, "going": sum(b.seats for b in trip.going), "lines": lines})

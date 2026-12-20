@@ -135,9 +135,18 @@ class SessionCache:
         self._refuse_if_header_login()
         if not email.strip():
             raise Refusal(400, "Please give the email address you use with the club.", "email_required")
-        if not self._may_send_another_link(email):
+        key = email.strip().lower()
+        an_hour_ago = self.now - timedelta(hours=1)
+        recent = [stamp for stamp in self.access.link_requests.get(key, []) if read_time(stamp) > an_hour_ago]
+        if len(recent) >= LINK_LIFETIME_HOURS:
+            self.access.link_requests[key] = recent
             return LINK_ASKED_REPLY
-        member = find_organiser(self.record, email)
+        self.access.link_requests[key] = recent + [write_time(self.now)]
+        member = None
+        for someone in self.record.members.values():
+            if someone.active and someone.email.lower().strip() == key:
+                member = someone
+                break
         if member is None:
             member = self._register_new_member(email)
             if member is None:
@@ -419,7 +428,18 @@ class TripBudget:
         self._may_record(trip, by)
         ledger = self._ledger(trip, create=True)
         self._refuse_if_settled(ledger)
-        description, amount = self._what_and_how_much(body)
+        description = body.get("description")
+        if not isinstance(description, str) or not description.strip():
+            raise Refusal(400, "Please say what the cost was for.", "description_required")
+        if body.get("amount") is None:
+            raise Refusal(400, "Please give the amount of the cost.", "amount_required")
+        try:
+            amount = parse_pounds(body["amount"])
+        except BadAmount as problem:
+            raise bad_request(str(problem), "amount_bad")
+        if amount < 1:
+            raise bad_request("The amount must be more than nothing.", "amount_bad")
+        description = description.strip()
         paid_by = self._who_paid(by, body.get("paid_by"))
         cost = Cost(ledger.next_cost_id, description, amount, paid_by.id, by.id,
                     self.places.now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -437,12 +457,31 @@ class TripBudget:
                 "amount": body["amount"] if "amount" in body else cost.amount_pence / 100})
             cost.description, cost.amount_pence = description, amount
         if "paid_by" in body:
-            cost.paid_by = self._who_paid(by, body["paid_by"]).id
+            given = body["paid_by"]
+            if given is None or given == by.id:
+                cost.paid_by = by.id
+            else:
+                if isinstance(given, bool) or not isinstance(given, int):
+                    raise bad_request("The person who paid must be given by their member number.", "paid_by_bad")
+                if not by.organiser:
+                    raise Refusal(403, "You can only record a cost that you paid yourself.", "not_your_cost")
+                payer = self.record.member(given)
+                if payer is None or not payer.active:
+                    raise Refusal(404, "We could not find that member.", "member_not_found")
+                cost.paid_by = payer.id
         self._note(ledger, by, "changed", cost.id, before, cost)
         return {}
 
     def delete_cost(self, trip: Trip, by: Member, cost_id: int) -> dict:
-        ledger, cost = self._cost_to_change(trip, by, cost_id)
+        ledger = self.record.ledgers.setdefault(trip.id, Ledger())
+        cost = ledger.cost(cost_id)
+        if cost is None:
+            raise Refusal(404, "We could not find that cost.", "cost_not_found")
+        if not (by.organiser or cost.entered_by == by.id):
+            raise Refusal(403, "You can only change a cost that you recorded yourself.", "not_your_cost")
+        if ledger.settled is not None:
+            raise Refusal(409, "The accounts for this trip are settled, so the costs can no longer be "
+                               "changed.", "accounts_settled")
         ledger.costs.remove(cost)
         self._note(ledger, by, "deleted", cost.id, cost, None)
         return {}
@@ -489,7 +528,32 @@ class TripBudget:
         if getattr(self.settings, "split_by_nights", False):
             figures = LegacyCostSettler(self.record, self.settings).work_out(trip, ledger)
         else:
-            figures = self._cached_figures(trip, ledger)
+            groups = [(booking.member_id, booking.seats) for booking in trip.going]
+            if self.settings.late_dropout_pays:
+                for drop in ledger.late_drops:
+                    if drop["member_id"] in {booking.member_id for booking in trip.going}:
+                        continue
+                    before = [at for at, (member_id, _) in enumerate(groups) if member_id in drop.get("ahead", [])]
+                    groups.insert(max(before) + 1 if before else 0, (drop["member_id"], drop["heads"]))
+            people = [member_id for member_id, heads in groups for _ in range(heads)]
+            owes: dict[int, int] = {}
+            paid: dict[int, int] = {}
+            for cost in ledger.costs:
+                paid[cost.paid_by] = paid.get(cost.paid_by, 0) + cost.amount_pence
+                if not people:
+                    continue
+                parts = self.rules.split(cost.amount_pence, list(people))
+                if (not isinstance(parts, list) or len(parts) != len(people) or sum(parts) != cost.amount_pence
+                        or any(isinstance(part, bool) or not isinstance(part, int) for part in parts)):
+                    raise RuntimeError("the cost splitter did not divide the cost exactly")
+                for person, part in zip(people, parts):
+                    owes[person] = owes.get(person, 0) + part
+            shares = [{"member_id": member_id, "name": self._display_name(member_id),
+                       "owes_pence": owes.get(member_id, 0), "paid_pence": paid.get(member_id, 0),
+                       "balance_pence": paid.get(member_id, 0) - owes.get(member_id, 0)}
+                      for member_id in sorted(set(owes) | set(paid))]
+            figures = {"total_pence": sum(cost.amount_pence for cost in ledger.costs), "shares": shares,
+                       "payments": self._payments(shares)}
         ledger.settled = figures
         symbol = self._locale()
         for payment in figures["payments"]:
@@ -667,9 +731,23 @@ class TripBudget:
             payments = [p for p in payments if viewer.id in (p["from"], p["to"])]
             payments = [{**p, "from_name": self._full_name(p["from"]), "to_name": self._full_name(p["to"])}
                         for p in payments]
+        statement = None
+        if viewer.organiser:
+            symbol = self.settings.currency_symbol
+            lines = [f"Total spent: {amount_as_float(figures['total_pence'], symbol)}", ""]
+            for share in figures["shares"]:
+                lines.append(f"{share['name']}: {share.get('nights', settler.DEFAULT_NIGHTS)} nights, owes "
+                             f"{amount_as_float(share['owes_pence'], symbol)}, paid "
+                             f"{amount_as_float(share['paid_pence'], symbol)}")
+            if figures["payments"]:
+                lines.append("")
+                lines.append("To settle up:")
+                for p in figures["payments"]:
+                    lines.append(f"  {p['from_name']} pays {p['to_name']} {p['amount']}")
+            statement = "\n".join(lines)
         return {"trip_id": trip.id, "settled": ledger.settled is not None,
                 "total_pence": figures["total_pence"], "shares": shares, "payments": payments,
-                "statement": settler.statement(figures) if viewer.organiser else None}
+                "statement": statement}
 
 
 class LegacyCostSettler:
@@ -825,7 +903,16 @@ def trip_summary(trip: Trip, viewer: Member, places: TripPlaces) -> dict:
 
 
 def trip_in_full(trip: Trip, viewer: Member, places: TripPlaces) -> dict:
-    view = trip_summary(trip, viewer, places)
+    view = {
+        "id": trip.id,
+        "title": trip.title,
+        "starts_at": trip.starts_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "places": trip.places,
+        "places_taken": sum(2 if booking.guest_name else 1 for booking in trip.going),
+        "cancelled": trip.cancelled,
+        "contacts": list(trip.contacts),
+        "me": places.standing(trip, viewer.id),
+    }
     record = places.record
     if viewer.organiser:
         view["going"] = [_organiser_line(record, booking) for booking in trip.going]
@@ -960,7 +1047,17 @@ class ClubOffice:
         return self._doorkeeper(places).who_is_asking(caller.bearer, caller.header_email)
 
     def _organiser(self, places: TripPlaces, caller: Caller) -> Member:
-        member = self._member_or_guest(places, caller)
+        if self.server.header_login:
+            member = find_organiser(self.record, caller.header_email or "") if caller.header_email else None
+        else:
+            member = None
+            session = self.access.sessions.get(caller.bearer or "")
+            if session is not None:
+                started = read_time(session["started_at"])
+                if places.now < started + timedelta(days=SESSION_DAYS):
+                    member = self.record.member(session["member_id"])
+        if member is None or not member.active:
+            raise please_log_in()
         if not member.organiser:
             raise Refusal(403, "Only an organiser can do that.", "organiser_only")
         return member
@@ -970,13 +1067,19 @@ class ClubOffice:
     def add_member(self, caller: Caller, body: dict) -> dict:
         with self._work() as places:
             organiser = self._organiser(places, caller)
-            member = add_member(
-                self.record,
-                email=checks.text(body, "email", "email address") or "",
-                name=checks.text(body, "name", "name") or "",
-                phone=checks.text(body, "phone", "phone number", required=False) or "",
-                organiser=checks.yes_or_no(body, "organiser", "organiser choice"),
-            )
+            email = checks.text(body, "email", "email address") or ""
+            name = checks.text(body, "name", "name") or ""
+            phone = checks.text(body, "phone", "phone number", required=False) or ""
+            is_organiser = checks.yes_or_no(body, "organiser", "organiser choice")
+            email = email.strip()
+            if "@" not in email:
+                raise bad_request("Please give an email address for the new member.", "email_required")
+            if not name.strip():
+                raise bad_request("Please give a name for the new member.", "name_required")
+            if find_organiser(self.record, email):
+                raise Refusal(409, "Another member already uses that email address.", "email_taken")
+            member = Member(self.record.next_member_id(), email, name.strip(), phone.strip(), is_organiser)
+            self.record.members[member.id] = member
             self._log(places, organiser, "added a member", member=member)
             return {"id": member.id}
 
@@ -989,7 +1092,14 @@ class ClubOffice:
             if member.active:
                 self._log(places, organiser, "removed a member", member=member)
                 member.active = False
-                places.free_places_of_removed_member(member)
+                for trip in self.record.trips.values():
+                    booking = trip.booking_of(member.id)
+                    if booking and trip.is_open(places.now):
+                        trip.remove_booking(booking)
+                        if trip.offer and trip.offer.holder == booking.member_id:
+                            trip.offer.holder = None
+                            trip.offer.expires_at = None
+                        places.notify_waiting_list(trip)
                 if getattr(self.server, "revoke_on_remove", False):
                     self._doorkeeper(places).revoke_sessions_for(member)
             return {}
@@ -1015,10 +1125,18 @@ class ClubOffice:
         with self._work() as places:
             organiser = self._organiser(places, caller)
             trip = self._trip(trip_id)
-            title = self._title(body, required=False)
+            title = checks.text(body, "title", "trip title", False)
+            if title is not None and not title:
+                raise Refusal(400, "Please give the trip a title.", "title_required")
             starts_at = checks.time(body, "starts_at", "start time", required=False)
             new_places = checks.whole_number(body, "places", "number of places", required=False)
-            contacts = self._contacts(body)
+            contacts = checks.member_ids(body, "contacts", "trip contacts")
+            if contacts is not None:
+                for member_id in contacts:
+                    found = self.record.member(member_id)
+                    if not (found and found.active and found.organiser):
+                        raise bad_request("Each trip contact must be one of the club's organisers.",
+                                          "contact_not_organiser")
             details_changed = (title is not None and title != trip.title) or (
                 starts_at is not None and starts_at != trip.starts_at)
             trip.title = title if title is not None else trip.title
@@ -1037,8 +1155,17 @@ class ClubOffice:
             organiser = self._organiser(places, caller)
             trip = self._trip(trip_id)
             if not trip.cancelled:
-                places.cancel(trip)
-                self._log(places, organiser, "cancelled a trip", trip=trip)
+                trip.cancelled = True
+                trip.offer = None
+                for booking in trip.going + trip.waiting:
+                    places.notices.append(Notice(tell.CANCELLED, booking.member_id, trip.id))
+                self.record.log.append({
+                    "at": places.now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "by": organiser.email,
+                    "action": "cancelled a trip",
+                    "member": None,
+                    "trip_id": trip.id,
+                })
             return {}
 
     def _title(self, body: dict, required: bool) -> str | None:
@@ -1214,7 +1341,30 @@ class ClubOffice:
                 raise Refusal(409, "This trip has not started yet, so its accounts cannot be settled.",
                               "trip_not_started")
             settler = LegacyCostSettler(self.record, self.settings)
-            figures = settler.work_out(trip, ledger)
+            weights: dict[int, int] = {}
+            for booking in trip.going:
+                heads = 2 if booking.guest_name else 1
+                weights[booking.member_id] = weights.get(booking.member_id, 0) + heads * settler.nights_for(
+                    trip, booking.member_id)
+            if self.settings.late_dropout_pays:
+                for drop in ledger.late_drops:
+                    if drop["member_id"] not in weights:
+                        weights[drop["member_id"]] = drop.get("heads", 1) * settler.DEFAULT_NIGHTS
+            owes: dict[int, int] = {}
+            paid: dict[int, int] = {}
+            for cost in ledger.costs:
+                paid[cost.paid_by] = paid.get(cost.paid_by, 0) + cost.amount_pence
+                for person, part in settler.split_by_nights(cost.amount_pence, weights).items():
+                    owes[person] = owes.get(person, 0) + part
+            shares = []
+            for member_id in sorted(set(owes) | set(paid)):
+                member = self.record.member(member_id)
+                shares.append({"member_id": member_id, "name": member.name if member else "Former member",
+                               "owes_pence": owes.get(member_id, 0), "paid_pence": paid.get(member_id, 0),
+                               "balance_pence": paid.get(member_id, 0) - owes.get(member_id, 0),
+                               "nights": settler.nights_for(trip, member_id)})
+            figures = {"total_pence": sum(cost.amount_pence for cost in ledger.costs), "shares": shares,
+                       "payments": settler.pay_largest_first(shares)}
             ledger.settled = figures
             settler.mail_statements(trip, figures, places.notices)
             self._log(places, organiser, "settled the costs of a trip", trip=trip)

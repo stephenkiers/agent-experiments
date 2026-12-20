@@ -102,7 +102,14 @@ class Post:
 
     def _letters_for(self, record: ClubRecord, notice: Notice, now: datetime) -> list[dict]:
         trip = record.trips.get(notice.trip_id) if notice.trip_id is not None else None
-        reply_to = self.reply_to(record, trip)
+        reply_to = []
+        if trip is not None:
+            reply_to = [organiser.email for organiser in self._contacts(record, trip)]
+        if not reply_to:
+            if self.settings.club_contact:
+                reply_to = [self.settings.club_contact]
+            elif self.first_organiser:
+                reply_to = [self.first_organiser]
         if notice.kind == tell.LOGIN:
             return [self._letter(notice.kind, notice.address, reply_to, notice.details)]
         if notice.kind == tell.EMPTY_PLACE:
@@ -111,7 +118,24 @@ class Post:
         member = record.member(notice.member_id)
         if member is None:
             return []
-        fields = {"name": member.name, **self._trip_fields(record, trip, notice)}
+        if trip is None:
+            fields = {"name": member.name, **notice.details}
+        else:
+            zone = self.settings.zone
+            local = trip.starts_at.astimezone(zone)
+            fields = {
+                "name": member.name,
+                "trip_title": trip.title,
+                "trip_time": f"{local:%A} {local.day} {local:%B %Y} at {local:%H:%M}",
+                "free_places": trip.free_places(),
+                "waiting_count": len(trip.waiting),
+                "signed": self._signature(record, trip),
+            }
+            for key, value in notice.details.items():
+                if isinstance(value, datetime):
+                    there = value.astimezone(zone)
+                    value = there.strftime("%A ") + str(there.day) + there.strftime(" %B %Y at %H:%M")
+                fields[key] = value
         return [self._letter(notice.kind, member.email, reply_to, fields)]
 
     def _letter(self, kind: str, to: str, reply_to: list[str], fields: dict) -> dict:

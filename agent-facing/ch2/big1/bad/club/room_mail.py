@@ -152,7 +152,25 @@ def _seat_group(hut: Hut, group: list[int], settings: ClubSettings, order: dict[
     candidates = _rooms_with_space(hut, _need(hut, unseated), accessible_only, order)
     if seated_rooms:
         candidates = [room for room in candidates if room.name == seated_rooms[0]]
-    room = _choose(hut, candidates, settings, order)
+    room = None
+    if candidates and settings.cabin_fill == BY_REQUEST:
+        asked: dict[str, int] = {}
+        for someone, emails in hut.requests.items():
+            if someone in hut.assigned or someone not in order:
+                continue
+            for email in emails:
+                asked[email] = asked.get(email, 0) + 1
+        best_score = -1
+        for candidate in candidates:
+            score = 0
+            for occupant in hut.occupants(candidate.name, order):
+                score += sum(count for email, count in asked.items() if str(occupant) in email)
+            if score > best_score:
+                room, best_score = candidate, score
+    elif candidates and settings.cabin_fill == SPREAD:
+        room = max(candidates, key=lambda candidate: _free(hut, candidate, order))
+    elif candidates:
+        room = candidates[0]
     if room is not None:  # never split a group: no room for all of them means none of them is seated
         for member_id in unseated:
             hut.assigned[member_id] = room.name
@@ -171,8 +189,15 @@ def _seat_one_or_pair(hut: Hut, record: ClubRecord, settings: ClubSettings, memb
             return
     if free_partner is not None:
         wants_access = needs or free_partner in hut.needs
-        room = _choose(hut, _rooms_with_space(hut, _need(hut, [member_id, free_partner]), wants_access, order),
-                       settings, order)
+        candidates = _rooms_with_space(hut, _need(hut, [member_id, free_partner]), wants_access, order)
+        if not candidates:
+            room = None
+        elif settings.cabin_fill == BY_REQUEST:
+            room = _most_requested(hut, candidates, order)
+        elif settings.cabin_fill == SPREAD:
+            room = max(candidates, key=lambda room: _free(hut, room, order))
+        else:
+            room = candidates[0]
         if room is not None:
             hut.assigned[member_id] = hut.assigned[free_partner] = room.name
             return
