@@ -23,7 +23,8 @@ BENCH_SEEN = {k: os.environ.pop(k) for k in ("BENCH_EXP", "BENCH_CAP", "BENCH_LE
 
 MODEL = "sonnet"
 WINDOW_BUDGET, CAP_BUDGET, THREE_BUDGET = 2.5, 0.05, 2.5
-FILES, LINES, WORDS_PER_LINE, SEED = 11, 900, 17, 60
+# About 48 tokens a line as the Read tool returns it, so 420 lines is about 20,000 tokens a file.
+FILES, LINES, WORDS_PER_LINE, SEED = 11, 420, 17, 60
 GOOD = c.ROOT / "agent-facing" / "ch2" / "big1" / "good"
 TICKETS = sorted((c.ROOT / "agent-facing" / "ch2" / "signup" / "changes").glob("0[123]-*.md"))
 WORKROOT = Path(os.environ.get("BENCH_WORK") or Path.home() / "planning-bench-work")

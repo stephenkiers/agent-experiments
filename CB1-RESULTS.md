@@ -48,7 +48,7 @@ ids and check words are stripped. The audit is clean, and the built tree passes 
 
 - The window prompt adds two things to the spec's wording: "Read each file only once", and "say for
   that file that you lost it; do not guess".
-- 11 filler files of 900 lines each, about 1.18 MB together.
+- 11 filler files of 900 lines each, about 1.18 MB together. **This was wrong; see departure 1.**
 - `cap` uses the `win180` files and prompt, so the session has more to do than $0.05 buys.
 - The `three` prompt names no tests, README or contract files, because the good tree has none.
 - The harness removes `BENCH_EXP`, `BENCH_CAP` and `BENCH_LEDGER` from the environment before a
@@ -60,3 +60,15 @@ ids and check words are stripped. The audit is clean, and the built tree passes 
 BIG1's thirty tickets and their checks, the `bad` tree, the proof that both trees behave alike, the
 `fine` arm over thirty sessions, and whether a long `one` session skips changes. Passing CB1 says
 nothing about any of these.
+
+## Departures, recorded as they happened
+
+1. **The first `win180` run is left out: its filler files were twice the size the spec gives**
+   (`runs/ch2/0345-cb1-win180/`). The runner set 900 lines a file without measuring tokens. A file
+   came to about 43,000 tokens, over the Read tool's 25,000 limit, so each was read in two pages, and
+   the 11 files held about 470,000 tokens, not about 220,000. It cost $2.43 of the $8. The run is
+   kept. It was found after the run had been read (it compacted three times, at 169,090 to 171,078
+   tokens, and got all 11 last lines right), so the decision to leave it out was made after seeing
+   its result. The reason is the file size, not the result. The files are now 420 lines, about 20,000
+   tokens each, and `win180` is run again, then `win1m` on the same files. No limit and no cap
+   changed.
