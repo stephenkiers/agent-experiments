@@ -27,3 +27,7 @@ A settlement has `total_pence`, `shares` and `payments`.
   `{"member_id", "owes_pence", "paid_pence", "balance_pence"}`. `balance_pence` is what they paid
   minus what they owe.
 - `payments`: who pays whom, each `{"from", "to", "amount_pence"}`, `from` and `to` being member ids.
+
+## Mail
+
+Mail is sent as soon as the event happens.

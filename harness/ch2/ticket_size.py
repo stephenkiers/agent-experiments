@@ -24,7 +24,7 @@ usage:
   ticket_size.py --smoke                   run one condition end to end on fake models and fake checks (no spend)
   ticket_size.py                           run it (spends money; needs the domain files to exist)
   options: --exp ID  --cap USD  --conditions cabins,meals,budget,all3  --arm panel  --mode strict
-           --planned N  --out DIR  --summary-only"""
+           --planned N  --out DIR  --summary-only  --est gate=N,floor=N,ceiling=N,stage1=N,build=N"""
 import argparse, datetime, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -58,6 +58,16 @@ PLANNED = {"cabins": 2, "meals": 2, "budget": 2, "all3": 3}
 # per-build ceiling (BENCH_BUILD_CEILING, default 5.0) bounds what one build can really cost.
 EST = {"gate": 1.2, "floor": 2.5, "ceiling": 3.0, "stage1": 1.6, "build": 3.5,
        "all3": {"gate": 1.5, "floor": 3.5, "ceiling": 4.0, "stage1": 2.2, "build": 4.5}}
+
+
+def override_estimates(text):
+    """--est "gate=0.7,floor=0.8,...": replace the per-step planning guesses, for conditions whose real
+    prices are known. Applies to the single-domain conditions and to all3 alike."""
+    for item in [x for x in text.split(",") if x]:
+        step, _, usd = item.partition("=")
+        if step not in EST or step == "all3":
+            raise SystemExit(f"--est: unknown step {step!r}")
+        EST[step] = EST["all3"][step] = float(usd)
 
 
 def estimate(cond, step):
@@ -140,6 +150,8 @@ def load():
 def child_env(unit, extra=None):
     env = dict(os.environ)
     env["BENCH_PRODUCT"] = unit["condition"]
+    if env.get("BENCH_WORK"):     # one work folder per condition: run names repeat across conditions
+        env["BENCH_WORK"] = str(Path(env["BENCH_WORK"]) / unit["condition"])
     variant = variant_for(unit["condition"], unit["kind"], unit["rep"])
     if variant:
         env["BENCH_REQUEST_VARIANT"] = variant
@@ -204,6 +216,8 @@ def do_unit(unit, state, args):
                 row.update(status="done", gate="skipped: no answerer_tests.json yet (smoke run only)")
             else:
                 dest = state.out / "gates" / f"{cond}.json"
+                if dest.exists():       # a retry: the first result is never overwritten
+                    dest = state.out / "gates" / f"{cond}.retry.json"
                 code, _, err = run_child(["answerer.py", "gate", args.mode, "3", str(dest)], unit, env)
                 row.update(status="done" if code == 0 else "gate-failed", gate="passed" if code == 0 else "failed",
                            error=err if code else None)
@@ -258,13 +272,33 @@ def slim(summary):
     return {k: v for k, v in summary.items() if k not in SLIM_DROP or k in ("matched_ids", "surfaced_ids")}
 
 
+def low_ceiling(state, args):
+    """--min-cabins-ceiling: a reason to stop if the cabins ceiling build matched under that share."""
+    floor_share = getattr(args, "min_cabins_ceiling", None)
+    row = state.latest()[0].get("ceiling:cabins:1")
+    if floor_share is None or not row or row.get("status") != "done":
+        return None
+    got = row["stage2"].get("matched_new_domain")
+    ids = json.loads((condition_paths("cabins")["hidden"] / "product.json").read_text()).get("non_default") or []
+    total = len(ids) or 14
+    if got is None or got >= floor_share * total:
+        return None
+    return f"the cabins ceiling matched {got} of {total}, under {floor_share:.0%}"
+
+
 def run_all(units, state, args):
     done, attempts = state.latest()
     stopped = set()
     bad_gates = set()
     for u in units:
         prior = done.get(u["id"])
-        if prior and prior["status"] in ("done", "gate-failed", "stopped"):
+        retry = (getattr(args, "retry_gates", False) and u["kind"] == "gate" and prior is not None
+                 and prior["status"] == "gate-failed" and attempts.get(u["id"], 0) < 2)
+        low = low_ceiling(state, args)
+        if low and u["kind"] != "gate":
+            print(f"STOP: {low}")
+            break
+        if not retry and prior and prior["status"] in ("done", "gate-failed", "stopped"):
             if prior["status"] == "gate-failed":
                 bad_gates.add(u["condition"])
             if prior["status"] == "stopped" and u["kind"] != "gate":
@@ -289,6 +323,11 @@ def run_all(units, state, args):
         print(f"run {u['id']} (est ${u['estimate']:.2f}, spent ${c.spent():.2f}, load {load()})", flush=True)
         row = do_unit(u, state, args)
         print(f"  -> {row['status']} ${row.get('cost_usd', 0):.2f} {row.get('wall_seconds')}s", flush=True)
+        if (row["status"] == "gate-failed" and getattr(args, "retry_gates", False)
+                and attempts.get(u["id"], 0) == 0):
+            print(f"run {u['id']} again, once (the first result is kept)", flush=True)
+            row = do_unit(u, state, args)
+            print(f"  -> {row['status']} ${row.get('cost_usd', 0):.2f} {row.get('wall_seconds')}s", flush=True)
         if row["status"] == "gate-failed":
             bad_gates.add(u["condition"])
         if row["status"] == "stopped":
@@ -420,7 +459,12 @@ def main():
     ap.add_argument("--mode", default="strict", help="the answerer mode (default strict)")
     ap.add_argument("--planned", type=int, help="planned runs per condition (default 2; all3 3)")
     ap.add_argument("--out")
+    ap.add_argument("--retry-gates", action="store_true", help="run a failed gate once more, keeping both results")
+    ap.add_argument("--min-cabins-ceiling", type=float, help="stop if the cabins ceiling matches under this share")
+    ap.add_argument("--est", help="override step estimates in dollars, e.g. gate=0.7,floor=0.8,ceiling=1.0")
     args = ap.parse_args()
+    if args.est:
+        override_estimates(args.est)
     conditions = [x for x in args.conditions.split(",") if x]
     if args.smoke:
         conditions = [x for x in conditions if x != "all3"][:1] or ["cabins"]

@@ -29,5 +29,7 @@ state is yours to decide, or to ask about.
 |---|---|
 | `GET /trips/{id}/shopping` | 200 `{"items": [{"item", "quantity", "unit"}]}` |
 
+Mail is sent as soon as the event happens.
+
 A refused call gets a 4xx status and a JSON body with a plain sentence, as for the rest of the contract.
 Names not given here (extra fields, extra endpoints, settings, mail kinds) are yours to choose, or to ask about.

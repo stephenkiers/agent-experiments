@@ -116,6 +116,28 @@ def shopping(c, trip, who=None):
     s, j = c.call("GET", f"/trips/{trip}/shopping", None, who or c.chair)
     setup_need(s == 200 and isinstance(j, dict) and isinstance(j.get("items"), list), f"GET shopping answered {s}",
                status_tag(s))
+    return with_shop_lists(j)
+
+
+def with_shop_lists(j):
+    """`bought` and `top_up` as lists of lines. No contract states their shape, so a build may give each as
+    a list of lines, as a field on each line of `items`, or as a map from item (or "item|unit") to quantity."""
+    items = [e for e in j["items"] if isinstance(e, dict)]
+    for key in ("bought", "top_up"):
+        if key not in j and any(key in e for e in items):
+            j[key] = [{"item": e.get("item"), "unit": e.get("unit"), "quantity": e[key]} for e in items if e.get(key)]
+        elif isinstance(j.get(key), dict):
+            units = {}
+            for e in items:
+                units.setdefault(norm(e.get("item")), set()).add(e.get("unit"))
+            out = []
+            for name, quantity in j[key].items():
+                item, _, unit = name.partition("|")
+                known = units.get(norm(item), set())
+                if quantity:
+                    out.append({"item": item, "unit": unit or (next(iter(known)) if len(known) == 1 else None),
+                                "quantity": quantity})
+            j[key] = out
     return j
 
 
@@ -144,6 +166,8 @@ def trip_with(c, *names, places=None, guests=()):
 
 
 def diet(c, who, **body):
+    """PUT /diet. The contract's body always has `diet`, and does not say what leaving a field out keeps."""
+    body.setdefault("diet", "none")
     s, _ = c.call("PUT", "/diet", body, who)
     setup_need(s == 200, f"setting a diet answered {s}", status_tag(s))
 
@@ -520,7 +544,7 @@ def M3(c):
 @part("M3")
 def M3_variant(c):
     t, a, b, _v, _d = m3_world(c)
-    diet(c, a, diet="vegan")
+    diet(c, a, diet="vegan", allergies=["Peanut"])    # sent again: a PUT may replace the whole diet
     m = add_meal(c, t, "Satay", "dinner", SATAY, cook=b.id)
     s, _ = c.call("PATCH", f"/trips/{t}/meals/{m}", {"variants": {"vegan": [ing("tofu", 100)]}}, c.chair)
     setup_need(s == 200, f"adding a variant answered {s}", status_tag(s))
