@@ -1,16 +1,27 @@
 # BIG1 design: ticket size on a long backlog, good codebase against bad
 
-Written by `BIG0` (`queue/tests/030-BIG0.md`) on 2026-12-17. Nothing is built. `BIG1`
-(`queue/tests/040-BIG1.md`) stays held until the owner approves this.
+Written by `BIG0` (`queue/tests/030-BIG0.md`) on 2026-12-17. `BIG1`
+(`queue/tests/040-BIG1.md`) stays held until the owner releases it.
+
+**Updated by the `BIG1P` runner on 2026-12-20, before its trial build.** The owner's decisions of
+2026-12-17 are applied: the window is **180,000** (not 200,000), and the two `one` arms are also run
+at **1,000,000**, so there are **six cells**. Time zones are Bishkek and Roatan. The starting code is
+a copy of the reference (`agent-facing/ch2/big1/good/`, written by `CB1`).
 
 ## Summary
 
 - **Do not build a 15,000 to 20,000 line product.** Grow a tree the bench already has (the sign-up
   service plus TS1's three domains, about 3,900 lines) by **30 changes**.
-- **Pin the session's auto-compact window at 200,000 tokens in every arm.** The measured sessions ran
-  with a 1,000,000 token window. At that size this backlog is not "too big for a session to hold",
-  and the test should not be run for that question.
-- **Arms:** `good`/`one`, `good`/`fine`, `bad`/`one`, `bad`/`fine`. Sonnet builders.
+- **Pin the session's auto-compact window in every cell; never leave it unpinned.** 180,000 in four
+  cells and 1,000,000 in the two extra `one` cells.
+- **Unpinned sessions, corrected (2026-12-20).** An earlier version said the measured sessions "ran
+  with a 1,000,000 token window". What their records give is the model's context window, 1,000,000.
+  They do not show where an unpinned session would compact: they keep no peak context and no
+  compaction count, and no unpinned session that did has been stored. So "unpinned" is not a known
+  1,000,000 cell. The 1,000,000 cells pin it. `CB1` saw the pin work once at each size: a compaction
+  at 165,417 tokens under 180,000, and none at a peak of 232,386 under 1,000,000.
+- **Cells (six):** `good`/`one`, `good`/`fine`, `bad`/`one`, `bad`/`fine` at 180,000, and
+  `good`/`one`, `bad`/`one` at 1,000,000. Sonnet builders.
 - **Cost:** pilot about **$117** ($73.50 setup, $43.50 builds; range $80 to $185). Full run, three
   builds per cell, about **$204**. All estimates, except the unit prices they start from.
 
@@ -144,18 +155,18 @@ Limit: one degraded tree, made by one model, is one kind of bad.
 
 | Arm | Tree | Sessions |
 |---|---|---|
-| `good`/`one` (baseline) | `good` | One session with all 30 tickets as numbered files, told to do them in order |
+| `good`/`one` (baseline), at 180,000 and at 1,000,000 | `good` | One session with all 30 tickets as numbered files, told to do them in order |
 | `good`/`fine` | `good` | 30 fresh sessions, one ticket each, Q1's change prompt |
-| `bad`/`one` | `bad` | as above |
+| `bad`/`one`, at 180,000 and at 1,000,000 | `bad` | as above |
 | `bad`/`fine` | `bad` | as above |
 
 - **All arms:** Sonnet, effort `medium`, no questions, Q1's sandbox,
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000`. The name is in the installed CLI (2.1.351). **That a
-  restricted session obeys it has not been tested;** a smoke call must show a compaction before any
-  counted run.
-- **Why 200,000:** at an estimated 600,000 tokens of work the `one` session must compact about three
-  or four times, which is what "cannot hold it comfortably" means. It is a common window size. It is a
-  choice made for the test, not the default of the sessions measured here.
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=180000`, except the two 1,000,000 cells. `CB1` showed that a
+  restricted session obeys it (`CB1-RESULTS.md`).
+- **Why 180,000:** the owner named it. At an estimated 600,000 tokens of work the `one` session must
+  compact about three or four times, which is what "cannot hold it comfortably" means.
+- **Why also 1,000,000 (`one` only):** it separates "one long session" from "one long session that
+  has to forget". A `fine` session never gets near either size, so it is not run twice.
 - **Limits:** `one` $25 and 3 hours; each `fine` session $2.50 and 40 minutes. A session that ends at
   a limit is recorded and scored as it stands.
 - **One difference cannot be removed:** `one` sees all tickets in advance, `fine` sees one. That is
@@ -192,7 +203,7 @@ cell cannot show a gap, only that the instrument works.
 `fine`, `good`: the measured $0.185 a change, times 1.27 for the larger tree, is $0.235. Planned at
 **$0.30** because new changes touch more areas. 30 × $0.30 = **$9.00**.
 
-`one`, `good`, 200,000 window. Assumed: 240 turns (8 a ticket), mean context 110,000, 20,000 new
+`one`, `good`, 180,000 window. Assumed: 240 turns (8 a ticket), mean context 110,000, 20,000 new
 tokens a ticket, four compactions.
 
 | Part | Tokens | Price per million | Cost |
@@ -202,8 +213,12 @@ tokens a ticket, four compactions.
 | Output | 30 × 6,000 + 4 × 8,000 = 0.21 M | $10 | $2.12 |
 | Total | | | **$7.80, planned at $8** |
 
-Without the window pin, mean context would be about 335,000: reads $8.04, writes $2.40, output $1.80,
-**$12.24**. Prices above 200,000 tokens of context have not been measured here.
+At a 1,000,000 window, mean context would be about 335,000: reads $8.04, writes $2.40, output $1.80,
+**$12.24**. Prices above 232,386 tokens of context have not been measured here. The `bad` 1,000,000 cell is planned
+at 1.5 times that, **$18** (a guess).
+
+**Six cells:** $8 + $9 + $12 + $13.50 + $12 + $18 = $72.50, plus 6 judge reads at $0.25 = **$74**,
+against the $85 `BIG1` keeps. See `BIG1P-RESULTS.md` for the price after the trial.
 
 `bad`: 1.5 times `good` (**a guess, nothing measured**): `one` $12, `fine` $13.50.
 
@@ -258,6 +273,13 @@ The four spec predictions above stand unchanged. Added by the `BIG0` runner on 2
 9. No `one` session skips a change. (This disagrees with the second half of spec prediction 4.)
 10. `bad`/`one` breaks at least one of the 96 existing checks.
 
+Added by the `BIG1P` runner on 2026-12-20 for the two 1,000,000 cells, before any of them has run:
+
+11. Neither `one` session compacts at 1,000,000.
+12. On `good`, `one` passes within 5 of 90 change checks at the two sizes.
+13. Each 1,000,000 cell costs at least 1.2 times its 180,000 cell.
+14. The `good` minus `bad` gap for `one` differs by no more than 5 of 90 between the two sizes.
+
 ## 8. What would make the test not worth running
 
 - **The window cannot be pinned.** At 1,000,000 tokens the `one` session never runs short, and BIG1
@@ -277,7 +299,7 @@ The four spec predictions above stand unchanged. Added by the `BIG0` runner on 2
 ## Stop rules for BIG1
 
 - The trees do not pass the same checks or the differential run: stop before any arm.
-- The smoke call shows no compaction at 200,000: stop and ask.
+- A `one` session at 180,000 that never compacts is reported as such (see the last rule).
 - A change check that fails on the reference, or that no seeded fault trips, is fixed before the first
   counted build, never after.
 - The cap: a cell that cannot be afforded is recorded as not run. `good` cells run before `bad`.
