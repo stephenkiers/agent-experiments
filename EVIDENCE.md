@@ -535,3 +535,12 @@ and a $0.05 session limit stopped a session at $0.11. One session made three cha
 old export fixture does not fit the tree. A first window run used files twice the planned size and is left out.
 $4.99 of $8. It does not test BIG1's thirty tickets, its `bad` tree or a long session.
 
+
+## BIG1's instrument (BIG1P)
+
+`BIG1P-RESULTS.md`, `runs/ch2/0351` to `0368`. **The instrument works; the clean half is likely to hit a
+ceiling.** 30 tickets and 90 hidden checks: the start tree fails all 90, a reference passes all 90 three times,
+and every check is tripped by a seeded fault. The `bad` tree passes the 96 earlier checks, shows no difference
+from `good` over 4,873 calls and 193 mails, and judges 5.67 of 20 against 12.0. One trial build (`good`/`fine`,
+Sonnet, not counted) passed 89 of 90; the miss was a rounding rule stated sixteen tickets earlier. Six cells
+price at about $75, one measured. $50.52 of $90. `BIG1` has not been run.
