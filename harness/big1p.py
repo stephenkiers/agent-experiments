@@ -129,7 +129,7 @@ def chain_part(part, about, budget, per_session, first=1, window=None, base=None
     for the trial build. The tree after each ticket is kept in the run folder under trees/."""
     tickets = sorted((FACING / "tickets").glob("*.md"))
     p = Part(part, about, {"budget_usd": budget, "per_session_usd": per_session, "compact_window": window,
-                           "prompt": prompt_file("change.md"), "first": first, "base": str(base or "good")})
+                           "prompt": prompt_file("change.md"), "first": first, "base": str(base.relative_to(c.ROOT)) if base else "good"})
     work = p.work()
     copy(base or GOOD, work)
     run_session.git(work, "init", "-q", "-b", "main")
@@ -207,7 +207,7 @@ def bad_part(budget, base=None):
     extra = (HERE / "big1p_prompts/bad-again.md")
     prompt = prompt_file("bad.md") if base is None else extra.read_text()
     part = "bad" if base is None else "bad-again"
-    p = Part(part, "Opus writes the bad tree.", {"budget_usd": budget, "prompt": prompt, "base": str(base or "good")})
+    p = Part(part, "Opus writes the bad tree.", {"budget_usd": budget, "prompt": prompt, "base": str(base.relative_to(c.ROOT)) if base else "good"})
     work = p.work()
     copy(base or GOOD, work / "service")
     for name, src in CONTRACTS.items():

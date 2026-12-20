@@ -43,3 +43,9 @@ in the design, marked as the runner's, as pass line 1 asks.
   `T23a`'s original (the old trip's placements copied along with the rooms) shows nothing until
   someone signs up on the copy, so the check cannot see that mistake. After this: 90 of 90 checks
   tripped, and all 11 rewrites pass (`hidden/ch2/big1/proof.json`).
+- The first `bad` tree met the spec's line (judges 6.67 against 13.0) but not the design's other one:
+  `slop.py` counts no copied block in either tree (its blocks are six lines or more; the copied
+  helpers are shorter). The trial build, which uses only `good`, had already run by the time the runner
+  acted on this. The runner then ran the second degrading pass the design and the stop rule allow,
+  with a prompt written **after seeing that count**: it asks for copied blocks of eight lines or more
+  (`harness/big1p_prompts/bad-again.md`).
