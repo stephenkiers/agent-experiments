@@ -1,0 +1,462 @@
+diff --git a/club/cabins.py b/club/cabins.py
+index aa0190c..e10a663 100644
+--- a/club/cabins.py
++++ b/club/cabins.py
+@@ -129,6 +129,13 @@ def arrange(trip: Trip, record: ClubRecord, settings, notices: list[Notice]) ->
+         if len({seating.seats.get(member_id) for member_id in unit.members}) > 1:
+             seating.unseat(unit.members)
+ 
++    # a booking that has grown (a guest added) and no longer fits its room is the one to move
++    for unit in sorted(found, key=lambda unit: unit.order, reverse=True):
++        room = seating.seats.get(unit.members[0])
++        grown = any(seating.sizes[m] > plan.sizes.get(m, seating.sizes[m]) for m in unit.members)
++        if room is not None and unit.pin is None and grown and seating.free(room) < 0:
++            seating.unseat(unit.members)
++
+     # 2. a room over its beds lets go of its latest sign-ups, never of anyone the organiser placed
+     for room in plan.rooms:
+         seated = [unit for unit in found if seating.seats.get(unit.members[0]) == room.name]
+@@ -170,9 +177,79 @@ def arrange(trip: Trip, record: ClubRecord, settings, notices: list[Notice]) ->
+         if unit.accessible or unit.pin is not None or seating.seats.get(unit.members[0]) is not None:
+             continue
+         prefer = _preferences(unit, previous, plan, record, seating)
++        if _place_with_partner(unit, found, seating, plan, record, ordinary_rooms, prefer):
++            continue
+         if not seating.place(unit, ordinary_rooms, prefer):
+             seating.place(unit, seating.order, prefer)
+ 
++    plan.sizes = {member_id: seating.sizes[member_id] for member_id in plan.seats}
++    _tell_changes(trip, record, previous, notices)
++
++
++def _wants(unit: Unit, other: Unit, plan: CabinPlan, record: ClubRecord) -> bool:
++    return any(partner in other.members
++               for member_id in unit.members for partner in mutual_partners(member_id, plan, record))
++
++
++def _place_with_partner(unit: Unit, found: list[Unit], seating: _Seating, plan: CabinPlan, record: ClubRecord,
++                        ordinary_rooms: list[str], prefer: list[str]) -> bool:
++    """Seat the unit and a mutual bunkmate's unit, both still without a bed, in one room."""
++    for other in found:
++        if other is unit or other.pin is not None or other.accessible or other.members[0] in seating.seats:
++            continue
++        if not _wants(unit, other, plan, record):
++            continue
++        pair = Unit(unit.members + other.members, unit.beds + other.beds, unit.order, False, None)
++        if seating.place(pair, ordinary_rooms, prefer) or seating.place(pair, seating.order, prefer):
++            return True
++    return False
++
++
++def join_partners(trip: Trip, record: ClubRecord, member_id: int, settings, notices: list[Notice]) -> None:
++    """A request that has just become mutual is granted if there are beds for it. Only the two who asked
++    (with whoever must stay with them) are moved; nobody else is moved or loses a bed."""
++    plan = trip.cabins
++    found = units(trip)
++    mine = next((unit for unit in found if member_id in unit.members), None)
++    if mine is None:
++        return
++    previous = dict(plan.seats)
++    seating = _Seating(plan, {booking.member_id: booking.seats for booking in trip.going}, settings.cabin_fill)
++    accessible_rooms = [room.name for room in plan.rooms if room.accessible]
++
++    def with_a_partner(unit: Unit) -> bool:
++        room = seating.seats.get(unit.members[0])
++        return room is not None and any(
++            other is not unit and seating.seats.get(other.members[0]) == room and _wants(unit, other, plan, record)
++            for other in found)
++
++    def movable(unit: Unit) -> bool:
++        return unit.pin is None and not with_a_partner(unit)
++
++    def allowed(unit: Unit) -> list[str]:
++        return accessible_rooms if unit.accessible else seating.order
++
++    for other in found:
++        if other is mine or not _wants(mine, other, plan, record):
++            continue
++        my_room = seating.seats.get(mine.members[0])
++        their_room = seating.seats.get(other.members[0])
++        if my_room is not None and my_room == their_room:
++            continue
++        for mover, room in ((mine, their_room), (other, my_room)):
++            if room is not None and movable(mover) and room in allowed(mover) and seating.free(room) >= mover.beds:
++                seating.seat(mover.members, room)
++                break
++        else:
++            if movable(mine) and movable(other):
++                snapshot = seating.snapshot()
++                seating.unseat(mine.members + other.members)
++                pair = Unit(mine.members + other.members, mine.beds + other.beds, mine.order, False, None)
++                pool = [name for name in allowed(mine) if name in allowed(other)]
++                if not seating.place(pair, pool, []):
++                    seating.restore(snapshot)
++
++    plan.sizes = {member: seating.sizes[member] for member in plan.seats}
+     _tell_changes(trip, record, previous, notices)
+ 
+ 
+@@ -208,7 +285,7 @@ def _make_room(unit: Unit, found: list[Unit], seating: _Seating, accessible_room
+                 if freed >= needed:
+                     break
+                 seating.unseat(victim.members)
+-                if seating.place(victim, ordinary_rooms, []):
++                if seating.place(victim, ordinary_rooms + [name for name in accessible_rooms if name != room], []):
+                     freed += victim.beds
+                 else:
+                     seating.seat(victim.members, room)
+diff --git a/club/costs.py b/club/costs.py
+index d42d304..28230de 100644
+--- a/club/costs.py
++++ b/club/costs.py
+@@ -53,7 +53,7 @@ def may_see(trip: Trip, member: Member) -> None:
+ 
+ 
+ def may_change(trip: Trip, cost: Cost, member: Member) -> bool:
+-    return member.organiser or (cost.added_by == member.id and trip.went(member.id))
++    return member.organiser or (cost.added_by == member.id == cost.paid_by and trip.went(member.id))
+ 
+ 
+ def find(trip: Trip, cost_id: int) -> Cost:
+@@ -106,7 +106,8 @@ def costs_view(trip: Trip, record: ClubRecord, organiser: bool) -> dict:
+ def figures(trip: Trip, record: ClubRecord, split, plan) -> Figures:
+     """Each person's share and payment, and the payments that square everyone up."""
+     heads: list[int] = []
+-    sharers = sorted(trip.going + trip.late_dropouts, key=lambda booking: booking.order)
++    late = [booking for booking in trip.late_dropouts if not trip.is_going(booking.member_id)]
++    sharers = sorted(trip.going + late, key=lambda booking: booking.order)
+     for booking in sharers:
+         heads.append(booking.member_id)
+         if booking.guest_name:
+@@ -121,7 +122,7 @@ def figures(trip: Trip, record: ClubRecord, split, plan) -> Figures:
+         for member_id, share in zip(cost_heads, shares):
+             owes[member_id] = owes.get(member_id, 0) + share
+         paid[cost.paid_by] = paid.get(cost.paid_by, 0) + cost.amount_pence
+-    members = sorted(set(owes) | set(paid))
++    members = sorted({member_id for member_id, share in owes.items() if share} | set(paid))
+     balances = [{"member_id": member_id, "balance_pence": paid.get(member_id, 0) - owes.get(member_id, 0)}
+                 for member_id in members]
+     payments = plan([balance for balance in balances if balance["balance_pence"] != 0])
+diff --git a/club/meals.py b/club/meals.py
+index 060ab66..b138eb7 100644
+--- a/club/meals.py
++++ b/club/meals.py
+@@ -130,7 +130,10 @@ def top_ups(trip: Trip, lines: dict[str, dict]) -> dict[str, dict]:
+ 
+ def finish_shopping(trip: Trip, lines: dict[str, dict]) -> None:
+     trip.shopping.shopped = True
+-    trip.shopping.bought = {key: dict(line) for key, line in lines.items()}
++    for key, line in lines.items():
++        before = trip.shopping.bought.get(key)
++        if before is None or line["quantity"] > before["quantity"]:
++            trip.shopping.bought[key] = dict(line)
+     trip.shopping.mailed = {}
+ 
+ 
+@@ -178,13 +181,15 @@ def arrange(trip: Trip, record: ClubRecord, settings: ClubSettings, notices: lis
+ 
+     for meal in trip.meals:
+         gone = []
++        leavers = {record.member(member_id).email for member_id in (meal.cook, meal.shopper)
++                   if member_id not in going and record.member(member_id) is not None}
+         if meal.cook is not None and meal.cook not in going:
+             gone.append("cook")
+             meal.cook = None
+         if meal.shopper is not None and meal.shopper not in going:
+             gone.append("shopper")
+             meal.shopper = None
+-        for address in (contacts if gone else []):
++        for address in ([a for a in contacts if a not in leavers] if gone else []):
+             notices.append(Notice(kind=tell.MEAL_COOK_GONE, trip_id=trip.id, address=address,
+                                   details={"meal_name": meal.name, "role": " and ".join(gone)}))
+ 
+diff --git a/club/money.py b/club/money.py
+index 09e86fb..4e73306 100644
+--- a/club/money.py
++++ b/club/money.py
+@@ -7,11 +7,12 @@
+ from __future__ import annotations
+ 
+ import re
++from itertools import combinations
+ 
+ from .refusals import bad_request
+ 
+-# An optional currency sign, pounds, then an optional point or comma and one or two digits of pence.
+-_AMOUNT = re.compile(r"[£€$]?\s*(\d+)(?:[.,](\d{1,2}))?")
++# Pounds, then an optional point or comma and one or two digits of pence; one currency sign before or after.
++_AMOUNT = re.compile(r"(?:[£€$]\s*(\d+)(?:[.,](\d{1,2}))?|(\d+)(?:[.,](\d{1,2}))?(?:\s*[£€$])?)")
+ AMOUNT_HELP = "Please write the amount as a number such as 12.50, with or without the currency sign."
+ 
+ 
+@@ -22,7 +23,7 @@ def parse_amount(value: object) -> int:
+     match = _AMOUNT.fullmatch(str(value).strip())
+     if match is None:
+         raise bad_request(AMOUNT_HELP, "amount_bad")
+-    pounds, pence = match.group(1), match.group(2) or ""
++    pounds, pence = match.group(1) or match.group(3), match.group(2) or match.group(4) or ""
+     return int(pounds) * 100 + int(pence.ljust(2, "0"))
+ 
+ 
+@@ -41,31 +42,108 @@ def split_evenly(amount_pence: int, member_ids: list[int]) -> list[int]:
+ 
+ 
+ def plan_payments(balances: list[dict]) -> list[dict]:
+-    """Who pays whom, from balances (positive: is owed money). Pays exact matches first, then the
+-    largest debts to the largest credits, so it rarely needs more payments than people with a balance.
++    """Who pays whom, from balances (positive: is owed money), in as few payments as can be: the people
++    are split into as many groups whose balances cancel out as possible, and each group settles itself.
+     """
+-    owed = sorted(([b["member_id"], b["balance_pence"]] for b in balances if b["balance_pence"] > 0),
+-                  key=lambda item: (-item[1], item[0]))
+-    owing = sorted(([b["member_id"], -b["balance_pence"]] for b in balances if b["balance_pence"] < 0),
+-                   key=lambda item: (-item[1], item[0]))
+-    payments: list[dict] = []
++    people = [(b["member_id"], b["balance_pence"]) for b in balances if b["balance_pence"] != 0]
++    return [payment for group in _cancelling_groups(people) for payment in _settle(group)]
++
++
++# The most combinations searched exactly. Above this, small cancelling groups are taken out first.
++_SEARCH_LIMIT = 500_000
++
++
++def _cancelling_groups(people: list[tuple[int, int]]) -> list[list[tuple[int, int]]]:
++    """The people split into the most groups that each add up to nothing."""
++    by_amount: dict[int, list] = {}
++    for person in sorted(people):
++        by_amount.setdefault(person[1], []).append(person)
++    groups = []
++    # two opposite balances are always a group of their own
++    for amount in sorted(by_amount):
++        while amount > 0 and by_amount[amount] and by_amount.get(-amount):
++            groups.append([by_amount[amount].pop(0), by_amount[-amount].pop(0)])
++    left = {amount: found for amount, found in by_amount.items() if found}
++    size = 1
++    for found in left.values():
++        size *= len(found) + 1
++    for width in (3, 4):  # only for very large, very mixed trips
++        if size <= _SEARCH_LIMIT:
++            break
++        rest = [person for found in left.values() for person in found]
++        while len(rest) >= width:
++            group = _small_group(rest, width)
++            if group is None:
++                break
++            groups.append(group)
++            rest = [person for person in rest if person not in group]
++        left = {}
++        for person in rest:
++            left.setdefault(person[1], []).append(person)
++        size = 1
++        for found in left.values():
++            size *= len(found) + 1
++    if not left:
++        return groups
++    if size > _SEARCH_LIMIT:
++        return groups + [[person for found in left.values() for person in found]]
+ 
+-    def pay(debtor: list, creditor: list, amount: int) -> None:
+-        payments.append({"from": debtor[0], "to": creditor[0], "amount_pence": amount})
+-        debtor[1] -= amount
+-        creditor[1] -= amount
+-
+-    for debtor in list(owing):
+-        for creditor in owed:
+-            if creditor[1] > 0 and debtor[1] > 0 and creditor[1] == debtor[1]:
+-                pay(debtor, creditor, debtor[1])
+-    owing = [item for item in owing if item[1] > 0]
+-    owed = [item for item in owed if item[1] > 0]
++    # A state is how many of each amount are still to be placed, written as one number.
++    amounts = sorted(left)
++    steps, step = [], 1
++    for amount in amounts:
++        steps.append(step)
++        step *= len(left[amount]) + 1
++    best = [0] * size     # the most groups that can be closed among these people
++    total = [0] * size
++    took = [0] * size     # which amount was taken to reach the best
++    for state in range(1, size):
++        chosen = -1
++        for index, amount in enumerate(amounts):
++            if state // steps[index] % (len(left[amount]) + 1):
++                smaller = state - steps[index]
++                total[state] = total[smaller] + amount
++                if chosen < 0 or best[smaller] > best[state - steps[chosen]]:
++                    chosen = index
++        took[state] = chosen
++        best[state] = best[state - steps[chosen]] + (total[state] == 0)
++    state, group = size - 1, []
++    while state:
++        index = took[state]
++        group.append(left[amounts[index]].pop())
++        state -= steps[index]
++        if total[state] == 0:
++            groups.append(group)
++            group = []
++    return groups
++
++
++def _small_group(people: list[tuple[int, int]], width: int) -> list[tuple[int, int]] | None:
++    """`width` people whose balances cancel out, if there are any."""
++    last = {}
++    for position, person in enumerate(people):
++        last.setdefault(person[1], []).append(position)
++    for chosen in combinations(range(len(people)), width - 1):
++        wanted = -sum(people[position][1] for position in chosen)
++        for position in last.get(wanted, []):
++            if position > chosen[-1]:
++                return [people[i] for i in (*chosen, position)]
++    return None
++
++
++def _settle(group: list[tuple[int, int]]) -> list[dict]:
++    """Largest debts to largest credits: at most one payment fewer than the people in the group."""
++    owed = sorted(([m, amount] for m, amount in group if amount > 0), key=lambda item: (-item[1], item[0]))
++    owing = sorted(([m, -amount] for m, amount in group if amount < 0), key=lambda item: (-item[1], item[0]))
++    payments: list[dict] = []
+     index = 0
+     for debtor in owing:
+         while debtor[1] > 0 and index < len(owed):
+             creditor = owed[index]
+-            pay(debtor, creditor, min(debtor[1], creditor[1]))
++            amount = min(debtor[1], creditor[1])
++            payments.append({"from": debtor[0], "to": creditor[0], "amount_pence": amount})
++            debtor[1] -= amount
++            creditor[1] -= amount
+             if creditor[1] == 0:
+                 index += 1
+     return payments
+diff --git a/club/office.py b/club/office.py
+index 372d542..4895e24 100644
+--- a/club/office.py
++++ b/club/office.py
+@@ -311,6 +311,8 @@ class ClubOffice:
+             member = self._who(places, caller)
+             trip = self._trip(trip_id)
+             cabins.set_bunkmates(trip, self.record, member, body, self.settings.max_bunkmates)
++            if "with" in body and trip.is_open(places.now):
++                cabins.join_partners(trip, self.record, member.id, self.settings, places.notices)
+             return {}
+ 
+     def rooms_for(self, caller: Caller, trip_id: int) -> dict:
+diff --git a/club/places.py b/club/places.py
+index d32663c..ca29b63 100644
+--- a/club/places.py
++++ b/club/places.py
+@@ -108,10 +108,9 @@ class TripPlaces:
+ 
+     def _new_booking(self, trip: Trip, member_id: int, guest_name: str | None) -> Booking:
+         """A new booking takes the next place in the sign-up order. Someone coming back after a late
+-        drop-out keeps the place they had, and stops being a late drop-out."""
++        drop-out keeps the place they had (and still shares the costs while they wait)."""
+         for old in trip.late_dropouts:
+             if old.member_id == member_id:
+-                trip.late_dropouts.remove(old)
+                 return Booking(member_id, guest_name, old.order)
+         trip.bookings_made += 1
+         return Booking(member_id, guest_name, trip.bookings_made)
+@@ -141,6 +140,8 @@ class TripPlaces:
+             return {"status": NONE}
+         if trip.has_started(self.now):
+             raise Refusal(409, "This trip has already started, so it is too late to drop out.", "trip_started")
++        if trip.is_going(member.id):  # any earlier late drop-out is overtaken by this one
++            trip.late_dropouts = [old for old in trip.late_dropouts if old.member_id != member.id]
+         if trip.is_going(member.id) and self.in_late_window(trip) and self.settings.late_dropout_pays:
+             # a late drop-out gives up the bed and the meal, but the costs were committed to: they still share
+             trip.late_dropouts.append(Booking(booking.member_id, booking.guest_name, booking.order))
+diff --git a/club/plans.py b/club/plans.py
+index 4c0551d..109d134 100644
+--- a/club/plans.py
++++ b/club/plans.py
+@@ -32,6 +32,8 @@ class CabinPlan:
+     requests: dict[int, list[str]] = field(default_factory=dict)   # member id -> addresses they named
+     accessible: list[int] = field(default_factory=list)            # members who need an accessible room
+ 
++    sizes: dict[int, int] = field(default_factory=dict)            # member id -> beds taken when last seated
++
+     def to_dict(self) -> dict:
+         return {
+             "rooms": [room.to_dict() for room in self.rooms],
+@@ -40,6 +42,7 @@ class CabinPlan:
+             "together": [list(group) for group in self.together],
+             "requests": {str(member): list(names) for member, names in self.requests.items()},
+             "accessible": list(self.accessible),
++            "sizes": {str(member): beds for member, beds in self.sizes.items()},
+         }
+ 
+     @classmethod
+@@ -51,6 +54,7 @@ class CabinPlan:
+             together=[[int(member) for member in group] for group in data.get("together", [])],
+             requests={int(k): [str(a) for a in v] for k, v in data.get("requests", {}).items()},
+             accessible=[int(member) for member in data.get("accessible", [])],
++            sizes={int(k): int(v) for k, v in data.get("sizes", {}).items()},
+         )
+ 
+ 
+@@ -121,7 +125,7 @@ class Shopping:
+     def from_dict(cls, data: dict) -> Shopping:
+         return cls(bool(data.get("shopped", False)),
+                    {str(k): dict(v) for k, v in data.get("bought", {}).items()},
+-                   {str(k): int(v) for k, v in data.get("mailed", {}).items()})
++                   {str(k): v for k, v in data.get("mailed", {}).items()})
+ 
+ 
+ @dataclass
+diff --git a/club/settings.py b/club/settings.py
+index a4311b4..da17a6c 100644
+--- a/club/settings.py
++++ b/club/settings.py
+@@ -8,6 +8,7 @@ from __future__ import annotations
+ 
+ import copy
+ import json
++import math
+ import os
+ from dataclasses import dataclass
+ from datetime import tzinfo
+@@ -188,7 +189,7 @@ def _check_fallbacks(fallbacks: object) -> None:
+     for diet, fallback in fallbacks.items():
+         if not diet.strip() or diet == DIET_NONE:
+             raise StartupProblem("The diet fallbacks in the settings name a diet that cannot be used.")
+-        if fallback is not None and fallback not in fallbacks:
++        if fallback is not None and (not isinstance(fallback, str) or fallback not in fallbacks):
+             raise StartupProblem(f"The diet {fallback} in the diet fallbacks is not one of the diets listed.")
+ 
+ 
+@@ -197,7 +198,7 @@ def _is_whole_number(value: object) -> bool:
+ 
+ 
+ def _is_number(value: object) -> bool:
+-    return isinstance(value, (int, float)) and not isinstance(value, bool)
++    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+ 
+ 
+ def _spoken(key: str) -> str:
+diff --git a/club/wording.py b/club/wording.py
+index ee9417f..63b89c9 100644
+--- a/club/wording.py
++++ b/club/wording.py
+@@ -57,8 +57,8 @@ BUILT_IN = {
+                        "Hello $name,\n\nYou have a bed on $trip_title, $trip_time, in $room.\n\n"
+                        "In the room with you: $mates.\n\n$signed\n"),
+     tell.ROOM_MOVED: ("Your room for $trip_title has changed",
+-                      "Hello $name,\n\nYour room for $trip_title, $trip_time, has changed. It was "
+-                      "$previous_room and it is now $room.\n\nIn the room with you: $mates.\n\n$signed\n"),
++                      "Hello $name,\n\nYour room for $trip_title, $trip_time, has changed. It is now "
++                      "$room.\n\nIn the room with you: $mates.\n\n$signed\n"),
+     tell.MEAL_ALLERGY: ("Allergy check for $meal_name",
+                         "$meal_name on $trip_title has $allergen in it, and someone eating it has an "
+                         "allergy to $allergen. Please check the dish before it is cooked.\n\n$signed\n"),
+diff --git a/templates/room_moved.txt b/templates/room_moved.txt
+index c7ab73f..82cf48b 100644
+--- a/templates/room_moved.txt
++++ b/templates/room_moved.txt
+@@ -2,7 +2,7 @@ Subject: Your room for $trip_title has changed
+ 
+ Hello $name,
+ 
+-Your room for $trip_title, $trip_time, has changed. It was $previous_room and it is now $room.
++Your room for $trip_title, $trip_time, has changed. It is now $room.
+ 
+ In the room with you: $mates.
+ 
