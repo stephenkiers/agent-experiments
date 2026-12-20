@@ -6,10 +6,29 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "signup" / "tests"))
-from club import (CHAIR, REMIND, START, T0, Club, Fail, Person, addresses, at, days, hours,  # noqa: E402,F401
+import club as _club  # noqa: E402
+from club import (CHAIR, REMIND, START, T0, Fail, Person, addresses, at, days, hours,  # noqa: E402,F401
                   iso, minutes, need, plain_message, reminder_times)
 
 CHECKS = {}
+
+
+class Club(_club.Club):
+    """A check may move the clock past a session's life (90 days in the starting tree, which no
+    ticket is about), so a call refused with 401 logs the person in again, once."""
+
+    def call(self, method, path, body=None, who=None, headers=None, timeout=15):
+        had = isinstance(who, Person) and who.session is not None and not self.header_auth
+        reply = super().call(method, path, body, who, headers, timeout)
+        if had and reply[0] == 401:
+            old, who.session = who.session, None
+            try:
+                self.login(who)
+            except Fail:
+                who.session = old
+                return reply
+            reply = super().call(method, path, body, who, headers, timeout)
+        return reply
 
 
 def check(ticket, part, tags=(), **options):

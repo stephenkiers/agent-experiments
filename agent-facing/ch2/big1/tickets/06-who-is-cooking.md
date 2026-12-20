@@ -14,4 +14,5 @@ Members ask the organisers who is cooking on which night, and offer to help by e
 - From now on, everywhere: a member who is not an organiser never sees another member's email
   address or phone number, and sees another member's name only in short form: the first word and
   the first letter of the last word with a dot ("Mary O." for "Mary O'Brien"; a one-word name in
-  full). Organisers see full names.
+  full). Organisers see full names. The one exception: a mail asking someone to pay still names
+  the person to be paid in full, as today.

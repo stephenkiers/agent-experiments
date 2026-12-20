@@ -405,7 +405,8 @@ def T05b(c):
         refused(_add(c, t, dict(base, **extra)), 400)
     path = f"/trips/{t}/costs/{k}"
     refused(c.call("PATCH", path, {"rate": "0.02"}, c.chair), 400)
-    refused(c.call("PATCH", path, {"foreign_amount": "2000", "currency": "KGS"}, c.chair), 400)
+    # another currency: from ticket 29 a cost staying in its own currency may keep its rate
+    refused(c.call("PATCH", path, {"foreign_amount": "2000", "currency": "HNL"}, c.chair), 400)
     refused(c.call("PATCH", path, {"amount": "5", "foreign_amount": "2000"}, c.chair), 400)
     need(_cost(c, t, k).get("amount_pence") == 1365, "a refused PATCH changed the cost")
     ok(c.call("PATCH", path, {"foreign_amount": "2000", "currency": "KGS", "rate": "0.0091"}, c.chair), 200)

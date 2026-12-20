@@ -483,6 +483,7 @@ def shopping_refusals(c):
     shop = shopping_costs(c, t)
     need(len(shop) == 1 and shop[0].get("id") == cid and shop[0].get("amount_pence") == 500,
          "a refused amount changed the shopping cost")
+    c.set_now(START + days(1))  # accounts can be settled only once the trip has started
     ok(c.call("POST", f"/trips/{t}/settle", {}, c.chair))
     refused(shopping_done(c, t, a, amount="7.00"), 409)
     shop = shopping_costs(c, t)

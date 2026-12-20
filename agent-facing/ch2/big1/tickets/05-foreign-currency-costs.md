@@ -16,8 +16,8 @@ On the Kyrgyz and Honduran trips people pay in som and lempira, and work out pou
   ordinary cost.
 - From now on, everywhere the club works out an amount of money from another one (a conversion,
   a percentage, a price times a number), the result is whole pence, rounded to the nearest
-  penny, an exact half penny being rounded down. Dividing a cost among the people who share it
-  works as today.
+  penny, an exact half penny being rounded down. Sharing a cost equally among the people who
+  share it works as today.
 - From now on, every amount of money the club keeps is in the export (`GET /export`) as whole
   pence, in a field whose name ends in `_pence`. It carries the three new fields too; an export
   made before this change must still load with `IMPORT_FILE`, its costs being ordinary ones.

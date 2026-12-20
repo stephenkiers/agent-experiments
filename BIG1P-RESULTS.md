@@ -21,3 +21,18 @@ in the design, marked as the runner's, as pass line 1 asks.
 
 ## Departures, recorded as they happen
 
+
+- The reference showed two places where a ticket conflicted with older behaviour. The runner amended
+  tickets 05 (an equal share is not covered by the new rounding rule) and 06 (a mail asking someone to
+  pay still names the payee in full) after the reference had been built.
+- The reference is not the Sonnet run's tree as written. The runner patched a copy by hand (no model
+  session), in `hidden/ch2/big1/reference/`, with the edits in
+  `hidden/ch2/big1/reference-fixes.json`. The run folder is unchanged. The same edits are applied to
+  each per-ticket snapshot from the ticket that needs them (`harness/big1p_reference.py`).
+- Two of the reference's own 253 tests still assert the short payee name in a payment mail, so they
+  fail on the patched copy. They were left as written.
+- Check faults found while proving on the reference, fixed before any counted build: five checks moved
+  the clock past the good tree's 90-day session (the check helper now signs in again on a 401); one
+  settled a trip before it started; one refused a change that ticket 29 allows.
+- `harness/ch2/tools/make_good.py` rebuilds `good/` from nothing and would delete the tests added to
+  it here. It was not run again.
