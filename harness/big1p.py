@@ -124,10 +124,72 @@ def tickets_part(budget):
     return p.finish({"tickets": sorted(t.name for t in (work / "tickets").glob("*.md")), "work": work.name})
 
 
+def chain_part(part, about, budget, per_session, first=1, window=None, base=None):
+    """One fresh Sonnet session per ticket on one tree, in order. Used for the reference and, apart,
+    for the trial build. The tree after each ticket is kept in the run folder under trees/."""
+    tickets = sorted((FACING / "tickets").glob("*.md"))
+    p = Part(part, about, {"budget_usd": budget, "per_session_usd": per_session, "compact_window": window,
+                           "prompt": prompt_file("change.md"), "first": first, "base": str(base or "good")})
+    work = p.work()
+    copy(base or GOOD, work)
+    run_session.git(work, "init", "-q", "-b", "main")
+    run_session.git(work, "add", "-A")
+    run_session.git(work, "commit", "-qm", "base")
+    done = []
+    for t in tickets[first - 1:]:
+        n = int(t.name[:2])
+        if sum(r["cost_usd"] for r in p.rows) + per_session > budget:
+            break
+        copy(t, work / "CHANGE.md")
+        p.session(work, f"t{n:02d}", prompt_file("change.md"), "sonnet", per_session, window)
+        (work / "CHANGE.md").unlink()
+        run_session.git(work, "add", "-A")
+        run_session.git(work, "commit", "-qm", f"after {n:02d}")
+        copy(work, p.folder.dir / "trees" / f"{n:02d}")
+        done.append(n)
+    return p.finish({"tickets_done": done, "work": work.name})
+
+
+def kit(work):
+    """The check registry and helpers, laid out as under hidden/ch2/."""
+    for name in ("lib.py", "checks.py", "old-export.json"):
+        copy(HIDDEN / name, work / "kit/big1" / name)
+    (work / "kit/big1/checks").mkdir(parents=True, exist_ok=True)
+    for name in ("club.py", "changes.py", "old-export.json"):
+        copy(c.ROOT / "hidden/ch2/signup/tests" / name, work / "kit/signup/tests" / name)
+
+
+def author_inputs(work, tree):
+    copy(tree, work / "service")
+    for name, src in CONTRACTS.items():
+        copy(src, work / name)
+    copy(FACING / "tickets", work / "tickets")
+    copy(HIDDEN / "AUTHOR-NOTES.md", work / "AUTHOR-NOTES.md")
+
+
+def checks_part(first, last, budget):
+    name = f"t{first:02d}_{last:02d}.py"
+    prompt = prompt_file("checks.md").format(first=first, last=last,
+                                             only=",".join(f"T{n:02d}" for n in range(first, last + 1)))
+    p = Part(f"checks-{first:02d}", f"Opus writes the checks for tickets {first} to {last}.",
+             {"budget_usd": budget, "prompt": prompt})
+    work = p.work()
+    author_inputs(work, GOOD)
+    kit(work)
+    p.session(work, f"checks-{first:02d}", prompt, "opus", budget)
+    out = work / "kit/big1/checks" / name
+    if out.exists():
+        copy(out, p.folder.dir / name)
+        copy(out, HIDDEN / "checks" / name)
+    return p.finish({"written": out.exists(), "work": work.name})
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("part")
     ap.add_argument("--budget", type=float)
+    ap.add_argument("--first", type=int, default=1)
+    ap.add_argument("--base")
     a = ap.parse_args()
     if c.EXP != "BIG1P" and not c.STUB:
         ap.error("set BENCH_EXP=BIG1P, BENCH_CAP=90 and BENCH_LEDGER")
@@ -136,6 +198,13 @@ def main():
             return tests_part(a.budget or 2.5)
         if a.part == "tickets":
             return tickets_part(a.budget or 6)
+        if a.part in ("reference", "trial"):
+            about = {"reference": "The reference build: one fresh Sonnet session per ticket on the good tree.",
+                     "trial": "The trial build (good/fine, window 180000). Not a BIG1 result, not counted."}[a.part]
+            return chain_part(a.part, about, a.budget or 12, 1.2, a.first,
+                              180000, Path(a.base).resolve() if a.base else None)
+        if a.part == "checks":
+            return checks_part(a.first, a.first + 4, a.budget or 4)
         ap.error("unknown part")
     except c.CapReached as e:
         print(f"stopped at the cap: {e}")
