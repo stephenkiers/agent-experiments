@@ -1,0 +1,182 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/README.md b/README.md
+index 79aceec..019a9ee 100644
+--- a/README.md
++++ b/README.md
+@@ -28,7 +28,7 @@ until changed with `PATCH /members/{id}`.
+ | Call | Who | Notes |
+ |---|---|---|
+ | `POST /logout`, `POST /logout/all` | anyone logged in | this session, or all of them |
+-| `GET /members`, `PATCH /members/{id}` | organiser | `name`, `email`, `phone`, `organiser` |
++| `GET /members`, `PATCH /members/{id}` | organiser | `name`, `email`, `phone`, `organiser`; 404 for a removed member. A new address cancels old login links; people already logged in stay so |
+ | `POST /trips/{id}/accept` | member | take a place offered in the last hours |
+ | `DELETE /trips/{id}/guest` | member | |
+ | `POST /trips/{id}/copy` with `starts_at` | organiser | new trip with the same title, places, meeting point and contacts; nobody booked |
+diff --git a/club/accounts.py b/club/accounts.py
+index f1eecda..97070d1 100644
+--- a/club/accounts.py
++++ b/club/accounts.py
+@@ -160,6 +160,8 @@ class Accounts:
+ 
+     def change(self, member_id, body, actor, now):
+         member = self.get(member_id)
++        if not member["active"]:
++            raise Refused(404, "not_found", "That member has been removed.")
+         email, name = member["email"], member["name"]
+         phone, organiser = member["phone"], bool(member["organiser"])
+         if "email" in body:
+@@ -179,6 +181,9 @@ class Accounts:
+         if email.lower() != member["email_key"]:
+             # Links sent to the old address must not keep working.
+             self.db.run("DELETE FROM tokens WHERE member_id = ? AND kind = 'link'", member_id)
++            # An unsent login email carries one of those links; other unsent mail moves.
++            self.mailer.withdraw(["login"], member_id=member_id)
++            self.mailer.readdress(member_id, email)
+         self.db.run("UPDATE members SET email = ?, email_key = ?, name = ?, phone = ?, "
+                     "organiser = ? WHERE id = ?",
+                     email, email.lower(), name, phone, organiser, member_id)
+diff --git a/club/mail.py b/club/mail.py
+index b080475..d98cd96 100644
+--- a/club/mail.py
++++ b/club/mail.py
+@@ -157,6 +157,14 @@ class Mailer:
+         self.db.run(f"DELETE FROM mail WHERE attempts = 0 AND {where}", *values)
+         self.db.run(f"UPDATE mail SET retrying = 0 WHERE {where}", *values)
+ 
++    def readdress(self, member_id, to):
++        """Send what is still to be sent to a member to their new address."""
++        for row in self.db.all("SELECT id, message FROM mail WHERE member_id = ? AND retrying",
++                               member_id):
++            message = dict(json.loads(row["message"]), to=to)
++            self.db.run("UPDATE mail SET message = ? WHERE id = ?",
++                        json.dumps(message), row["id"])
++
+     # Sending: never while holding the database lock, so a slow mail service blocks nobody.
+ 
+     def deliver(self):
+diff --git a/tests/test_correct_member.py b/tests/test_correct_member.py
+new file mode 100644
+index 0000000..129d4eb
+--- /dev/null
++++ b/tests/test_correct_member.py
+@@ -0,0 +1,97 @@
++"""Correcting a member's details with PATCH /members/{id}."""
++from unittest import mock
++
++from tests.support import ClubTest
++
++
++class CorrectMember(ClubTest):
++    def setUp(self):
++        super().setUp()
++        self.mary = self.member("Mary Oakes")
++        self.path = f"/members/{self.mary['member_id']}"
++
++    def patch(self, body, expect=200, who=None, path=None):
++        return self.call("PATCH", path or self.path, body, who or self.boss, expect)
++
++    def record(self):
++        members = self.call("GET", "/members", who=self.boss)["members"]
++        return next(m for m in members if m["id"] == self.mary["member_id"])
++
++    def ask_for_link(self, email):
++        before = len(self.mail("login"))
++        self.call("POST", "/login/request", {"email": email})
++        return self.mail("login")[before:]
++
++    def token(self, message):
++        return message["body"].split("token=")[1].split()[0]
++
++    def test_each_value_can_be_corrected_on_its_own(self):
++        self.patch({"name": "  Mary   Smith "})
++        self.patch({"phone": "07700 900111"})
++        record = self.record()
++        self.assertEqual((record["name"], record["phone"], record["email"]),
++                         ("Mary Smith", "07700 900111", "mary@example.org"))
++        self.patch({"phone": ""})
++        self.assertEqual(self.record()["phone"], "")
++
++    def test_values_are_checked_as_when_adding_and_nothing_is_half_saved(self):
++        before = self.record()
++        for bad in ({"name": " "}, {"name": None}, {"name": "x" * 101}, {"phone": 7},
++                    {"phone": "1" * 51}, {"email": "nonsense"}, {"email": None}):
++            self.patch({"name": "Changed", **bad}, 400)
++        self.assertEqual(self.record(), before)
++
++    def test_only_organisers(self):
++        self.patch({"name": "Me"}, 403, who=self.mary)
++
++    def test_another_members_address_is_refused(self):
++        self.member("Ann Bell")
++        reply = self.patch({"email": " ANN @example.org"}, 409)
++        self.assertEqual(reply["error"], "email_taken")
++        self.assertTrue(reply["message"])
++        self.assertEqual(self.record()["email"], "mary@example.org")
++
++    def test_own_address_written_differently_is_allowed_and_links_keep_working(self):
++        link = self.token(self.ask_for_link("mary@example.org")[0])
++        self.patch({"email": " Mary @Example.org"})
++        self.assertEqual(self.record()["email"], "Mary@Example.org")
++        self.call("POST", "/login", {"token": link})
++
++    def test_missing_or_removed_member_is_404(self):
++        self.patch({"name": "x"}, 404, path="/members/999")
++        self.call("DELETE", self.path, who=self.boss)
++        for body in ({"name": "x"}, {"email": "new@example.org"}, {"email": "bad"}, {}):
++            self.patch(body, 404)
++        self.assertEqual(self.record()["name"], "Mary Oakes")
++
++    def test_login_moves_to_the_new_address(self):
++        old_link = self.token(self.ask_for_link("mary@example.org")[0])
++        self.patch({"email": "new@example.org"})
++        self.call("POST", "/login", {"token": old_link}, expect=401)
++        self.assertEqual(self.ask_for_link("mary@example.org"), [])
++        [message] = self.ask_for_link("new@example.org")
++        self.assertEqual(message["to"], "new@example.org")
++        reply = self.call("POST", "/login", {"token": self.token(message)})
++        self.assertEqual(reply["member_id"], self.mary["member_id"])
++
++    def test_bookings_stay(self):
++        ann = self.member("Ann Bell")
++        trip = self.trip(places=1)
++        self.signup(trip, self.mary, guest_name=None)
++        self.signup(trip, ann)
++        self.patch({"email": "new@example.org", "name": "Mary Smith"})
++        view = self.view(trip)
++        self.assertEqual([p["member_id"] for p in view["going"]], [self.mary["member_id"]])
++        self.assertEqual([p["member_id"] for p in view["waiting"]], [ann["member_id"]])
++
++    def test_unsent_mail_follows_the_new_address(self):
++        trip = self.trip()
++        with mock.patch.object(self.app.mailer, "send", side_effect=OSError("down")):
++            self.call("POST", "/login/request", {"email": "mary@example.org"})
++            self.signup(trip, self.mary)
++        self.patch({"email": "new@example.org"})
++        before = len(self.mail())
++        self.at("2027-04-01T08:10:00Z")
++        sent = self.mail()[before:]
++        self.assertEqual([(m["kind"], m["to"]) for m in sent],
++                         [("signed_up", "new@example.org")])

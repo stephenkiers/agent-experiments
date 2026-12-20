@@ -1,0 +1,184 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index b06ce03..79aceec 100644
+--- a/README.md
++++ b/README.md
+@@ -32,6 +32,7 @@ until changed with `PATCH /members/{id}`.
+ | `POST /trips/{id}/accept` | member | take a place offered in the last hours |
+ | `DELETE /trips/{id}/guest` | member | |
+ | `POST /trips/{id}/copy` with `starts_at` | organiser | new trip with the same title, places, meeting point and contacts; nobody booked |
++| `GET /me/trips` | anyone logged in | the caller's trips not yet started or cancelled, soonest first; `position` if not `going` |
+ | `GET /trips?past=true` | anyone logged in | include past trips |
+ | `PATCH /trips/{id}` with `contacts` | organiser | full list of organiser ids |
+ | `GET /log`, `GET /mail/failures` | organiser | |
+diff --git a/club/app.py b/club/app.py
+index e6cf5ed..10fb738 100644
+--- a/club/app.py
++++ b/club/app.py
+@@ -57,6 +57,8 @@ class App:
+             ("PATCH", f"/members/{ID}", ORGANISER,
+              lambda r, i: self.accounts.change(i, r.body, r.user, r.now)),
+             ("DELETE", f"/members/{ID}", ORGANISER, self.remove_member),
++            ("GET", "/me/trips", MEMBER,
++             lambda r: {"trips": self.trips.booked(r.user["id"], r.now)}),
+             ("GET", "/trips", MEMBER, lambda r: {"trips": self.trips.listing(
+                 r.user, r.now, r.query.get("past") == ["true"])}),
+             ("POST", "/trips", ORGANISER,
+diff --git a/club/trips.py b/club/trips.py
+index 902a6a5..4f03b92 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -65,12 +65,17 @@ class Trips:
+             trip_id, booking["id"])[0]
+         return {"status": "waiting", "position": position}
+ 
+-    def describe(self, trip, viewer, now, detail=False):
+-        booking = self.booking(trip["id"], viewer["id"])
+-        me = self.standing(trip["id"], viewer["id"])
++    def current(self, trip, member_id, now):
++        """standing(), except that someone who can take a place now is "offered"."""
++        booking = self.booking(trip["id"], member_id)
+         if (booking and booking["offered"] and not trip["cancelled"]
+                 and now < clock.parse(trip["starts_at"]) and self.free(trip) > 0):
+-            me = {"status": "offered"}
++            return {"status": "offered"}
++        return self.standing(trip["id"], member_id)
++
++    def describe(self, trip, viewer, now, detail=False):
++        booking = self.booking(trip["id"], viewer["id"])
++        me = self.current(trip, viewer["id"], now)
+         result = {
+             "id": trip["id"], "title": trip["title"], "starts_at": trip["starts_at"],
+             "places": trip["places"], "places_taken": self.taken(trip["id"]),
+@@ -97,6 +102,22 @@ class Trips:
+         return [self.describe(t, viewer, now) for t in rows
+                 if include_past or clock.parse(t["starts_at"]) > now]
+ 
++    def booked(self, member_id, now):
++        """The trips still to come that a member is on or waiting for, soonest first."""
++        rows = self.db.all(
++            "SELECT t.* FROM trips t JOIN bookings b ON b.trip_id = t.id "
++            "WHERE b.member_id = ? AND NOT t.cancelled ORDER BY t.starts_at, t.id", member_id)
++        entries = []
++        for trip in rows:
++            if clock.parse(trip["starts_at"]) <= now:
++                continue
++            entry = {key: trip[key] for key in ("id", "title", "starts_at", "meeting_point")}
++            entry["status"] = self.current(trip, member_id, now)["status"]
++            if entry["status"] != "going":  # an offer does not take away the place in line
++                entry["position"] = self.standing(trip["id"], member_id)["position"]
++            entries.append(entry)
++        return entries
++
+     # Mail
+ 
+     def when(self, stamp):
+diff --git a/tests/test_my_trips.py b/tests/test_my_trips.py
+new file mode 100644
+index 0000000..a55757e
+--- /dev/null
++++ b/tests/test_my_trips.py
+@@ -0,0 +1,81 @@
++"""Change 3: my trips."""
++from tests.support import ClubTest
++
++SOON = "2027-05-01T08:00:00Z"
++LATER = "2027-06-01T08:00:00Z"
++
++
++class MyTrips(ClubTest):
++    def setUp(self):
++        super().setUp()
++        self.mary = self.member("Mary Oakes")
++        self.ann = self.member("Ann Price")
++        self.bob = self.member("Bob Reed")
++
++    def mine(self, who):
++        return self.call("GET", "/me/trips", who=who)["trips"]
++
++    def test_nothing_booked(self):
++        self.trip()
++        self.assertEqual(self.mine(self.mary), [])
++
++    def test_going_entry_has_exactly_these_fields(self):
++        trip = self.call("POST", "/trips", {
++            "title": "Hill walk", "starts_at": SOON, "places": 2,
++            "meeting_point": "Church car park"}, self.boss, 201)["id"]
++        self.signup(trip, self.mary)
++        self.assertEqual(self.mine(self.mary), [{
++            "id": trip, "title": "Hill walk", "starts_at": SOON,
++            "meeting_point": "Church car park", "status": "going"}])
++
++    def test_soonest_first_and_only_the_callers(self):
++        later = self.trip(starts_at=LATER)
++        soon = self.trip(starts_at=SOON)
++        other = self.trip()
++        self.signup(later, self.mary)
++        self.signup(soon, self.mary)
++        self.signup(other, self.ann)
++        self.assertEqual([t["id"] for t in self.mine(self.mary)], [soon, later])
++
++    def test_waiting_has_a_position(self):
++        trip = self.trip(places=1)
++        for who in (self.mary, self.ann, self.bob):
++            self.signup(trip, who)
++        entry = self.mine(self.bob)[0]
++        self.assertEqual((entry["status"], entry["position"]), ("waiting", 2))
++
++    def test_offered_has_a_position_until_the_place_is_taken(self):
++        trip = self.trip(places=1)
++        for who in (self.mary, self.ann, self.bob):
++            self.signup(trip, who)
++        self.at("2027-04-30T20:00:00Z")
++        self.dropout(trip, self.mary)
++        entry = self.mine(self.bob)[0]
++        self.assertEqual((entry["status"], entry["position"]), ("offered", 2))
++        self.assertEqual(self.view(trip, self.bob)["me"], {"status": "offered"})
++        self.call("POST", f"/trips/{trip}/accept", {}, self.ann)
++        self.assertEqual(self.mine(self.ann)[0]["status"], "going")
++        entry = self.mine(self.bob)[0]
++        self.assertEqual((entry["status"], entry["position"]), ("waiting", 1))
++
++    def test_started_cancelled_and_dropped_trips_are_left_out(self):
++        started = self.trip(starts_at=SOON)
++        cancelled = self.trip(starts_at=LATER)
++        dropped = self.trip(starts_at=LATER)
++        kept = self.trip(starts_at=LATER)
++        for trip in (started, cancelled, dropped, kept):
++            self.signup(trip, self.mary)
++        self.call("POST", f"/trips/{cancelled}/cancel", {}, self.boss)
++        self.dropout(dropped, self.mary)
++        self.clock(SOON)  # the very moment it starts
++        self.assertEqual([t["id"] for t in self.mine(self.mary)], [kept])
++
++    def test_organisers_see_their_own_bookings_only(self):
++        trip = self.trip()
++        self.signup(trip, self.mary)
++        self.assertEqual(self.mine(self.boss), [])
++        self.signup(trip, self.boss)
++        self.assertEqual([t["id"] for t in self.mine(self.boss)], [trip])
++
++    def test_login_needed(self):
++        self.call("GET", "/me/trips", expect=401)

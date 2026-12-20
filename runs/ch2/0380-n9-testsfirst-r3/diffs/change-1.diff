@@ -1,0 +1,190 @@
+diff --git a/CHANGE.md b/CHANGE.md
+new file mode 100644
+index 0000000..f61f6b8
+--- /dev/null
++++ b/CHANGE.md
+@@ -0,0 +1,10 @@
++# Change 1: a meeting point for each trip
++
++Organisers want to say where a walk meets, for example "Car park by the church".
++
++- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
++- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
++  that is not text, or is too long, is refused with a 4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
++- `GET /export` carries it. An export file made before this change must still load with
++  `IMPORT_FILE`; its trips simply have no meeting point.
+diff --git a/club/db.py b/club/db.py
+index 41cefff..1e25922 100644
+--- a/club/db.py
++++ b/club/db.py
+@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS link_requests (email_key TEXT NOT NULL, at TEXT NOT N
+ CREATE TABLE IF NOT EXISTS trips (
+   id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, starts_at TEXT NOT NULL,
+   places INTEGER NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0,
+-  time_version INTEGER NOT NULL DEFAULT 0);   -- goes up each time the date or time changes
++  time_version INTEGER NOT NULL DEFAULT 0,    -- goes up each time the date or time changes
++  meeting_point TEXT NOT NULL DEFAULT '');
+ CREATE TABLE IF NOT EXISTS contacts (
+   trip_id INTEGER NOT NULL, member_id INTEGER NOT NULL, PRIMARY KEY (trip_id, member_id));
+ CREATE TABLE IF NOT EXISTS bookings (         -- id order is queue order
+@@ -44,6 +45,12 @@ class Database:
+                                           check_same_thread=False, isolation_level=None)
+         self.connection.row_factory = sqlite3.Row
+         self.connection.executescript(SCHEMA)
++        self._upgrade()
++
++    def _upgrade(self):
++        """Add columns that a database made by an earlier version does not have."""
++        if "meeting_point" not in [c["name"] for c in self.all("PRAGMA table_info(trips)")]:
++            self.run("ALTER TABLE trips ADD COLUMN meeting_point TEXT NOT NULL DEFAULT ''")
+ 
+     @contextmanager
+     def transaction(self):
+diff --git a/club/trips.py b/club/trips.py
+index 648cbba..9f20c28 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -74,6 +74,7 @@ class Trips:
+         result = {
+             "id": trip["id"], "title": trip["title"], "starts_at": trip["starts_at"],
+             "places": trip["places"], "places_taken": self.taken(trip["id"]),
++            "meeting_point": trip["meeting_point"],
+             "cancelled": bool(trip["cancelled"]), "contacts": self.contact_ids(trip["id"]),
+             "me": me, "my_guest_name": booking["guest_name"] if booking else None}
+         if detail and viewer["organiser"]:
+@@ -322,6 +323,11 @@ class Trips:
+     def _title(self, value):
+         return clean_text(value, "title", 200)
+ 
++    def _meeting_point(self, value):
++        if not isinstance(value, str):
++            raise invalid("The meeting point must be text.")
++        return clean_text(value, "meeting point", 200, required=False)
++
+     def _places(self, value):
+         if type(value) is not int or not 1 <= value <= 10000:
+             raise invalid("places must be a whole number, 1 or more.")
+@@ -340,8 +346,10 @@ class Trips:
+         title = self._title(body.get("title"))
+         starts_at = self._start(body.get("starts_at"), now)
+         places = self._places(body.get("places"))
+-        trip_id = self.db.run("INSERT INTO trips (title, starts_at, places) VALUES (?,?,?)",
+-                              title, starts_at, places).lastrowid
++        meeting_point = self._meeting_point(body.get("meeting_point", ""))
++        trip_id = self.db.run(
++            "INSERT INTO trips (title, starts_at, places, meeting_point) VALUES (?,?,?,?)",
++            title, starts_at, places, meeting_point).lastrowid
+         self.db.run("INSERT INTO contacts VALUES (?,?)", trip_id, actor["id"])
+         self.history.record(now, actor, "trip_created", trip_id=trip_id)
+         return trip_id
+@@ -360,6 +368,8 @@ class Trips:
+         old = self.open_trip(trip_id, now)
+         title = self._title(body["title"]) if "title" in body else old["title"]
+         places = self._places(body["places"]) if "places" in body else old["places"]
++        meeting_point = (self._meeting_point(body["meeting_point"])
++                         if "meeting_point" in body else old["meeting_point"])
+         starts_at = old["starts_at"]
+         # Sending the current time back unchanged is not a change.
+         if "starts_at" in body and body["starts_at"] != starts_at:
+@@ -367,9 +377,9 @@ class Trips:
+         moved = starts_at != old["starts_at"]
+         if "contacts" in body:
+             self._set_contacts(trip_id, body["contacts"])
+-        self.db.run("UPDATE trips SET title = ?, places = ?, starts_at = ?, "
++        self.db.run("UPDATE trips SET title = ?, places = ?, starts_at = ?, meeting_point = ?, "
+                     "time_version = time_version + ? WHERE id = ?",
+-                    title, places, starts_at, int(moved), trip_id)
++                    title, places, starts_at, meeting_point, int(moved), trip_id)
+         self.history.record(now, actor, "trip_changed", trip_id=trip_id)
+         if moved:
+             self.mailer.withdraw(["reminder", "time_changed"], trip_id=trip_id)
+diff --git a/tests/test_meeting_point.py b/tests/test_meeting_point.py
+new file mode 100644
+index 0000000..059fe75
+--- /dev/null
++++ b/tests/test_meeting_point.py
+@@ -0,0 +1,83 @@
++"""Change 1: where each walk meets."""
++import os
++import sqlite3
++
++from tests.support import ClubTest
++
++PLACE = "Car park by the church"
++
++
++class MeetingPoint(ClubTest):
++    def new(self, **extra):
++        body = {"title": "Hill walk", "starts_at": "2027-05-01T08:00:00Z", "places": 2, **extra}
++        return self.call("POST", "/trips", body, self.boss, 201)["id"]
++
++    def change(self, trip, expect=200, **body):
++        return self.call("PATCH", f"/trips/{trip}", body, self.boss, expect)
++
++    def point(self, trip, who=None):
++        return self.view(trip, who)["meeting_point"]
++
++    def test_set_on_creation_and_shown_to_everyone(self):
++        trip = self.new(meeting_point=PLACE)
++        mary = self.member("Mary Oakes")
++        self.assertEqual(self.point(trip), PLACE)
++        self.assertEqual(self.point(trip, mary), PLACE)
++        listed = self.call("GET", "/trips", who=mary)["trips"]
++        self.assertEqual(listed[0]["meeting_point"], PLACE)
++
++    def test_empty_when_not_given(self):
++        self.assertEqual(self.point(self.new()), "")
++
++    def test_changed_kept_and_cleared(self):
++        trip = self.new()
++        self.change(trip, meeting_point=PLACE)
++        self.change(trip, title="Longer walk")
++        self.assertEqual(self.point(trip), PLACE)
++        self.change(trip, meeting_point="")
++        self.assertEqual(self.point(trip), "")
++
++    def test_kept_to_one_line(self):
++        trip = self.new(meeting_point="  Car park\r\nby the church ")
++        self.assertEqual(self.point(trip), PLACE)
++
++    def test_two_hundred_characters_at_most(self):
++        trip = self.new(meeting_point="x" * 200)
++        self.assertEqual(self.point(trip), "x" * 200)
++        reply = self.change(trip, 400, meeting_point="y" * 201)
++        self.assertTrue(reply["message"])
++        self.assertEqual(self.point(trip), "x" * 200)
++
++    def test_not_text_is_refused_and_nothing_changes(self):
++        trip = self.new(meeting_point=PLACE)
++        for value in (None, 5, True, ["a"], {"a": 1}):
++            reply = self.change(trip, 400, meeting_point=value, title="Changed")
++            self.assertTrue(reply["message"])
++            self.call("POST", "/trips", {"title": "a", "starts_at": "2027-05-01T08:00:00Z",
++                                         "places": 1, "meeting_point": value}, self.boss, 400)
++        self.assertEqual(self.view(trip)["title"], "Hill walk")
++        self.assertEqual(self.point(trip), PLACE)
++        self.assertEqual(len(self.call("GET", "/trips", who=self.boss)["trips"]), 1)
++
++    def test_changing_it_sends_no_email(self):
++        trip = self.new()
++        self.signup(trip, self.member("Mary Oakes"))
++        before = len(self.mail())
++        self.change(trip, meeting_point=PLACE)
++        self.assertEqual(len(self.mail()), before)
++
++    def test_database_from_before_the_change_still_works(self):
++        trip = self.new()
++        self.app.close()
++        old = sqlite3.connect(os.path.join(self.dir, "club.db"))
++        columns = [row[1] for row in old.execute("PRAGMA table_info(trips)")]
++        if "meeting_point" in columns:  # put the table back as it used to be
++            old.execute("ALTER TABLE trips DROP COLUMN meeting_point")
++        old.commit()
++        old.close()
++        self.start()
++        self.assertEqual(self.point(trip), "")
++        self.change(trip, meeting_point=PLACE)
++        self.restart()
++        self.assertEqual(self.point(trip), PLACE)
++        self.assertEqual(self.point(self.new()), "")
