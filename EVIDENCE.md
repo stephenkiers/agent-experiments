@@ -552,3 +552,12 @@ and every check is tripped by a seeded fault. The `bad` tree passes the 96 earli
 from `good` over 4,873 calls and 193 mails, and judges 5.67 of 20 against 12.0. One trial build (`good`/`fine`,
 Sonnet, not counted) passed 89 of 90; the miss was a rounding rule stated sixteen tickets earlier. Six cells
 price at about $75, one measured. $50.52 of $90. `BIG1` has not been run.
+
+## Review after a weak build (N7)
+
+`N7-RESULTS.md`, `runs/N7/`. Haiku built the sign-up service and three new domains from the full record, three
+times: 86, 94 and 94 of 96. **No pass recovered much, and giving the reviewer the record made no difference that
+can be told from noise.** Of 14 failed checks, a Sonnet fix session recovered 2 (none broken), a blind Sonnet
+reviewer with a Haiku fixer 1 (1 broken), and the same with the record 2 (none broken). Seven of the 14 are one
+build refusing an early bunkmate request, which the record does not settle and no arm changed (seen afterwards).
+One run per arm on each build. $16.13 of $30.
