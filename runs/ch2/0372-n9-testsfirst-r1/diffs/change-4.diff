@@ -1,0 +1,165 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/README.md b/README.md
+index c8a2fff..edaf95b 100644
+--- a/README.md
++++ b/README.md
+@@ -70,6 +70,9 @@ Also available:
+ 
+ - `POST /logout`, `POST /logout/all`
+ - `GET /members`, `PATCH /members/{id}`, `POST /members/{id}/erase` (organisers)
++- `PATCH /members/{id}` corrects a current member (404 once removed). After a change of email
++  address, unused login links stop working and mail still waiting goes to the new address.
++  Devices already signed in stay signed in.
+ - `POST /trips/{id}/accept`, `DELETE /trips/{id}/guest` (organisers may pass `member_id`)
+ - `GET /trips?past=true`
+ - `GET /me/trips`: `{"trips": [...]}`, the trips you have a booking on that have not started and are
+diff --git a/club/members.py b/club/members.py
+index 625cb02..a79135f 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -60,8 +60,8 @@ def _keep_an_organiser(ctx, member):
+ 
+ def update(ctx, member_id, actor, body):
+     member = find(ctx, member_id)
+-    if member["erased"]:
+-        raise Refused(409, "This member's details have been erased.")
++    if not member["active"]:   # erased members are removed ones too
++        raise Refused(404, "There is no such member.")
+     new = public(member)
+     if "email" in body:
+         new["email"] = fields.email(body)
+@@ -74,14 +74,16 @@ def update(ctx, member_id, actor, body):
+         new["phone"] = fields.text(body, "phone", "the phone number as text", required=False)
+     if "organiser" in body:
+         new["organiser"] = fields.flag(body, "organiser")
+-        if new["organiser"] and not member["active"]:
+-            raise Refused(409, "A removed member cannot be an organiser.")
+         if not new["organiser"] and member["organiser"]:
+             _keep_an_organiser(ctx, member)
+             ctx.run("DELETE FROM contacts WHERE member_id = ?", member_id)
+     key = fields.email_key(new["email"])
+     if key != member["email_key"]:   # links sent to the old address stop working
+         ctx.run("DELETE FROM login_tokens WHERE member_id = ?", member_id)
++        ctx.run("DELETE FROM mail WHERE recipient = ? AND kind = 'login'", member["email"])
++    # Mail still waiting to be sent follows them; what was given up on stays as it was.
++    ctx.run("UPDATE mail SET recipient = ? WHERE recipient = ? AND retrying = 1",
++            new["email"], member["email"])
+     ctx.run("UPDATE members SET email = ?, email_key = ?, name = ?, phone = ?, organiser = ?"
+             " WHERE id = ?", new["email"], key, new["name"], new["phone"], new["organiser"],
+             member_id)
+diff --git a/tests/test_correct_member.py b/tests/test_correct_member.py
+new file mode 100644
+index 0000000..983af05
+--- /dev/null
++++ b/tests/test_correct_member.py
+@@ -0,0 +1,87 @@
++"""Change 4: correct a member's details."""
++import os
++
++from tests.support import ClubTest, TRIP, REMINDER_DUE
++
++
++class CorrectAMember(ClubTest):
++    def setUp(self):
++        super().setUp()
++        self.ann = self.member("Ann")
++        self.path = f"/members/{self.ann.id}"
++
++    def patch(self, body):
++        return self.ok("PATCH", self.path, body, self.org)
++
++    def listed(self):
++        everyone = self.ok("GET", "/members", session=self.org)["members"]
++        return next(m for m in everyone if m["id"] == self.ann.id)
++
++    def test_only_the_values_given_change(self):
++        self.patch({"phone": " 0799 "})
++        self.patch({"name": "  Anne   Jones "})
++        got = self.listed()
++        self.assertEqual((got["name"], got["phone"], got["email"]),
++                         ("Anne Jones", "0799", self.ann.email))
++
++    def test_values_are_checked_as_when_adding_and_nothing_is_half_saved(self):
++        before = self.listed()
++        for bad in ({"name": " "}, {"name": 5}, {"phone": None}, {"email": "ann"},
++                    {"email": ""}, {"name": "New", "email": "a@b@c"}):
++            self.refused(400, "PATCH", self.path, bad, self.org)
++        self.assertEqual(self.listed(), before)
++
++    def test_another_members_address_is_refused(self):
++        self.member("Bob")
++        self.refused(409, "PATCH", self.path, {"email": " BOB@Club.Example "}, self.org)
++        self.assertEqual(self.listed()["email"], self.ann.email)
++
++    def test_own_address_written_differently_keeps_links(self):
++        self.clear_mail()
++        self.ok("POST", "/login/request", {"email": self.ann.email})
++        token = self.mail(kind="login")[0]["body"].split("token=")[1].split()[0]
++        self.assertEqual(self.patch({"email": " Ann@Club.Example "})["email"], "Ann@Club.Example")
++        self.ok("POST", "/login", {"token": token})
++
++    def test_only_organisers(self):
++        self.refused(403, "PATCH", self.path, {"phone": "1"}, self.ann.session)
++
++    def test_unknown_removed_or_erased_member_is_not_found(self):
++        self.refused(404, "PATCH", "/members/999", {"phone": "1"}, self.org)
++        self.ok("DELETE", self.path, session=self.org)
++        for body in ({"phone": "1"}, {"organiser": True}, {"email": "bad"}, {}):
++            self.refused(404, "PATCH", self.path, body, self.org)
++        self.ok("POST", self.path + "/erase", {}, self.org)
++        self.refused(404, "PATCH", self.path, {"name": "Ann"}, self.org)
++
++    def test_new_address_takes_over_login_and_bookings_stay(self):
++        trip = self.trip()
++        self.signup(trip, self.ann)
++        self.clear_mail()
++        self.ok("POST", "/login/request", {"email": self.ann.email})
++        old_token = self.mail(kind="login")[0]["body"].split("token=")[1].split()[0]
++        self.patch({"email": "anne@new.example"})
++
++        self.refused(401, "POST", "/login", {"token": old_token})
++        self.clear_mail()
++        self.ok("POST", "/login/request", {"email": self.ann.email})
++        self.assertEqual(self.mail(), [])
++        self.login("anne@new.example")
++        self.assertEqual(self.me(trip, self.ann)["status"], "going")
++        self.at(REMINDER_DUE)
++        self.assertEqual([m["to"] for m in self.mail(kind="reminder")], ["anne@new.example"])
++
++    def test_unsent_mail_follows_the_new_address(self):
++        """A mail service that is down must not later send to the old address."""
++        self.ok("POST", "/trips", {"title": "Walk", "starts_at": TRIP, "places": 1}, self.org,
++                status=201)
++        self.clear_mail()
++        box = os.path.join(self.data, "outbox")
++        open(box, "w").close()                      # sending now fails
++        self.ok("POST", "/trips/1/signup", {}, self.ann.session)
++        self.ok("POST", "/login/request", {"email": self.ann.email})
++        self.patch({"email": "anne@new.example"})
++        os.remove(box)
++        self.at("2027-04-01T13:00:00Z")             # time to try again
++        self.assertEqual([(m["to"], m["kind"]) for m in self.mail()],
++                         [("anne@new.example", "signed_up")])

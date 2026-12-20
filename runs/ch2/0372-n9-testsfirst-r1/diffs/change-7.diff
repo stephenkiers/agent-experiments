@@ -1,0 +1,308 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 53ef552..d80ada7 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,14 +1,11 @@
+-# Change 6: a limit on the waiting list
++# Change 7: put a cancelled trip back on
+ 
+-For some walks a long waiting list only disappoints people.
++A trip cancelled for weather is sometimes back on the next day.
+ 
+-- A trip has an optional `reserve_limit`: a whole number, 0 or more, or `null` for no limit
+-  (the default).
+-- `POST /trips` and `PATCH /trips/{id}` accept `reserve_limit`. Anything else is refused with a
+-  4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `reserve_limit`.
+-- When the waiting list already holds that many bookings, a sign-up that would have to wait is
+-  refused with 409 and a plain `message`. With a limit of 0 there is no waiting list at all.
+-  People already waiting stay when the limit is lowered.
+-- A copy of a trip has the same limit. `GET /export` carries it, and an export file made before
+-  this change must still load.
++- `POST /trips/{id}/reopen`, organisers only. Answers 200.
++- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
++  was booked when it was cancelled is booked as before, going or waiting, in the same order.
++- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
++  wording lives with the other emails.
++- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
++- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
+diff --git a/README.md b/README.md
+index 8247331..7abc43d 100644
+--- a/README.md
++++ b/README.md
+@@ -57,6 +57,7 @@ sent and `errors.log` says why, so don't edit the originals.
+ | `place_free` | a place frees up close to the trip | trip, `{guest_name}` |
+ | `trip_changed` | the date or time changes | trip, `{description}` |
+ | `trip_cancelled` | a trip is cancelled | trip, `{reason}` |
++| `reopened` | a cancelled trip is put back on | trip, `{description}` |
+ | `reminder` | before the trip | trip, `{description}`, `{guest_name}` |
+ | `late_dropout` | to organisers; `{member_name}` is who gave up the place | trip |
+ 
+@@ -82,6 +83,9 @@ Also available:
+ - `POST /trips/{id}/copy` (organisers), body `{"starts_at": "..."}`: replies 201 `{"id": ...}` for a
+   new trip with the same title, places, description, meeting point and contacts. Nobody is booked
+   on it and no email is sent. Past and cancelled trips can be copied.
++- `POST /trips/{id}/reopen` (organisers): puts a cancelled trip back on, with everyone booked as
++  before, and emails them. Members removed in the meantime stay off. Does nothing if the trip isn't
++  cancelled; refused (409) once its start time has passed.
+ - `GET /export` (organisers): `{"trips": [...]}`, every trip with its settings. No member details or
+   bookings, and nothing loads it back; to back up, copy `DATA_DIR`.
+ - `GET /log`, `GET /mail/failures` (organisers)
+diff --git a/club/app.py b/club/app.py
+index bacea83..8477cea 100644
+--- a/club/app.py
++++ b/club/app.py
+@@ -79,6 +79,8 @@ ROUTES = [(method, re.compile(path.replace("{id}", r"(\d{1,12})")), who, status,
+      lambda c, r: trips.copy(c, r.id, r.me, r.body)),
+     ("POST", "/trips/{id}/cancel", "organiser", 200,
+      lambda c, r: trips.cancel(c, r.id, r.me, r.body)),
++    ("POST", "/trips/{id}/reopen", "organiser", 200,
++     lambda c, r: trips.reopen(c, r.id, r.me)),
+     ("POST", "/trips/{id}/signup", "member", 200, _booking(bookings.sign_up)),
+     ("POST", "/trips/{id}/dropout", "member", 200, _booking(bookings.drop_out)),
+     ("POST", "/trips/{id}/accept", "member", 200, _booking(bookings.accept)),
+diff --git a/club/mail.py b/club/mail.py
+index 7bca4ed..8468d45 100644
+--- a/club/mail.py
++++ b/club/mail.py
+@@ -15,7 +15,7 @@ from . import clock, errors
+ 
+ RETRY_FOR = dt.timedelta(hours=24)
+ RETRY_AFTER_MINUTES = (1, 5, 15, 60)   # then every hour
+-PASSING = ("reminder", "offer", "place_free", "late_dropout")
++PASSING = ("reminder", "offer", "place_free", "late_dropout", "reopened")
+ 
+ 
+ def outbox_sender(data_dir):
+@@ -54,10 +54,10 @@ class Mailer:
+             (to, subject, body, kind, json.dumps(reply_to), trip and trip["id"], useless_after,
+              clock.stamp(clock.now(self.data_dir))))
+ 
+-    def withdraw(self, conn, trip_id):
+-        """A trip was cancelled or moved: unsent news about the old plan must not go."""
+-        old = f"trip_id = ? AND kind IN ({','.join('?' * len(PASSING))})"
+-        args = (trip_id, *PASSING)
++    def withdraw(self, conn, trip_id, kinds=PASSING):
++        """A trip was cancelled, moved or put back on: unsent news about the old plan must not go."""
++        old = f"trip_id = ? AND kind IN ({','.join('?' * len(kinds))})"
++        args = (trip_id, *kinds)
+         conn.execute(f"DELETE FROM mail WHERE {old} AND first_failed_at IS NULL", args)
+         conn.execute(f"UPDATE mail SET retrying = 0, last_error = 'Not sent: the trip changed.'"
+                      f" WHERE {old}", args)
+diff --git a/club/templates.py b/club/templates.py
+index bcc68f1..a719a40 100644
+--- a/club/templates.py
++++ b/club/templates.py
+@@ -23,6 +23,7 @@ KINDS = {   # kind: the placeholders it may use
+     "place_free": _TRIP | {"guest_name"},
+     "trip_changed": _TRIP | {"description"},
+     "trip_cancelled": _TRIP | {"reason"},
++    "reopened": _TRIP | {"description"},
+     "reminder": _TRIP | {"description", "guest_name"},
+     "late_dropout": _TRIP,
+ }
+diff --git a/club/trips.py b/club/trips.py
+index 256dbb0..1cec807 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -113,6 +113,25 @@ def cancel(ctx, trip_id, actor, body):
+     return view(ctx, ctx.trip(trip_id), actor, detail=True)
+ 
+ 
++def reopen(ctx, trip_id, actor):
++    """Put a cancelled trip back on, with everyone booked as they were."""
++    trip = ctx.trip(trip_id)
++    if trip is None:
++        raise Refused(404, "There is no such trip.")
++    if not trip["cancelled"]:
++        return view(ctx, trip, actor, detail=True)
++    if ctx.started(trip):
++        raise Refused(409, "This trip's start time has passed, so it can't be put back on.")
++    ctx.run("UPDATE trips SET cancelled = 0, cancel_reason = '' WHERE id = ?", trip_id)
++    # Anyone told of a free place before the cancellation needs telling again.
++    ctx.run("UPDATE bookings SET told_free = 0 WHERE trip_id = ?", trip_id)
++    ctx.log("trip_reopen", actor["id"], trip_id=trip_id)
++    ctx.mailer.withdraw(ctx.conn, trip_id, ("trip_cancelled",))
++    _email_everyone_booked(ctx, ctx.trip(trip_id), "reopened")
++    waitlist.settle(ctx, trip_id)   # e.g. someone was removed while it was off
++    return view(ctx, ctx.trip(trip_id), actor, detail=True)
++
++
+ def _email_everyone_booked(ctx, trip, kind):
+     for booking in ctx.all("SELECT * FROM bookings WHERE trip_id = ? ORDER BY id", trip["id"]):
+         ctx.email(ctx.member(booking["member_id"]), kind, trip)
+diff --git a/templates/originals/reopened.txt b/templates/originals/reopened.txt
+new file mode 100644
+index 0000000..fb4a472
+--- /dev/null
++++ b/templates/originals/reopened.txt
+@@ -0,0 +1,16 @@
++Subject: Back on: {trip_title}
++
++Hello {member_name},
++
++Good news: this trip was cancelled, but it is now back on.
++
++Trip: {trip_title}
++When: {trip_time}
++
++{description}
++
++Your booking is as it was: if you had a place you still have it, and if you were on the waiting list you are still on it.
++
++If you can't come, please drop out: sign in at https://club.example/login, open the trip and choose to drop out.
++
++The walking club
+diff --git a/templates/reopened.txt b/templates/reopened.txt
+new file mode 100644
+index 0000000..fb4a472
+--- /dev/null
++++ b/templates/reopened.txt
+@@ -0,0 +1,16 @@
++Subject: Back on: {trip_title}
++
++Hello {member_name},
++
++Good news: this trip was cancelled, but it is now back on.
++
++Trip: {trip_title}
++When: {trip_time}
++
++{description}
++
++Your booking is as it was: if you had a place you still have it, and if you were on the waiting list you are still on it.
++
++If you can't come, please drop out: sign in at https://club.example/login, open the trip and choose to drop out.
++
++The walking club
+diff --git a/tests/test_reopen_trip.py b/tests/test_reopen_trip.py
+new file mode 100644
+index 0000000..ab83c2d
+--- /dev/null
++++ b/tests/test_reopen_trip.py
+@@ -0,0 +1,125 @@
++import unittest
++
++from tests.support import ClubTest, ORGANISER, TRIP, LATE, REMINDER_DUE
++
++AFTER = "2027-05-02T08:00:00Z"
++
++
++class ReopenTrip(ClubTest):
++    def setUp(self):
++        super().setUp()
++        self.ann, self.bob, self.cat = [self.member(n) for n in ("Ann", "Bob", "Cat")]
++        self.id = self.trip(places=1)
++        for p in (self.ann, self.bob, self.cat):
++            self.signup(self.id, p)
++
++    def cancel(self):
++        self.ok("POST", f"/trips/{self.id}/cancel", {"reason": "Storm"}, self.org)
++        self.clear_mail()
++
++    def reopen(self, **kwargs):
++        return self.ok("POST", f"/trips/{self.id}/reopen", session=self.org, **kwargs)
++
++    def test_back_on_with_the_same_bookings_and_one_email_each(self):
++        before = self.view(self.id)
++        self.cancel()
++        self.assertEqual(self.reopen(), before)
++        self.assertEqual(self.view(self.id), before)
++        self.assertEqual(sorted((m["to"], m["kind"]) for m in self.mail()),
++                         [(p.email, "reopened") for p in (self.ann, self.bob, self.cat)])
++        self.assertIn("back on", self.mail(self.ann.email)[0]["body"])
++        self.dropout(self.id, self.ann)
++        self.assertEqual(self.me(self.id, self.bob)["status"], "going")
++
++    def test_not_cancelled_changes_nothing(self):
++        self.clear_mail()
++        before = self.view(self.id)
++        log = self.ok("GET", "/log", session=self.org)
++        self.assertEqual(self.reopen(), before)
++        self.at(AFTER)
++        self.clear_mail()
++        self.reopen()
++        self.assertEqual(self.mail(), [])
++        self.assertEqual(self.ok("GET", "/log", session=self.org), log)
++
++    def test_twice_sends_once(self):
++        self.cancel()
++        self.reopen()
++        self.reopen()
++        self.assertEqual(len(self.mail(kind="reopened")), 3)
++
++    def test_started_cannot_be_reopened(self):
++        self.cancel()
++        for when in (TRIP, AFTER):
++            self.at(when)
++            self.refused(409, "POST", f"/trips/{self.id}/reopen", session=self.org)
++        self.assertTrue(self.view(self.id)["cancelled"])
++        self.assertEqual(self.mail(kind="reopened"), [])
++
++    def test_who_and_which(self):
++        self.cancel()
++        path = f"/trips/{self.id}/reopen"
++        self.refused(403, "POST", path, session=self.ann.session)
++        self.refused(401, "POST", path)
++        self.refused(404, "POST", "/trips/999/reopen", session=self.org)
++
++    def test_logged(self):
++        self.cancel()
++        self.reopen()
++        last = self.ok("GET", "/log", session=self.org)["log"][-1]
++        self.assertEqual((last["action"], last["by"], last["trip_id"]),
++                         ("trip_reopen", ORGANISER, self.id))
++
++    def test_removed_member_stays_off_and_their_place_passes_on(self):
++        self.cancel()
++        self.ok("DELETE", f"/members/{self.ann.id}", session=self.org)
++        self.reopen()
++        self.assertEqual(self.me(self.id, self.bob)["status"], "going")
++        self.assertEqual(self.me(self.id, self.cat)["position"], 1)
++        self.assertEqual(self.mail(self.ann.email), [])
++
++    def test_reminder_that_fell_due_while_cancelled_is_sent(self):
++        self.cancel()
++        self.at(REMINDER_DUE)
++        self.assertEqual(self.mail(), [])
++        self.reopen()
++        self.assertEqual([m["to"] for m in self.mail(kind="reminder")], [self.ann.email])
++
++    def test_late_free_place_is_announced_again(self):
++        self.at(LATE)
++        self.dropout(self.id, self.ann)
++        self.cancel()
++        self.reopen()
++        self.assertEqual(len(self.mail(kind="place_free")), 2)
++
++    def test_offer_is_made_again(self):
++        trip = self.trip(places=1)
++        self.signup(trip, self.ann)
++        self.signup(trip, self.bob, guest="Gus")
++        self.dropout(trip, self.ann)
++        self.id = trip
++        self.cancel()
++        self.reopen()
++        self.assertEqual(self.me(trip, self.bob)["status"], "offered")
++        self.assertEqual(len(self.mail(self.bob.email, "offer")), 1)
++
++    def test_unsent_news_that_is_out_of_date_never_goes(self):
++        sent, working = [], self.app.mailer.send
++
++        def down(message):
++            raise OSError("mail is down")
++
++        def up(message):
++            sent.append(message["kind"])
++
++        self.app.mailer.send = down
++        self.cancel()                  # cancellations stuck
++        self.reopen()
++        self.cancel()                  # "back on" stuck
++        self.app.mailer.send = up
++        self.at("2027-04-01T14:00:00Z")
++        self.assertEqual(sent, ["trip_cancelled"] * 3)
++
++
++if __name__ == "__main__":
++    unittest.main()
