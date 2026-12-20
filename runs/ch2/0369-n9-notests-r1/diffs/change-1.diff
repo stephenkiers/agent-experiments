@@ -1,0 +1,118 @@
+diff --git a/CHANGE.md b/CHANGE.md
+new file mode 100644
+index 0000000..f61f6b8
+--- /dev/null
++++ b/CHANGE.md
+@@ -0,0 +1,10 @@
++# Change 1: a meeting point for each trip
++
++Organisers want to say where a walk meets, for example "Car park by the church".
++
++- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
++- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
++  that is not text, or is too long, is refused with a 4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
++- `GET /export` carries it. An export file made before this change must still load with
++  `IMPORT_FILE`; its trips simply have no meeting point.
+diff --git a/README.md b/README.md
+index 1675536..a5a1f1a 100644
+--- a/README.md
++++ b/README.md
+@@ -67,7 +67,7 @@ Send `Authorization: Bearer <session>` on everything except `/health`,
+ | `DELETE /members/{id}` | organiser | |
+ | `POST /members/{id}/erase` | organiser | |
+ | `GET /trips` (`?past=true` for all), `GET /trips/{id}` | logged in | |
+-| `POST /trips` | organiser | `title`, `starts_at`, `places`, `description` |
++| `POST /trips` | organiser | `title`, `starts_at`, `places`, `description`, `meeting_point` |
+ | `PATCH /trips/{id}` | organiser | any of the above, `contacts` (organiser ids) |
+ | `POST /trips/{id}/cancel` | organiser | `reason` (optional) |
+ | `POST /trips/{id}/signup` | logged in | `guest_name` (optional) |
+@@ -78,6 +78,9 @@ Send `Authorization: Bearer <session>` on everything except `/health`,
+ 
+ For the four booking calls, an organiser may add `member_id` to act for someone.
+ 
++A trip's `meeting_point` is optional: one line of up to 200 characters, `""`
++when none is set. Send `""` to clear it.
++
+ In a trip, `me` is the caller's own position (`status` is `going`, `waiting`,
+ `offered` or `none`). Organisers also get `going`, `waiting` and
+ `waiting_count`; a member with a place gets `going` as short names.
+diff --git a/club/db.py b/club/db.py
+index d6f81bd..66f45e2 100644
+--- a/club/db.py
++++ b/club/db.py
+@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS trips (
+     places INTEGER NOT NULL,
+     cancelled INTEGER NOT NULL DEFAULT 0,
+     cancel_reason TEXT NOT NULL DEFAULT '',
+-    schedule_version INTEGER NOT NULL DEFAULT 1  -- goes up when starts_at changes
++    schedule_version INTEGER NOT NULL DEFAULT 1,  -- goes up when starts_at changes
++    meeting_point TEXT NOT NULL DEFAULT ''
+ );
+ CREATE TABLE IF NOT EXISTS trip_contacts (
+     trip_id INTEGER NOT NULL, member_id INTEGER NOT NULL,
+@@ -90,6 +91,14 @@ class Database:
+             timeout=30, isolation_level=None, check_same_thread=False)
+         self.connection.row_factory = sqlite3.Row
+         self.connection.executescript(SCHEMA)
++        self._upgrade()
++
++    def _upgrade(self):
++        """Add what a database made by an earlier version lacks."""
++        columns = [row["name"] for row in self.connection.execute("PRAGMA table_info(trips)")]
++        if "meeting_point" not in columns:
++            self.connection.execute(
++                "ALTER TABLE trips ADD COLUMN meeting_point TEXT NOT NULL DEFAULT ''")
+ 
+     @contextlib.contextmanager
+     def transaction(self):
+diff --git a/club/fields.py b/club/fields.py
+index 8dc6bcd..fff2988 100644
+--- a/club/fields.py
++++ b/club/fields.py
+@@ -56,6 +56,10 @@ def trip(body, partial=False):
+     if "description" in body:
+         result["description"] = text(body, "description", "description", limit=5000,
+                                      required=False, lines=True)
++    if "meeting_point" in body:
++        if not isinstance(body["meeting_point"], str):
++            raise bad_input("The meeting point must be written as text.")
++        result["meeting_point"] = text(body, "meeting_point", "meeting point", required=False)
+     if not partial or "starts_at" in body:
+         try:
+             result["starts_at"] = format_time(parse_time(body["starts_at"]))
+diff --git a/club/trips.py b/club/trips.py
+index 75c4389..abc04a7 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -11,9 +11,10 @@ def _check_future(ctx, starts_at):
+ def create(ctx, actor_id, fields):
+     _check_future(ctx, fields["starts_at"])
+     trip_id = ctx.run(
+-        "INSERT INTO trips (title, description, starts_at, places) VALUES (?,?,?,?)",
+-        fields["title"], fields.get("description", ""), fields["starts_at"],
+-        fields["places"]).lastrowid
++        "INSERT INTO trips (title, description, meeting_point, starts_at, places)"
++        " VALUES (?,?,?,?,?)",
++        fields["title"], fields.get("description", ""), fields.get("meeting_point", ""),
++        fields["starts_at"], fields["places"]).lastrowid
+     ctx.run("INSERT INTO trip_contacts VALUES (?,?)", trip_id, actor_id)
+     ctx.record(actor_id, "trip_create", trip_id=trip_id)
+     return trip_id
+@@ -37,7 +38,7 @@ def update(ctx, actor_id, trip_id, fields):
+         ctx.run("DELETE FROM trip_contacts WHERE trip_id=?", trip_id)
+         for member_id in set(fields["contacts"]):
+             ctx.run("INSERT INTO trip_contacts VALUES (?,?)", trip_id, member_id)
+-    for column in ("title", "description", "starts_at", "places"):
++    for column in ("title", "description", "meeting_point", "starts_at", "places"):
+         if column in fields:
+             # The column names come from the fixed list above.
+             ctx.run("UPDATE trips SET %s=? WHERE id=?" % column, fields[column], trip_id)
+@@ -107,6 +108,7 @@ def view(ctx, trip, viewer):
+         "id": trip["id"],
+         "title": trip["title"],
+         "description": trip["description"],
++        "meeting_point": trip["meeting_point"],
+         "starts_at": trip["starts_at"],
+         "places": trip["places"],
+         "places_taken": places.taken(ctx, trip["id"]),

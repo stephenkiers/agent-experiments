@@ -1,0 +1,55 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 44e61dd..c0f33f1 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,11 @@
+-# Change 3: my trips
++# Change 4: correct a member's details
+ 
+-Members want one place to see what they are booked on.
++People change phone and email address. Today the only way is to remove and add them again.
+ 
+-- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
+-- It lists the trips the caller has a booking on that have not started and are not cancelled,
+-  soonest first.
+-- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
+-  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
+-  also has `position`, the caller's place in the waiting list, counted from 1.
++- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
++- Each value is checked as it is when a member is added. An email address that another member
++  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
++  plain `message`. A member may keep their own address, written differently.
++- A member who does not exist, or has been removed, answers 404.
++- After a change of address, login links go to the new address and the old address can no
++  longer be used to log in. The member's bookings stay as they are.
+diff --git a/README.md b/README.md
+index 046a9fa..efb059f 100644
+--- a/README.md
++++ b/README.md
+@@ -78,6 +78,9 @@ Send `Authorization: Bearer <session>` on everything except `/health`,
+ | `GET /log` | organiser | |
+ | `GET /mail/failures` | organiser | |
+ 
++`PATCH /members/{id}` corrects a member's details; a removed member answers 404.
++Changing the email address cancels any sign-in links not yet used.
++
+ For the four booking calls, an organiser may add `member_id` to act for someone.
+ 
+ A trip's `meeting_point` is optional: one line of up to 200 characters, `""`
+diff --git a/club/members.py b/club/members.py
+index 1f0e48e..8d360c2 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -73,10 +73,8 @@ def _drop_contact(ctx, member_id):
+ 
+ def update(ctx, actor_id, member_id, fields):
+     member = get(ctx, member_id)
+-    if member["erased"]:
+-        raise conflict("This member's details have been erased.")
+-    if fields.get("organiser") and not member["active"]:
+-        raise conflict("Add this person back as a member before making them an organiser.")
++    if not member["active"]:  # Removed, which includes erased.
++        raise not_found("We can't find that member.")
+     if "organiser" in fields and not fields["organiser"]:
+         _keep_an_organiser(ctx, member)
+         _drop_contact(ctx, member_id)

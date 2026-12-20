@@ -1,0 +1,81 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 150d8be..44e61dd 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 2: copy a trip
++# Change 3: my trips
+ 
+-Many walks repeat. Organisers want to set up the next one from the last one.
++Members want one place to see what they are booked on.
+ 
+-- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
+-  `{"id": <the new trip>}`.
+-- The new trip has the same title, places, meeting point and contacts as the one copied, and
+-  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
+-- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
+-  `message`. Copying a trip that does not exist answers 404.
++- `GET /me/trips`, any member. Answers 200 with `{"trips": [...]}`.
++- It lists the trips the caller has a booking on that have not started and are not cancelled,
++  soonest first.
++- Each entry has `id`, `title`, `starts_at`, `meeting_point` and `status`, which is `going`,
++  `waiting` or `offered`, as `me.status` is on `GET /trips/{id}`. An entry that is not `going`
++  also has `position`, the caller's place in the waiting list, counted from 1.
+diff --git a/README.md b/README.md
+index 60fceac..046a9fa 100644
+--- a/README.md
++++ b/README.md
+@@ -67,6 +67,7 @@ Send `Authorization: Bearer <session>` on everything except `/health`,
+ | `DELETE /members/{id}` | organiser | |
+ | `POST /members/{id}/erase` | organiser | |
+ | `GET /trips` (`?past=true` for all), `GET /trips/{id}` | logged in | |
++| `GET /me/trips` (your upcoming bookings) | logged in | |
+ | `POST /trips` | organiser | `title`, `starts_at`, `places`, `description`, `meeting_point` |
+ | `PATCH /trips/{id}` | organiser | any of the above, `contacts` (organiser ids) |
+ | `POST /trips/{id}/cancel` | organiser | `reason` (optional) |
+diff --git a/club/api.py b/club/api.py
+index 6bfc13b..e359e5c 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -98,6 +98,11 @@ def erase_member(call):
+     return 200, {}
+ 
+ 
++@route("GET", "/me/trips")
++def my_trips(call):
++    return 200, {"trips": trips.mine(call.ctx, call.user)}
++
++
+ @route("GET", "/trips")
+ def list_trips(call):
+     past = call.query.get("past", [""])[0].lower() == "true"
+diff --git a/club/trips.py b/club/trips.py
+index 4491fd9..da52a1d 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -147,6 +147,25 @@ def view(ctx, trip, viewer):
+     return result
+ 
+ 
++def mine(ctx, viewer):
++    """Upcoming trips, not cancelled, that `viewer` is booked on, soonest first."""
++    rows = ctx.all(
++        "SELECT t.* FROM trips t JOIN bookings b ON b.trip_id=t.id"
++        " WHERE b.member_id=? AND t.cancelled=0 AND t.starts_at > ?"
++        " ORDER BY t.starts_at, t.id", viewer["id"], ctx.now)
++    result = []
++    for trip in rows:
++        booking = ctx.one("SELECT * FROM bookings WHERE trip_id=? AND member_id=?",
++                          trip["id"], viewer["id"])
++        me = _me(ctx, trip, booking)
++        entry = {key: trip[key] for key in ("id", "title", "starts_at", "meeting_point")}
++        entry["status"] = me["status"]
++        if me["status"] != "going":
++            entry["position"] = me["position"]
++        result.append(entry)
++    return result
++
++
+ def listing(ctx, viewer, include_past):
+     rows = ctx.all("SELECT * FROM trips WHERE ? OR starts_at > ? ORDER BY starts_at, id",
+                    int(include_past), ctx.now)

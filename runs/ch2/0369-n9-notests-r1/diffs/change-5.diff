@@ -1,0 +1,117 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index c0f33f1..81faaeb 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,11 @@
+-# Change 4: correct a member's details
++# Change 5: close sign-ups before the start
+ 
+-People change phone and email address. Today the only way is to remove and add them again.
++Some clubs need the final numbers the night before.
+ 
+-- `PATCH /members/{id}`, organisers only, with any of `name`, `phone`, `email`. Answers 200.
+-- Each value is checked as it is when a member is added. An email address that another member
+-  already uses (compared as elsewhere, ignoring case and spaces) is refused with 409 and a
+-  plain `message`. A member may keep their own address, written differently.
+-- A member who does not exist, or has been removed, answers 404.
+-- After a change of address, login links go to the new address and the old address can no
+-  longer be used to log in. The member's bookings stay as they are.
++- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
++  default is 0, which means sign-ups stay open until the trip starts, as now.
++- When it is above 0, a sign-up made less than that many hours before the trip starts is
++  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
++  offered place.
++- A value that is not a number, or is below 0, stops the server from starting, like a mistake
++  in any other setting.
+diff --git a/README.md b/README.md
+index efb059f..8a49c48 100644
+--- a/README.md
++++ b/README.md
+@@ -27,10 +27,17 @@ from starting; one made while it runs is noted in `errors.log` and ignored.
+   "reminder_days": 2,
+   "reminder_hour": 9,
+   "timezone": "Europe/London",
+-  "club_contact": ""
++  "club_contact": "",
++  "signup_closes_hours": 0
+ }
+ ```
+ 
++`signup_closes_hours` closes sign-ups that many hours before a trip starts; `0`
++leaves them open until the start. Once closed, nobody can sign up, join the
++waiting list or add a guest, including an organiser acting for a member.
++Dropping out, removing a guest and accepting an offered place still work, and
++places still go to the waiting list as below.
++
+ ## Email wording
+ 
+ Edit the files in `templates/`: a `Subject:` line, a blank line, then the
+diff --git a/club/bookings.py b/club/bookings.py
+index 6869286..6005d4f 100644
+--- a/club/bookings.py
++++ b/club/bookings.py
+@@ -45,15 +45,22 @@ def _status(ctx, trip_id, member_id):
+     return {"status": "waiting", "position": position(ctx, booking)}
+ 
+ 
++def _check_signups_open(ctx, trip):
++    if places.signups_closed(ctx, trip):
++        raise conflict("Sorry, sign-ups for this trip have closed.")
++
++
+ def sign_up(ctx, actor_id, member_id, trip_id, guest_name):
+     trip = _open_trip(ctx, trip_id)
+     booking = _find(ctx, trip_id, member_id)
+     if booking:
+         # Signing up again changes nothing, except to add a first guest.
+         if guest_name is not None and booking["guest_name"] is None:
++            _check_signups_open(ctx, trip)
+             _add_guest(ctx, actor_id, trip, booking, guest_name)
+         return _status(ctx, trip_id, member_id)
+ 
++    _check_signups_open(ctx, trip)
+     others_waiting = places.waiting(ctx, trip_id)
+     booking_id = ctx.run(
+         "INSERT INTO bookings (trip_id, member_id, status, guest_name) VALUES (?,?,'waiting',?)",
+diff --git a/club/config.py b/club/config.py
+index 3cf63e3..a1727af 100644
+--- a/club/config.py
++++ b/club/config.py
+@@ -16,6 +16,7 @@ DEFAULTS = {
+     "reminder_hour": 9,
+     "timezone": "Europe/London",
+     "club_contact": "",
++    "signup_closes_hours": 0,
+ }
+ # Allowed range of each whole-number setting.
+ RANGES = {
+@@ -41,6 +42,11 @@ def check(values):
+         value = merged[name]
+         if type(value) is not int or not low <= value <= high:
+             raise ConfigError("%s must be a whole number from %d to %d" % (name, low, high))
++    closes = merged["signup_closes_hours"]
++    # JSON allows NaN and Infinity, which are no use as a number of hours.
++    if (type(closes) not in (int, float) or not closes >= 0
++            or closes == float("inf")):
++        raise ConfigError("signup_closes_hours must be a number, 0 or more")
+     try:
+         zoneinfo.ZoneInfo(merged["timezone"])
+     except Exception:
+diff --git a/club/places.py b/club/places.py
+index af921e0..934cb61 100644
+--- a/club/places.py
++++ b/club/places.py
+@@ -49,6 +49,13 @@ def is_late(ctx, trip):
+     return ctx.now >= late_from(ctx, trip)
+ 
+ 
++def signups_closed(ctx, trip):
++    """True once it is too close to the start to sign up. 0 hours means never."""
++    left = parse_time(trip["starts_at"]) - ctx.moment
++    # Compared as seconds, so that a huge setting can't overflow a date.
++    return left.total_seconds() < ctx.settings["signup_closes_hours"] * 3600
++
++
+ def withdraw_offer(ctx, booking, passed=False):
+     ctx.run("UPDATE bookings SET offer_kind=NULL, offer_expires_at=NULL, passed=? WHERE id=?",
+             int(passed), booking["id"])

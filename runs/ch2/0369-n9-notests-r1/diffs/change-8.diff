@@ -1,0 +1,72 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index d80ada7..37c6f43 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,10 @@
+-# Change 7: put a cancelled trip back on
++# Change 8: a few numbers for the committee
+ 
+-A trip cancelled for weather is sometimes back on the next day.
++The committee asks the organisers the same questions every month.
+ 
+-- `POST /trips/{id}/reopen`, organisers only. Answers 200.
+-- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
+-  was booked when it was cancelled is booked as before, going or waiting, in the same order.
+-- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
+-  wording lives with the other emails.
+-- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
+-- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
++- `GET /stats`, organisers only (members get 403). Answers 200 with:
++  - `members`: how many members the club has now (removed members are not counted);
++  - `upcoming_trips`: how many trips have not started and are not cancelled;
++  - `places`: the places on those trips, added up;
++  - `places_taken`: the places taken on those trips, added up, guests included;
++  - `waiting`: how many bookings are waiting on those trips.
+diff --git a/README.md b/README.md
+index 7a4b105..be890f2 100644
+--- a/README.md
++++ b/README.md
+@@ -83,6 +83,7 @@ Send `Authorization: Bearer <session>` on everything except `/health`,
+ | `POST /trips/{id}/signup` | logged in | `guest_name` (optional) |
+ | `POST /trips/{id}/dropout`, `POST /trips/{id}/accept` | logged in | |
+ | `DELETE /trips/{id}/guest` | logged in | |
++| `GET /stats` (numbers for the committee) | organiser | |
+ | `GET /log` | organiser | |
+ | `GET /mail/failures` | organiser | |
+ 
+diff --git a/club/api.py b/club/api.py
+index d238138..f6753e3 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -165,6 +165,11 @@ def remove_guest(call):
+     return 200, bookings.remove_guest(call.ctx, call.user["id"], call.target(), call.id)
+ 
+ 
++@route("GET", "/stats", "organiser")
++def stats(call):
++    return 200, trips.stats(call.ctx)
++
++
+ @route("GET", "/log", "organiser")
+ def history(call):
+     rows = call.ctx.all(
+diff --git a/club/trips.py b/club/trips.py
+index c0d24d2..ffa9a52 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -192,3 +192,15 @@ def listing(ctx, viewer, include_past):
+     rows = ctx.all("SELECT * FROM trips WHERE ? OR starts_at > ? ORDER BY starts_at, id",
+                    int(include_past), ctx.now)
+     return [view(ctx, trip, viewer) for trip in rows]
++
++
++def stats(ctx):
++    """The committee's numbers: members now, and trips still to come."""
++    upcoming = ctx.all("SELECT * FROM trips WHERE cancelled=0 AND starts_at > ?", ctx.now)
++    return {
++        "members": ctx.one("SELECT COUNT(*) FROM members WHERE active=1")[0],
++        "upcoming_trips": len(upcoming),
++        "places": sum(trip["places"] for trip in upcoming),
++        "places_taken": sum(places.taken(ctx, trip["id"]) for trip in upcoming),
++        "waiting": sum(len(places.waiting(ctx, trip["id"])) for trip in upcoming),
++    }

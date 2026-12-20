@@ -1,0 +1,188 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 53ef552..d80ada7 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,14 +1,11 @@
+-# Change 6: a limit on the waiting list
++# Change 7: put a cancelled trip back on
+ 
+-For some walks a long waiting list only disappoints people.
++A trip cancelled for weather is sometimes back on the next day.
+ 
+-- A trip has an optional `reserve_limit`: a whole number, 0 or more, or `null` for no limit
+-  (the default).
+-- `POST /trips` and `PATCH /trips/{id}` accept `reserve_limit`. Anything else is refused with a
+-  4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `reserve_limit`.
+-- When the waiting list already holds that many bookings, a sign-up that would have to wait is
+-  refused with 409 and a plain `message`. With a limit of 0 there is no waiting list at all.
+-  People already waiting stay when the limit is lowered.
+-- A copy of a trip has the same limit. `GET /export` carries it, and an export file made before
+-  this change must still load.
++- `POST /trips/{id}/reopen`, organisers only. Answers 200.
++- A cancelled trip that has not started is open again: `cancelled` is false, and everyone who
++  was booked when it was cancelled is booked as before, going or waiting, in the same order.
++- Each of those members is sent one email of kind `reopened` saying the trip is back on. Its
++  wording lives with the other emails.
++- Reopening a trip that is not cancelled changes nothing, sends nothing and answers 200.
++- A cancelled trip whose start time has passed cannot be reopened: 409 and a plain `message`.
+diff --git a/README.md b/README.md
+index 47e9c25..7a4b105 100644
+--- a/README.md
++++ b/README.md
+@@ -78,6 +78,7 @@ Send `Authorization: Bearer <session>` on everything except `/health`,
+ | `POST /trips` | organiser | `title`, `starts_at`, `places`, `description`, `meeting_point`, `reserve_limit` |
+ | `PATCH /trips/{id}` | organiser | any of the above, `contacts` (organiser ids) |
+ | `POST /trips/{id}/cancel` | organiser | `reason` (optional) |
++| `POST /trips/{id}/reopen` | organiser | |
+ | `POST /trips/{id}/copy` | organiser | `starts_at` |
+ | `POST /trips/{id}/signup` | logged in | `guest_name` (optional) |
+ | `POST /trips/{id}/dropout`, `POST /trips/{id}/accept` | logged in | |
+@@ -98,6 +99,12 @@ with a guest is one booking): a whole number, 0 for no waiting list, or `null`
+ (the default) for no limit. A sign-up that would have to wait on a full list is
+ refused. Lowering the limit removes nobody.
+ 
++Reopening puts a cancelled trip back on, as long as its start time has not
++passed. Everyone booked keeps their place or spot in the queue and is emailed
++(`reopened`); anyone removed from the club in the meantime is left off. Any
++place then free goes to the waiting list as usual. Reopening a trip that isn't
++cancelled does nothing.
++
+ Copying a trip makes a new one with the same title, description, places,
+ meeting point, waiting list limit and contacts, at the new start time, with nobody booked on it.
+ A cancelled or past trip can be copied too.
+diff --git a/club/api.py b/club/api.py
+index e359e5c..d238138 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -138,6 +138,12 @@ def cancel_trip(call):
+     return 200, call.trip(call.id)
+ 
+ 
++@route("POST", "/trips/{id}/reopen", "organiser")
++def reopen_trip(call):
++    trips.reopen(call.ctx, call.user["id"], call.id)
++    return 200, call.trip(call.id)
++
++
+ @route("POST", "/trips/{id}/signup")
+ def signup(call):
+     return 200, bookings.sign_up(call.ctx, call.user["id"], call.target(), call.id,
+diff --git a/club/members.py b/club/members.py
+index 8d360c2..35c5091 100644
+--- a/club/members.py
++++ b/club/members.py
+@@ -106,7 +106,7 @@ def _switch_off(ctx, actor_id, member):
+     _drop_contact(ctx, member_id)
+     upcoming = ctx.all(
+         "SELECT t.* FROM trips t JOIN bookings b ON b.trip_id=t.id"
+-        " WHERE b.member_id=? AND t.cancelled=0 AND t.starts_at>?", member_id, ctx.now)
++        " WHERE b.member_id=? AND t.starts_at>?", member_id, ctx.now)
+     for trip in upcoming:
+         ctx.run("DELETE FROM bookings WHERE trip_id=? AND member_id=?", trip["id"], member_id)
+         notices.discard(ctx, trip["id"], member_id)
+diff --git a/club/original_templates/reopened.txt b/club/original_templates/reopened.txt
+new file mode 100644
+index 0000000..72cf1de
+--- /dev/null
++++ b/club/original_templates/reopened.txt
+@@ -0,0 +1,13 @@
++Subject: Back on: {trip_title}
++
++Hello {member_name},
++
++Good news: this trip was cancelled, but it is now back on. Your booking has been kept, so you don't need to sign up again.
++
++Trip: {trip_title}
++When: {trip_time}
++Guest: {guest_name}
++
++If you can't come, please sign in and drop out so that someone else can have the place.
++
++The walking club
+diff --git a/club/trips.py b/club/trips.py
+index 6c7bea5..c0d24d2 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -1,4 +1,4 @@
+-"""Setting up, changing, cancelling and showing trips."""
++"""Setting up, changing, cancelling, reopening and showing trips."""
+ from . import bookings, notices, places
+ from .errors import bad_input, conflict
+ 
+@@ -38,7 +38,7 @@ def copy(ctx, actor_id, trip_id, starts_at):
+ def update(ctx, actor_id, trip_id, fields):
+     trip = bookings.get_trip(ctx, trip_id)
+     if trip["cancelled"]:
+-        raise conflict("A cancelled trip can't be changed. Please create a new one.")
++        raise conflict("A cancelled trip can't be changed. Please reopen it first, or create a new one.")
+     if places.has_started(ctx, trip) and {"title", "starts_at", "places"} & set(fields):
+         raise conflict("This trip has already started, so its title, time and places "
+                        "can't be changed.")
+@@ -79,7 +79,7 @@ def cancel(ctx, actor_id, trip_id, reason):
+         raise conflict("This trip has already started, so it can't be cancelled.")
+     ctx.run("UPDATE trips SET cancelled=1, cancel_reason=? WHERE id=?", reason, trip_id)
+     notices.discard(ctx, trip_id,
+-                    kinds=("reminder", "offer", "place_free", "trip_changed", "promoted"))
++                    kinds=("reminder", "offer", "place_free", "trip_changed", "promoted", "reopened"))
+     ctx.record(actor_id, "trip_cancel", trip_id=trip_id)
+     trip = bookings.get_trip(ctx, trip_id)
+     places.allocate(ctx, trip)  # Withdraws any offers.
+@@ -88,6 +88,26 @@ def cancel(ctx, actor_id, trip_id, reason):
+                            reason=reason or "none given")
+ 
+ 
++def reopen(ctx, actor_id, trip_id):
++    """Put a cancelled trip back on, with its bookings as they were."""
++    trip = bookings.get_trip(ctx, trip_id)
++    if not trip["cancelled"]:
++        return
++    if places.has_started(ctx, trip):
++        raise conflict("This trip's start time has passed, so it can't be reopened.")
++    ctx.run("UPDATE trips SET cancelled=0, cancel_reason='' WHERE id=?", trip_id)
++    notices.discard(ctx, trip_id, kinds=("trip_cancelled",))  # No longer true if unsent.
++    # Anyone removed from the club in the meantime does not come back.
++    ctx.run("DELETE FROM bookings WHERE trip_id=? AND member_id IN"
++            " (SELECT id FROM members WHERE active=0)", trip_id)
++    ctx.record(actor_id, "trip_reopen", trip_id=trip_id)
++    trip = bookings.get_trip(ctx, trip_id)
++    for row in ctx.all("SELECT * FROM bookings WHERE trip_id=? ORDER BY id", trip_id):
++        notices.about_trip(ctx, "reopened", trip, row["member_id"], row["guest_name"])
++    places.allocate(ctx, trip)
++    places.send_reminders(ctx, trip)
++
++
+ def short_name(name):
+     """"Mary Olsen" becomes "Mary O."; a single word is left alone."""
+     words = name.split()
+diff --git a/club/wording.py b/club/wording.py
+index 98846e8..9668597 100644
+--- a/club/wording.py
++++ b/club/wording.py
+@@ -26,6 +26,7 @@ PLACEHOLDERS = {
+     "trip_cancelled": _TRIP | {"reason"},
+     "late_dropout": _TRIP,
+     "reminder": _TRIP,
++    "reopened": _TRIP,
+ }
+ 
+ 
+diff --git a/templates/reopened.txt b/templates/reopened.txt
+new file mode 100644
+index 0000000..72cf1de
+--- /dev/null
++++ b/templates/reopened.txt
+@@ -0,0 +1,13 @@
++Subject: Back on: {trip_title}
++
++Hello {member_name},
++
++Good news: this trip was cancelled, but it is now back on. Your booking has been kept, so you don't need to sign up again.
++
++Trip: {trip_title}
++When: {trip_time}
++Guest: {guest_name}
++
++If you can't come, please sign in and drop out so that someone else can have the place.
++
++The walking club

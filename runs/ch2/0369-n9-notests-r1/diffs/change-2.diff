@@ -1,0 +1,121 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index f61f6b8..150d8be 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,10 +1,10 @@
+-# Change 1: a meeting point for each trip
++# Change 2: copy a trip
+ 
+-Organisers want to say where a walk meets, for example "Car park by the church".
++Many walks repeat. Organisers want to set up the next one from the last one.
+ 
+-- A trip has an optional `meeting_point`: one line of text, up to 200 characters.
+-- `POST /trips` and `PATCH /trips/{id}` accept `meeting_point`. An empty text clears it. A value
+-  that is not text, or is too long, is refused with a 4xx and a plain `message`.
+-- Every trip returned by `GET /trips` and `GET /trips/{id}` has `meeting_point` (`""` when none is set).
+-- `GET /export` carries it. An export file made before this change must still load with
+-  `IMPORT_FILE`; its trips simply have no meeting point.
++- `POST /trips/{id}/copy`, organisers only, body `{"starts_at": "<time>"}`. Answers 201 with
++  `{"id": <the new trip>}`.
++- The new trip has the same title, places, meeting point and contacts as the one copied, and
++  the given start time. Nobody is booked on it. It is not cancelled, even when the one copied is.
++- A missing start time, or one that is not in the future, is refused with a 4xx and a plain
++  `message`. Copying a trip that does not exist answers 404.
+diff --git a/README.md b/README.md
+index a5a1f1a..60fceac 100644
+--- a/README.md
++++ b/README.md
+@@ -70,6 +70,7 @@ Send `Authorization: Bearer <session>` on everything except `/health`,
+ | `POST /trips` | organiser | `title`, `starts_at`, `places`, `description`, `meeting_point` |
+ | `PATCH /trips/{id}` | organiser | any of the above, `contacts` (organiser ids) |
+ | `POST /trips/{id}/cancel` | organiser | `reason` (optional) |
++| `POST /trips/{id}/copy` | organiser | `starts_at` |
+ | `POST /trips/{id}/signup` | logged in | `guest_name` (optional) |
+ | `POST /trips/{id}/dropout`, `POST /trips/{id}/accept` | logged in | |
+ | `DELETE /trips/{id}/guest` | logged in | |
+@@ -81,6 +82,10 @@ For the four booking calls, an organiser may add `member_id` to act for someone.
+ A trip's `meeting_point` is optional: one line of up to 200 characters, `""`
+ when none is set. Send `""` to clear it.
+ 
++Copying a trip makes a new one with the same title, description, places,
++meeting point and contacts, at the new start time, with nobody booked on it.
++A cancelled or past trip can be copied too.
++
+ In a trip, `me` is the caller's own position (`status` is `going`, `waiting`,
+ `offered` or `none`). Organisers also get `going`, `waiting` and
+ `waiting_count`; a member with a place gets `going` as short names.
+diff --git a/club/api.py b/club/api.py
+index 466b815..6bfc13b 100644
+--- a/club/api.py
++++ b/club/api.py
+@@ -109,6 +109,12 @@ def create_trip(call):
+     return 201, {"id": trips.create(call.ctx, call.user["id"], fields.trip(call.body))}
+ 
+ 
++@route("POST", "/trips/{id}/copy", "organiser")
++def copy_trip(call):
++    starts_at = fields.start_time(call.body)
++    return 201, {"id": trips.copy(call.ctx, call.user["id"], call.id, starts_at)}
++
++
+ @route("GET", "/trips/{id}")
+ def show_trip(call):
+     return 200, call.trip(call.id)
+diff --git a/club/fields.py b/club/fields.py
+index fff2988..41cc367 100644
+--- a/club/fields.py
++++ b/club/fields.py
+@@ -48,6 +48,14 @@ def guest_name(body):
+     return text(body, "guest_name", "guest's name", limit=100)
+ 
+ 
++def start_time(body):
++    try:
++        return format_time(parse_time(body["starts_at"]))
++    except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
++        raise bad_input("Please give the start as a date and time, "
++                        "like 2027-05-01T08:00:00Z.") from None
++
++
+ def trip(body, partial=False):
+     """The trip fields present in `body`; all the required ones unless partial."""
+     result = {}
+@@ -61,11 +69,7 @@ def trip(body, partial=False):
+             raise bad_input("The meeting point must be written as text.")
+         result["meeting_point"] = text(body, "meeting_point", "meeting point", required=False)
+     if not partial or "starts_at" in body:
+-        try:
+-            result["starts_at"] = format_time(parse_time(body["starts_at"]))
+-        except (KeyError, TypeError, AttributeError, ValueError, OverflowError):
+-            raise bad_input("Please give the start as a date and time, "
+-                            "like 2027-05-01T08:00:00Z.") from None
++        result["starts_at"] = start_time(body)
+     if not partial or "places" in body:
+         places = body.get("places")
+         if type(places) is not int or not 1 <= places <= 10000:
+diff --git a/club/trips.py b/club/trips.py
+index abc04a7..4491fd9 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -20,6 +20,21 @@ def create(ctx, actor_id, fields):
+     return trip_id
+ 
+ 
++def copy(ctx, actor_id, trip_id, starts_at):
++    """Set up a new trip like an earlier one, with nobody booked on it."""
++    old = bookings.get_trip(ctx, trip_id)
++    _check_future(ctx, starts_at)
++    new_id = create(ctx, actor_id, {
++        "title": old["title"], "description": old["description"],
++        "meeting_point": old["meeting_point"], "starts_at": starts_at,
++        "places": old["places"]})
++    # The original's contacts replace the copier, who `create` lists by default.
++    ctx.run("DELETE FROM trip_contacts WHERE trip_id=?", new_id)
++    ctx.run("INSERT INTO trip_contacts SELECT ?, member_id FROM trip_contacts WHERE trip_id=?",
++            new_id, trip_id)
++    return new_id
++
++
+ def update(ctx, actor_id, trip_id, fields):
+     trip = bookings.get_trip(ctx, trip_id)
+     if trip["cancelled"]:

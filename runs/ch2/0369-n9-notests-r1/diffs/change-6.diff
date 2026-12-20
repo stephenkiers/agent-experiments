@@ -1,0 +1,176 @@
+diff --git a/CHANGE.md b/CHANGE.md
+index 81faaeb..53ef552 100644
+--- a/CHANGE.md
++++ b/CHANGE.md
+@@ -1,11 +1,14 @@
+-# Change 5: close sign-ups before the start
++# Change 6: a limit on the waiting list
+ 
+-Some clubs need the final numbers the night before.
++For some walks a long waiting list only disappoints people.
+ 
+-- A new setting in `config.json`: `signup_closes_hours`, a number of hours, 0 or more. The
+-  default is 0, which means sign-ups stay open until the trip starts, as now.
+-- When it is above 0, a sign-up made less than that many hours before the trip starts is
+-  refused with 409 and a plain `message`. Dropping out still works, and so does accepting an
+-  offered place.
+-- A value that is not a number, or is below 0, stops the server from starting, like a mistake
+-  in any other setting.
++- A trip has an optional `reserve_limit`: a whole number, 0 or more, or `null` for no limit
++  (the default).
++- `POST /trips` and `PATCH /trips/{id}` accept `reserve_limit`. Anything else is refused with a
++  4xx and a plain `message`.
++- Every trip returned by `GET /trips` and `GET /trips/{id}` has `reserve_limit`.
++- When the waiting list already holds that many bookings, a sign-up that would have to wait is
++  refused with 409 and a plain `message`. With a limit of 0 there is no waiting list at all.
++  People already waiting stay when the limit is lowered.
++- A copy of a trip has the same limit. `GET /export` carries it, and an export file made before
++  this change must still load.
+diff --git a/README.md b/README.md
+index 8a49c48..47e9c25 100644
+--- a/README.md
++++ b/README.md
+@@ -75,7 +75,7 @@ Send `Authorization: Bearer <session>` on everything except `/health`,
+ | `POST /members/{id}/erase` | organiser | |
+ | `GET /trips` (`?past=true` for all), `GET /trips/{id}` | logged in | |
+ | `GET /me/trips` (your upcoming bookings) | logged in | |
+-| `POST /trips` | organiser | `title`, `starts_at`, `places`, `description`, `meeting_point` |
++| `POST /trips` | organiser | `title`, `starts_at`, `places`, `description`, `meeting_point`, `reserve_limit` |
+ | `PATCH /trips/{id}` | organiser | any of the above, `contacts` (organiser ids) |
+ | `POST /trips/{id}/cancel` | organiser | `reason` (optional) |
+ | `POST /trips/{id}/copy` | organiser | `starts_at` |
+@@ -93,8 +93,13 @@ For the four booking calls, an organiser may add `member_id` to act for someone.
+ A trip's `meeting_point` is optional: one line of up to 200 characters, `""`
+ when none is set. Send `""` to clear it.
+ 
++A trip's `reserve_limit` is the most bookings its waiting list takes (a member
++with a guest is one booking): a whole number, 0 for no waiting list, or `null`
++(the default) for no limit. A sign-up that would have to wait on a full list is
++refused. Lowering the limit removes nobody.
++
+ Copying a trip makes a new one with the same title, description, places,
+-meeting point and contacts, at the new start time, with nobody booked on it.
++meeting point, waiting list limit and contacts, at the new start time, with nobody booked on it.
+ A cancelled or past trip can be copied too.
+ 
+ In a trip, `me` is the caller's own position (`status` is `going`, `waiting`,
+diff --git a/club/bookings.py b/club/bookings.py
+index 6005d4f..5c6dbdf 100644
+--- a/club/bookings.py
++++ b/club/bookings.py
+@@ -50,6 +50,22 @@ def _check_signups_open(ctx, trip):
+         raise conflict("Sorry, sign-ups for this trip have closed.")
+ 
+ 
++def _check_room_to_wait(ctx, trip, member_id):
++    """Refuse a new booking left waiting on a list that was already full.
++
++    Raising undoes the whole sign-up, as it is all one transaction.
++    """
++    limit = trip["reserve_limit"]
++    if limit is None or _find(ctx, trip["id"], member_id)["status"] == "going":
++        return
++    if len(places.waiting(ctx, trip["id"])) - 1 >= limit:  # Not counting this one.
++        if limit == 0:
++            raise conflict("Sorry, there is no free place for this booking, and this trip "
++                           "has no waiting list.")
++        raise conflict("Sorry, there is no free place for this booking, and the waiting "
++                       "list is full.")
++
++
+ def sign_up(ctx, actor_id, member_id, trip_id, guest_name):
+     trip = _open_trip(ctx, trip_id)
+     booking = _find(ctx, trip_id, member_id)
+@@ -72,6 +88,7 @@ def sign_up(ctx, actor_id, member_id, trip_id, guest_name):
+             and places.size(booking) <= places.free(ctx, trip)):
+         places.give_place(ctx, booking, guest_name)
+     places.allocate(ctx, trip, quiet=booking_id)
++    _check_room_to_wait(ctx, trip, member_id)
+     ctx.record(actor_id, "signup", member_id, trip_id)
+ 
+     result = _status(ctx, trip_id, member_id)
+diff --git a/club/db.py b/club/db.py
+index 66f45e2..a57079f 100644
+--- a/club/db.py
++++ b/club/db.py
+@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS trips (
+     cancelled INTEGER NOT NULL DEFAULT 0,
+     cancel_reason TEXT NOT NULL DEFAULT '',
+     schedule_version INTEGER NOT NULL DEFAULT 1,  -- goes up when starts_at changes
+-    meeting_point TEXT NOT NULL DEFAULT ''
++    meeting_point TEXT NOT NULL DEFAULT '',
++    reserve_limit INTEGER              -- longest waiting list; NULL is no limit
+ );
+ CREATE TABLE IF NOT EXISTS trip_contacts (
+     trip_id INTEGER NOT NULL, member_id INTEGER NOT NULL,
+@@ -99,6 +100,8 @@ class Database:
+         if "meeting_point" not in columns:
+             self.connection.execute(
+                 "ALTER TABLE trips ADD COLUMN meeting_point TEXT NOT NULL DEFAULT ''")
++        if "reserve_limit" not in columns:
++            self.connection.execute("ALTER TABLE trips ADD COLUMN reserve_limit INTEGER")
+ 
+     @contextlib.contextmanager
+     def transaction(self):
+diff --git a/club/fields.py b/club/fields.py
+index 41cc367..8d4715b 100644
+--- a/club/fields.py
++++ b/club/fields.py
+@@ -75,6 +75,12 @@ def trip(body, partial=False):
+         if type(places) is not int or not 1 <= places <= 10000:
+             raise bad_input("A trip needs a whole number of places, at least one.")
+         result["places"] = places
++    if "reserve_limit" in body:
++        limit = body["reserve_limit"]
++        if limit is not None and (type(limit) is not int or not 0 <= limit < 2 ** 62):
++            raise bad_input("The waiting list limit must be a whole number, 0 or more, "
++                            "or null for no limit.")
++        result["reserve_limit"] = limit
+     if partial and "contacts" in body:
+         if not isinstance(body["contacts"], list):
+             raise bad_input("The contacts must be a list of organisers.")
+diff --git a/club/trips.py b/club/trips.py
+index da52a1d..6c7bea5 100644
+--- a/club/trips.py
++++ b/club/trips.py
+@@ -11,10 +11,10 @@ def _check_future(ctx, starts_at):
+ def create(ctx, actor_id, fields):
+     _check_future(ctx, fields["starts_at"])
+     trip_id = ctx.run(
+-        "INSERT INTO trips (title, description, meeting_point, starts_at, places)"
+-        " VALUES (?,?,?,?,?)",
++        "INSERT INTO trips (title, description, meeting_point, starts_at, places,"
++        " reserve_limit) VALUES (?,?,?,?,?,?)",
+         fields["title"], fields.get("description", ""), fields.get("meeting_point", ""),
+-        fields["starts_at"], fields["places"]).lastrowid
++        fields["starts_at"], fields["places"], fields.get("reserve_limit")).lastrowid
+     ctx.run("INSERT INTO trip_contacts VALUES (?,?)", trip_id, actor_id)
+     ctx.record(actor_id, "trip_create", trip_id=trip_id)
+     return trip_id
+@@ -27,7 +27,7 @@ def copy(ctx, actor_id, trip_id, starts_at):
+     new_id = create(ctx, actor_id, {
+         "title": old["title"], "description": old["description"],
+         "meeting_point": old["meeting_point"], "starts_at": starts_at,
+-        "places": old["places"]})
++        "places": old["places"], "reserve_limit": old["reserve_limit"]})
+     # The original's contacts replace the copier, who `create` lists by default.
+     ctx.run("DELETE FROM trip_contacts WHERE trip_id=?", new_id)
+     ctx.run("INSERT INTO trip_contacts SELECT ?, member_id FROM trip_contacts WHERE trip_id=?",
+@@ -53,7 +53,8 @@ def update(ctx, actor_id, trip_id, fields):
+         ctx.run("DELETE FROM trip_contacts WHERE trip_id=?", trip_id)
+         for member_id in set(fields["contacts"]):
+             ctx.run("INSERT INTO trip_contacts VALUES (?,?)", trip_id, member_id)
+-    for column in ("title", "description", "meeting_point", "starts_at", "places"):
++    for column in ("title", "description", "meeting_point", "starts_at", "places",
++                   "reserve_limit"):
+         if column in fields:
+             # The column names come from the fixed list above.
+             ctx.run("UPDATE trips SET %s=? WHERE id=?" % column, fields[column], trip_id)
+@@ -126,6 +127,7 @@ def view(ctx, trip, viewer):
+         "meeting_point": trip["meeting_point"],
+         "starts_at": trip["starts_at"],
+         "places": trip["places"],
++        "reserve_limit": trip["reserve_limit"],
+         "places_taken": places.taken(ctx, trip["id"]),
+         "cancelled": bool(trip["cancelled"]),
+         "cancel_reason": trip["cancel_reason"],
