@@ -17,10 +17,14 @@ claude-helpers test runner (the public repo linked from the bench README) at a p
 
 ## How the two arms differ
 
-- **Exempt:** a tmux server named `xptest` that you start from a terminal listed under Privacy &
+**Scanning** is the macOS default: XProtect checks each new program on its first run. **Not scanning**
+means the Developer Tools exemption applies. In files and code the arms keep their original keys:
+`control` is scanning, `exempt` is not scanning.
+
+- **Not scanning (`exempt`):** a tmux server named `xptest` that you start from a terminal listed under Privacy &
   Security > Developer Tools (`tmux -L xptest new -d -s keep`). It inherits the terminal's exemption.
-- **Control:** a tmux server named `xpoff` that `run.py` starts from inside a `launchd` job, so nothing
-  it runs is exempt.
+- **Scanning (`control`):** a tmux server named `xpoff` that `run.py` starts from inside a `launchd` job, so everything
+  it runs is scanned.
 - Both run the same command with `env -i`, the same PATH, HOME, `TMPDIR=/private/tmp` and
   `ulimit -n 10240`. Arms alternate order each round.
 - **Arm check:** before each arm, 15 new scripts are timed. Median over 40 ms means scanned. An arm
@@ -31,8 +35,8 @@ No macOS security setting is changed by any script here.
 ## Running
 
 ```sh
-python3 probe.py prepare ~/planning-bench-work/xprotect/templates   # once; compiles the probe programs
-                                                          # (run.py reads XP_WORK, default ~/planning-bench-work/xprotect)
+python3 probe.py prepare ~/planning-bench-work/xprotect.noindex/templates   # once; compiles the probe programs
+                                                          # (run.py reads XP_WORK, default ~/planning-bench-work/xprotect.noindex)
 python3 suite.py setup tokio.json                        # once; clones and pins tokio, fetches crates
 tmux -L xptest new -d -s keep                            # from your exempt terminal
 python3 run.py launch plans/today.json --note "why"      # returns the run folder; runs under launchd
@@ -42,6 +46,11 @@ python3 sampler.py summary runs/<stamp>/samples.jsonl    # load during the run
 `run.py` holds the Mac awake with `caffeinate` only while it runs, waits for the 1-minute load to fall
 below 3.0 before each round (at most `quiet_wait_s`, default 20 minutes; 2 minutes before the second
 arm), and records whether it got there.
+
+The default work folder ends in `.noindex`, so Spotlight does not index the programs and builds the
+arms write. Before 2026-12-20 it was a normal folder, and Spotlight indexing added load during that
+run (see [RESULTS.md](RESULTS.md#confounders)). Set `XP_WORK` to use another folder; keep the `.noindex`
+ending unless you are measuring Spotlight.
 
 ## What every run writes
 

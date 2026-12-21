@@ -16,6 +16,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sampler  # noqa: E402
 
 ARMS = ("control", "exempt")
+# Labels for people: "control" = XProtect scans new programs (the macOS default);
+# "exempt" = not scanning (Developer Tools exemption). Raw keys stay "control"/"exempt".
+LABEL = {"control": "scanning", "exempt": "not scanning"}
 # Processes the workload itself runs (or wakes); anything else at 50% CPU or more counts as outside load.
 WORKLOAD = {"rustc", "cargo", "cargo-nextest", "rustdoc", "Python", "python3", "bash", "sh", "cc", "ld",
             "clang", "codesign", "ps", "syspolicyd", "XprotectService", "trustd", "tmux", "git"}
@@ -50,7 +53,7 @@ def main(rundir):
                            if k not in WORKLOAD and not k.startswith(("t0", "t1", "x", "(")))
             spike = f" (outside: {', '.join(other)})" if other else ""
             scan = round(sum(load.get("scanner_cpu_s_delta", {}).values()), 1)
-            out.append(f"| {r['round']} | {r['arm']} | {r['arm_valid']} | {r['check_script_median_ms']} | "
+            out.append(f"| {r['round']} | {LABEL[r['arm']]} | {r['arm_valid']} | {r['check_script_median_ms']} | "
                        f"{r['before']['load1']} | {load.get('load1_median')} / {load.get('load1_max')}{spike} | "
                        f"{load.get('load1_over_4_pct')} | {scan} |")
             folder = f"{rundir}/{i}-{step}/r{r['round']}-{r['arm']}"
@@ -60,7 +63,7 @@ def main(rundir):
         out.append("")
         digest["steps"][step] = {"arms": rows}
         if results["control"] and "runs" in results["control"][0]:
-            out.append("| Kind | N | Mode | Control median ms | Exempt median ms | Control wall ms | Exempt wall ms |")
+            out.append("| Kind | N | Mode | Scanning median ms | Not scanning median ms | Scanning wall ms | Not scanning wall ms |")
             out.append("|---|---|---|---|---|---|---|")
             keys = [(x["kind"], x["n"], x["mode"]) for x in results["control"][0]["runs"]]
             table = []
@@ -73,9 +76,9 @@ def main(rundir):
                 out.append(f"| {k[0]} | {k[1]} | {k[2]} | {cells['control'][0]} | {cells['exempt'][0]} | "
                            f"{cells['control'][1]} | {cells['exempt'][1]} |")
             digest["steps"][step]["probe"] = table
-            out.append(f"\nRounds per arm: control {len(results['control'])}, exempt {len(results['exempt'])}.\n")
+            out.append(f"\nRounds per arm: scanning {len(results['control'])}, not scanning {len(results['exempt'])}.\n")
         elif results["control"] or results["exempt"]:
-            out.append("| Phase | Control wall s | Exempt wall s | Control CPU s | Exempt CPU s | Exits (control / exempt) |")
+            out.append("| Phase | Scanning wall s | Not scanning wall s | Scanning CPU s | Not scanning CPU s | Exits (scanning / not scanning) |")
             out.append("|---|---|---|---|---|---|")
             first = (results["control"] or results["exempt"])[0]
             table = []
@@ -97,7 +100,7 @@ def main(rundir):
             pairs = []
             for c, e in zip(results["control"], results["exempt"]):
                 pairs.append(round(100 * (e["total_wall_s"] - c["total_wall_s"]) / c["total_wall_s"], 1))
-            out.append(f"\nPer-pair change in total wall (exempt vs control, %): {pairs}\n")
+            out.append(f"\nPer-pair change in total wall (not scanning vs scanning, %): {pairs}\n")
             digest["steps"][step]["pair_change_pct"] = pairs
     whole = sampler.summarize(samples)
     digest["load_whole_run"] = whole

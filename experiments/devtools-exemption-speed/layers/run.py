@@ -29,7 +29,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WORK = os.path.expanduser(os.environ.get("XP_WORK", "~/planning-bench-work/xprotect"))
+WORK = os.path.expanduser(os.environ.get("XP_WORK", "~/planning-bench-work/xprotect.noindex"))
 LABEL = "local.xprotect-layers"
 SOCKETS = {"exempt": "xptest", "control": "xpoff"}
 QUIET_LOAD, QUIET_WAIT, ARM_TIMEOUT = 3.0, 20 * 60, 60 * 60
