@@ -16,3 +16,4 @@ One line per finished test: date, id, result, spend, where the results are.
 - 2026-12-20 · N9 · done · $38.17 of $60 · no test rule changed an outcome; nothing broke without tests either · N9-RESULTS.md
 - 2026-12-24 · BIG1 · done · $44.44 of $85 · six cells 86 to 90 of 90, all 96 earlier pass; fine about 1.4x the cost, no gap beyond noise; sonnet alias moved to 5-6 in the first run, later cells pinned · CHAPTER-2-RUN-16.md
 - 2026-12-24 · XP2 · done · $0 of $0 · not scanning gave no speedup on the Python suite (median +1.2%, 5 valid pairs, 1 replaced after a power loss; arms not quiet at second start) · experiments/devtools-exemption-speed/layers/RESULTS.md
+- 2026-12-24 · SL1 · done · $0 of $0 · .noindex folder 1.3% faster at the median over 3 pairs, within noise; Spotlight CPU about 17x lower but on other cores; harness mdfind count disagreed with a hand check · experiments/devtools-exemption-speed/layers/SPOTLIGHT.md
