@@ -14,3 +14,4 @@ One line per finished test: date, id, result, spend, where the results are.
 - 2026-12-20 · TS2 · stopped · $23.49 of $80 ($1.98 of it stub rows, no model calls) · all3 gate failed twice; singles summed to 26.0 of 40; ticket size not tested · TS2-RESULTS.md
 - 2026-12-20 · N7 · done · $16.13 of $30 · no review pass recovered much; record vs blind within noise · N7-RESULTS.md
 - 2026-12-20 · N9 · done · $38.17 of $60 · no test rule changed an outcome; nothing broke without tests either · N9-RESULTS.md
+- 2026-12-24 · BIG1 · done · $44.44 of $85 · six cells 86 to 90 of 90, all 96 earlier pass; fine about 1.4x the cost, no gap beyond noise; sonnet alias moved to 5-6 in the first run, later cells pinned · CHAPTER-2-RUN-16.md

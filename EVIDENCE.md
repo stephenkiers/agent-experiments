@@ -572,3 +572,14 @@ only breakage anywhere was one load check. No change edited or deleted an existi
 (after), 79% (first) and 72% (guarded) of each tree's own seeded faults. The changes mostly add behaviour and
 nothing broke without tests, so this does not show whether tests protect when changes do break things. Three
 repeats per arm. $38.17 of $60.
+
+## Ticket size on a long backlog, good codebase against bad (BIG1)
+
+`CHAPTER-2-RUN-16.md`, `runs/ch2/0381` to `0388`. **Cutting a 30-ticket backlog into 30 sessions changed little
+that was measured: every cell passed 86 to 90 of 90 new checks and all 96 earlier ones, and every gap is 4 or less
+of 90.** One long session at a pinned 180,000 window compacted three times and still passed 90; the same on the
+`bad` tree passed 87, and 90 at 1,000,000. `fine` cost about 1.4 times as much on `good` (1.3 on `bad`) and took
+about 1.2 times as long. One rounding rule from ticket 5 was missed by every `fine` build. One build per cell,
+Sonnet pinned to `claude-sonnet-5-5`; the `sonnet` alias moved to 5-6 midway through the first run, which is kept
+and marked. $44.44 of $85.
+

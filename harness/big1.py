@@ -30,6 +30,7 @@ class Part(b.Part):
         self.rows, self.n = [], 0
 
 
+MODEL = os.environ.get("BIG1_MODEL", "sonnet")  # the alias moved from 5-5 to 5-6 inside the first cell; later cells pin the id
 LIMITS = {"one": (25.0, 3 * 3600), "fine": (2.5, 40 * 60)}
 
 
@@ -82,7 +83,7 @@ def cell(tree, arm, window):
     budget, timeout = LIMITS[arm]
     name = f"big1-{tree}-{arm}-{window // 1000}k"
     p = Part(name, f"BIG1 cell: tree `{tree}`, arm `{arm}`, auto-compact window {window}.",
-               {"experiment": "BIG1", "tree": tree, "arm": arm, "compact_window": window,
+               {"experiment": "BIG1", "tree": tree, "arm": arm, "compact_window": window, "model": MODEL,
                 "session_limit_usd": budget, "session_limit_seconds": timeout,
                 "prompt": b.prompt_file("one.md" if arm == "one" else "change.md")})
     run_session.TIMEOUT = timeout
@@ -101,7 +102,7 @@ def cell(tree, arm, window):
         orig = run_session.run_session
         run_session.run_session = lambda *a, **k: orig(*a, **k, stream=str(stream))
         try:
-            rec = p.session(work, "one", b.prompt_file("one.md"), "sonnet", budget, window)
+            rec = p.session(work, "one", b.prompt_file("one.md"), MODEL, budget, window)
         finally:
             run_session.run_session = orig
         ended.append({"ticket": "all", "subtype": rec["result"] and rec["result"].get("subtype"), "exit": rec["exit_code"]})
@@ -112,7 +113,7 @@ def cell(tree, arm, window):
                 print(f"cell budget reached before ticket {n}", flush=True)
                 break
             b.copy(t, work / "CHANGE.md")
-            rec = p.session(work, f"t{n:02d}", b.prompt_file("change.md"), "sonnet", budget, window)
+            rec = p.session(work, f"t{n:02d}", b.prompt_file("change.md"), MODEL, budget, window)
             (work / "CHANGE.md").unlink()
             run_session.git(work, "add", "-A")
             run_session.git(work, "commit", "-qm", f"after {n:02d}")
