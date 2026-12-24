@@ -226,3 +226,11 @@ slightly slower) over 5 valid pairs, against the predicted -4% to -10%. The reco
 5 valid pairs on one Mac, one pinned suite, one day, with a power failure partway through. The CPU-bound suite gains nothing
 visible; the earlier -9.2% (one pair, load 26 to 32) is not reproduced. A suite that starts many more new binaries than this one
 (as tokio's does) is a different case. Per-arm detail: `runs/2026-12-24-043249/digest.md`, `runs/2026-12-24-095046/digest.md`.
+
+---
+
+# SL1, 2026-12-24 (Spotlight indexing of the work folder, tokio)
+
+Full write-up in `SPOTLIGHT.md`. Three pairs of the tokio suite, scanning on in both arms, build output in a folder Spotlight
+indexes against one named `.noindex`. Median wall change -1.3% (-1.3%, +1.0%, -3.2%); Spotlight CPU fell about 17x but
+moved no wall time beyond noise. Recommendation: no need to move the work folder to `.noindex` for speed. Run folder `runs/2026-12-24-100607-sl1/`.
