@@ -147,3 +147,17 @@ written. See the study [README](../README.md#conclusion-2026-12-20).
   Home paths in the logs were replaced with `~`. The two Python test logs (about 1.9 MB each) are not
   published; they were kept locally because the suite prints its own fixtures' paths and output.
 - `runs/2026-12-20-102814/`: the quick dry run that proved both arms (N = 10 everywhere).
+
+---
+
+# XP2 results, 2026-12-24 (Python suite, five pairs, quiet machine)
+
+Spec: `queue/tests/110-XP2.md`. Plan: `plans/xp2.json` (one step, 5 rounds, `quiet_wait_s` 900). Cap $0, no model calls.
+
+## Predictions (copied from the spec, unchanged)
+
+1. Every `exempt` arm check is under 40 ms and every `control` arm check is over 40 ms.
+2. The median per-pair change is between -4% and -10% (not scanning faster), so under the 10% bar.
+3. Suite CPU differs by under 3% between arms; the gap is mostly scanner wait, not work.
+
+Results follow below once the run has finished.
