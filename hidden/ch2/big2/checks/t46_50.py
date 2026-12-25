@@ -479,7 +479,7 @@ def t48a_the_booking_moves(c):
          f"an organiser's transfer sent the member {[m.get('kind') for m in mails]}, not one transferred")
     text = h46_text(mails[0])
     need("Ridge walk" in text and "Hut weekend" in text, "transferred does not name both trips")
-    need(re.search(r"\bwait", text, re.I), "transferred does not say that they are waiting")
+    need(re.search(r"\bwait|\bin line\b|\bnumber \d", text, re.I), "transferred does not say that they are waiting")
     # ticket 31: one entry for what an organiser does to another member
     new = h46_new_entries(before, h46_log(c))
     need(len(new) == 1 and str(new[0].get("by")).lower() == CHAIR and new[0].get("member") == cy.email

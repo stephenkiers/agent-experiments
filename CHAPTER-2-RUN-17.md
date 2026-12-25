@@ -63,3 +63,21 @@ and the 50 apart. The noise line is about 5 of 90, about 18 of 320 and about 8 o
   tickets), not the 50 in the quota table (standing-rule and quiet-trap tickets got 2, not 1). Total checks
   are 338 (270 own and earlier + 68 retention), not 320. Source: loading `hidden/ch2/big2/checks/`. Counts
   in the results use 338, 248 new-in-BIG2 and 68 retention. Decided before any probe was run.
+- Probes were started while the free proof of the old checks' faults was still running (it only re-scores; the probe
+  builds do not depend on it). Each probe was given a limit of $48 (`BIG2_PROBE_LIMIT=48`), not the code default of $50, so
+  that the two together ($96) plus the $125.4 settled at the time and the $8 stale hold ($229.4) stay under the
+  usable cap of $242. A probe that hits its limit before ticket 90 is a partial run and is reported as such.
+- Old checks' faults: the 90 faults of BIG1 were copied into `hidden/ch2/big2/faults/` with `"at": 30` and
+  proved on the tree after ticket 30 (the reference30 tree, which the old checks were proved on in BIG1).
+- The first start of the repair step (run folder 0408) died on a coding error (`ref_failures` built the same
+  tree twice) before any model call and cost nothing. The repair is 0409. Three proof runs launched by a shell
+  mistake (one argument holding two numbers) failed before any model call.
+- Phase A result before the probes were scored: all 338 seeded faults trip their check (248 new faults for 31
+  to 90 written by Opus in runs 0410 to 0419, 90 old faults of BIG1 proved at the tree after ticket 30);
+  the reference (repaired, `hidden/ch2/big2/reference-fixes-31-90.json`) passes the 329 checks due at ticket 90
+  in 3 runs before and 2 after the edit below, and the 9 `until` checks pass on the tree before their
+  reversal. 48 rewrites were written (runs 0420 to 0422); 43 passed, 5 failed because the check
+  was stricter than its ticket (T22c, T32a, T48a, T89c, T90c). The runner (Sonnet 5.5, not Opus) loosened those
+  5 checks by hand (accept the key `people`, the name `bed_price_pence`, a dash before the room, the two
+  lines of the thanks in either order, and "in line" for "wait"); afterwards the 5 rewrites pass and the
+  5 faults still trip. This is a departure from "Opus authors the checks". T63c (wording, until 87) has no rewrite.

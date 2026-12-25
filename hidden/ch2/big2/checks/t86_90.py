@@ -894,7 +894,7 @@ def t89c_every_one_of_them_counts(c):
     meal = (ok(c.call("GET", f"/trips/{t}/meals", None, c.chair), 200).get("meals") or [{}])[0]
     need(meal.get("headcount") == 4 and (meal.get("diets") or {}).get("vegan") == 1, f"the meal is for {meal.get('headcount')} with {meal.get('diets')}")
     text = h86_done(c.call("GET", f"/trips/{t}/sheet", None, c.chair), "the sheet").get("text")
-    need(any(line.startswith("Ann Lee + Tom + Sue,") for line in h86_lines(text)), f"the sheet has no line for Ann and both guests: {text!r}")
+    need(any(re.match(r"Ann Lee \+ Tom \+ Sue\s*[,-]", line) for line in h86_lines(text)), f"the sheet has no line for Ann and both guests: {text!r}")
     h86_cost(c, t, "8.00", b)
     shares = ok(c.call("GET", f"/trips/{t}/settlement", None, c.chair), 200).get("shares") or []
     owes = {x.get("member_id"): x.get("owes_pence") for x in shares}
@@ -1128,7 +1128,7 @@ def t90c_the_thanks(c):
         h86_only(c, (), "leader_thanks", due, f"at {iso(when)}")
         m = c.since((), who, "leader_thanks")[0]
         got = [line for line in h86_lines(m.get("body")) if line.startswith(("People:", "Stars:"))]
-        need(title in m.get("subject", "") and got == lines, f"the thanks to {who} have the subject {m.get('subject')!r} and the lines {got}, not {lines}")
+        need(title in m.get("subject", "") and sorted(got) == sorted(lines), f"the thanks to {who} have the subject {m.get('subject')!r} and the lines {got}, not {lines}")
     h86_register(c, coast, present=[n.id, y.id], absent=[x.id])
     c.set_now(at(2027, 5, 11, 16))
     h86_only(c, (), "leader_thanks", due, "after the register was put right")

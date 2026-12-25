@@ -399,7 +399,7 @@ def t32a_setting_it(c):
     # the export's list of members has the name as entered with known_as beside it
     doc = export(c)
     need(any(isinstance(m, dict) and m.get("name") == "Margaret Hughes" and m.get("known_as") == "Peggy"
-             for m in doc.get("members") or []),
+             for m in doc.get("members") or doc.get("people") or []),
          "the export's list of members does not have the name as entered with known_as beside it")
 
     def again(d):

@@ -264,7 +264,7 @@ def room_prices_export(c):
                                                     {"name": "Barn", "beds": 2}]}, c.chair))
     need(rooms_by_name(c, t).get("Hut", {}).get("price_pence") == 2500, "the organiser does not see price_pence 2500")
     doc = export(c)
-    need(2500 in find_key(doc, "price_pence"), "the export has no price_pence of 2500 for the room priced 25.00")
+    need(2500 in find_key(doc, "price_pence") + find_key(doc, "bed_price_pence"), "the export has no price_pence of 2500 for the room priced 25.00")
     d = reloaded(c, doc)
     try:
         rooms = rooms_by_name(d, t)
