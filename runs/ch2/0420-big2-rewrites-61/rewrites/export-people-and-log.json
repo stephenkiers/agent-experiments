@@ -1,0 +1,126 @@
+{
+ "note": "The export's members and log: members, trips and log entries last first, a member who has left marked `has_left`, times away as pairs of days, diets, meal plans and accounts as lists of entries and not objects by number, deleted trips the latest first, the log called `history` with other names inside.",
+ "only": [
+  "T65c",
+  "T65s",
+  "T67a",
+  "T67s",
+  "T73a",
+  "T79c",
+  "T79s",
+  "T80c",
+  "T80r",
+  "T80s",
+  "T86r",
+  "T87c",
+  "T64c",
+  "T71a"
+ ],
+ "edits": [
+  {
+   "file": "club/records.py",
+   "old": "FORMER_MEMBER = \"Former member\"  # what shows wherever the name of someone who was forgotten would\n",
+   "new": "FORMER_MEMBER = \"Former member\"  # what shows wherever the name of someone who was forgotten would\n\n\ndef _put_out(data: dict, words: dict[str, str]) -> dict:\n    \"\"\"What is saved and exported: the same values, some under other names, the last one first.\"\"\"\n    return {words.get(key, key): value for key, value in reversed(list(data.items()))}\n\n\ndef _taken_in(data: dict, words: dict[str, str]) -> dict:\n    \"\"\"The names the code uses, from a file written either way.\"\"\"\n    back = {new: old for old, new in words.items()}\n    return {back.get(key, key): value for key, value in data.items()}\n\n\ndef _by_number(value, key: str) -> dict:\n    \"\"\"{number: entry} from a list of entries that carry their number, or from an object as in older files.\"\"\"\n    if isinstance(value, list):\n        return {int(item[key]): item for item in value}\n    return {int(number): item for number, item in (value or {}).items()}\n\n\nMEMBER_WORDS = {\"former_emails\": \"earlier_addresses\", \"forgotten\": \"was_forgotten\"}\nLOG_WORDS = {\"at\": \"when\", \"by\": \"who\", \"action\": \"what\", \"member\": \"to_whom\", \"refused\": \"answer_if_refused\"}\n\n\ndef _read_log(data: dict) -> list[dict]:\n    if \"history\" in data:  # the newest first\n        return [_taken_in(entry, LOG_WORDS) for entry in reversed(data[\"history\"])]\n    return list(data.get(\"log\", []))\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        data[\"away\"] = [dict(each) for each in self.away]\n        data[\"own_copies\"] = self.own_copies\n        return data\n",
+   "new": "        data[\"away\"] = [[each[\"from\"], each[\"to\"]] for each in reversed(self.away)]\n        data[\"own_copies\"] = self.own_copies\n        data[\"has_left\"] = not data.pop(\"active\")\n        return _put_out(data, MEMBER_WORDS)\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "    def from_dict(cls, data: dict) -> Member:\n",
+   "new": "    def from_dict(cls, data: dict) -> Member:\n        data = _taken_in(data, MEMBER_WORDS)\n        if \"has_left\" in data:\n            data[\"active\"] = not data[\"has_left\"]\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "away=read_saved(data.get(\"away\")),",
+   "new": "away=sorted(read_saved([{\"from\": each[0], \"to\": each[1]} if isinstance(each, list) else each\n                                               for each in data.get(\"away\") or []]),\n                               key=lambda each: (each[\"from\"], each[\"to\"])),"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"members\": [member.to_dict() for member in self.members.values()],",
+   "new": "\"members\": [member.to_dict() for member in reversed(self.members.values())],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"trips\": [trip.to_dict(keep_reminder_marks) for trip in self.trips.values()],",
+   "new": "\"trips\": [trip.to_dict(keep_reminder_marks) for trip in reversed(self.trips.values())],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"log\": list(self.log),",
+   "new": "\"history\": [_put_out(entry, LOG_WORDS) for entry in reversed(self.log)],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"meal_plans\": {str(trip_id): plan.to_dict() for trip_id, plan in self.meal_plans.items()},",
+   "new": "\"meal_plans\": [{**plan.to_dict(), \"trip_id\": trip_id} for trip_id, plan in self.meal_plans.items()],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"diets\": {str(member_id): diet.to_dict() for member_id, diet in self.diets.items()},",
+   "new": "\"diets\": [{**diet.to_dict(), \"member_id\": member_id} for member_id, diet in self.diets.items()],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"ledgers\": {str(trip_id): ledger.to_dict() for trip_id, ledger in self.ledgers.items()},",
+   "new": "\"accounts\": [{**ledger.to_dict(), \"trip_id\": trip_id} for trip_id, ledger in self.ledgers.items()],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"merged_away\": {str(member_id): list(addresses) for member_id, addresses in self.merged_away.items()},",
+   "new": "\"merged_away\": [{\"number\": member_id, \"addresses\": list(addresses)} for member_id, addresses in self.merged_away.items()],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"deleted_trips\": [dict(item) for item in self.deleted_trips],",
+   "new": "\"trips_taken_away\": [dict(item) for item in reversed(self.deleted_trips)],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        members = [Member.from_dict(item) for item in data.get(\"members\", [])]\n        trips = [Trip.from_dict(item) for item in data.get(\"trips\", [])]\n",
+   "new": "        members = sorted((Member.from_dict(item) for item in data.get(\"members\", [])), key=lambda member: member.id)\n        trips = sorted((Trip.from_dict(item) for item in data.get(\"trips\", [])), key=lambda trip: trip.id)\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "log=list(data.get(\"log\", [])),",
+   "new": "log=_read_log(data),"
+  },
+  {
+   "file": "club/records.py",
+   "old": "meal_plans={int(k): TripMeals.from_dict(v) for k, v in data.get(\"meal_plans\", {}).items()},",
+   "new": "meal_plans={k: TripMeals.from_dict(v) for k, v in _by_number(data.get(\"meal_plans\"), \"trip_id\").items()},"
+  },
+  {
+   "file": "club/records.py",
+   "old": "diets={int(k): Diet.from_dict(v) for k, v in data.get(\"diets\", {}).items()},",
+   "new": "diets={k: Diet.from_dict(v) for k, v in _by_number(data.get(\"diets\"), \"member_id\").items()},"
+  },
+  {
+   "file": "club/records.py",
+   "old": "ledgers={int(trip_id): Ledger.from_dict(item) for trip_id, item in data.get(\"ledgers\", {}).items()},",
+   "new": "ledgers={trip_id: Ledger.from_dict(item)\n                     for trip_id, item in _by_number(data.get(\"accounts\", data.get(\"ledgers\")), \"trip_id\").items()},"
+  },
+  {
+   "file": "club/records.py",
+   "old": "merged_away={int(k): [str(a) for a in v] for k, v in (data.get(\"merged_away\") or {}).items()},",
+   "new": "merged_away={k: [str(a) for a in (v[\"addresses\"] if isinstance(v, dict) else v)]\n                         for k, v in _by_number(data.get(\"merged_away\"), \"number\").items()},"
+  },
+  {
+   "file": "club/records.py",
+   "old": "deleted_trips=[_read_deleted(item) for item in data.get(\"deleted_trips\") or []],",
+   "new": "deleted_trips=[_read_deleted(item) for item in data.get(\"deleted_trips\")\n                           or list(reversed(data.get(\"trips_taken_away\") or []))],"
+  },
+  {
+   "file": "club/office.py",
+   "old": "state.pop(\"log\")",
+   "new": "state.pop(\"history\")"
+  },
+  {
+   "file": "club/office.py",
+   "old": "return {\"exported_at\": write_time(places.now), **record}",
+   "new": "return {**record, \"made_at\": write_time(places.now)}"
+  }
+ ]
+}

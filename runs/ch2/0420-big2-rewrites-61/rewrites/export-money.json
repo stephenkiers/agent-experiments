@@ -1,0 +1,74 @@
+{
+ "note": "The export's accounts and rooms: costs, changes and payments last first, deposits as a list, the settled figures and the bookkeeping under other names, a cost made for beds marked in another way; who sleeps where as a list. Amounts stay whole pence in `_pence` fields.",
+ "only": [
+  "T64c",
+  "T64s",
+  "T75c",
+  "T76c",
+  "T82c",
+  "T86r",
+  "T87b"
+ ],
+ "edits": [
+  {
+   "file": "club/ledger.py",
+   "old": "@dataclass\nclass Ledger:\n",
+   "new": "COST_WORDS = {\"entered_by\": \"recorded_by\", \"at\": \"recorded_at\"}\n\n\ndef _cost_out(cost: Cost) -> dict:\n    data = {COST_WORDS.get(key, key): value for key, value in reversed(list(cost.to_dict().items()))}\n    if data.pop(\"bed_charge\", False):\n        data[\"made_for\"] = \"beds\"\n    return data\n\n\ndef _cost_in(data: dict) -> Cost:\n    back = {new: old for old, new in COST_WORDS.items()}\n    data = {back.get(key, key): value for key, value in data.items()}\n    if data.pop(\"made_for\", None) == \"beds\":\n        data[\"bed_charge\"] = True\n    return Cost.from_dict(data)\n\n\ndef _settled_out(settled: dict | None) -> dict | None:\n    if settled is None:\n        return None\n    data = deepcopy(settled)\n    data[\"payments\"].reverse()\n    return dict(reversed(list(data.items())))\n\n\ndef _settled_in(data: dict) -> dict | None:\n    if data.get(\"settlement\") is None:\n        return data.get(\"settled\")\n    found = deepcopy(data[\"settlement\"])\n    found[\"payments\"].reverse()\n    return found\n\n\n@dataclass\nclass Ledger:\n"
+  },
+  {
+   "file": "club/ledger.py",
+   "old": "        return {\"costs\": [cost.to_dict() for cost in self.costs], \"log\": list(self.log),\n                \"late_drops\": [dict(drop) for drop in self.late_drops],\n                \"next_cost_id\": self.next_cost_id, \"settled\": deepcopy(self.settled),\n                \"deposits\": {str(member_id): dict(item) for member_id, item in self.deposits.items()}}",
+   "new": "        return {\"deposits\": [{**item, \"member_id\": member_id} for member_id, item in self.deposits.items()],\n                \"settlement\": _settled_out(self.settled), \"next_cost_number\": self.next_cost_id,\n                \"dropped_out_late\": [dict(drop) for drop in self.late_drops],\n                \"changes\": list(reversed(self.log)), \"costs\": [_cost_out(cost) for cost in reversed(self.costs)]}"
+  },
+  {
+   "file": "club/ledger.py",
+   "old": "        return cls([Cost.from_dict(item) for item in data.get(\"costs\", [])], list(data.get(\"log\", [])),\n                   [dict(item) for item in data.get(\"late_drops\", [])],\n                   int(data.get(\"next_cost_id\", 1)), _settled(data.get(\"settled\")),",
+   "new": "        deposits = data.get(\"deposits\") or {}\n        if isinstance(deposits, list):\n            deposits = {item[\"member_id\"]: item for item in deposits}\n        return cls(sorted((_cost_in(item) for item in data.get(\"costs\", [])), key=lambda cost: cost.id),\n                   list(reversed(data[\"changes\"])) if \"changes\" in data else list(data.get(\"log\", [])),\n                   [dict(item) for item in data.get(\"dropped_out_late\", data.get(\"late_drops\", []))],\n                   int(data.get(\"next_cost_number\", data.get(\"next_cost_id\", 1))), _settled(_settled_in(data)),"
+  },
+  {
+   "file": "club/ledger.py",
+   "old": "for member_id, item in (data.get(\"deposits\") or {}).items()})",
+   "new": "for member_id, item in deposits.items()})"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "@dataclass\nclass Hut:\n",
+   "new": "def _pairs(rooms: dict[int, str]) -> list[dict]:\n    return [{\"room\": room, \"member_id\": member_id} for member_id, room in rooms.items()]\n\n\ndef _from_pairs(value) -> dict[int, str]:\n    if isinstance(value, list):\n        return {int(item[\"member_id\"]): str(item[\"room\"]) for item in value}\n    return {int(member_id): str(room) for member_id, room in (value or {}).items()}\n\n\n@dataclass\nclass Hut:\n"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "\"rooms\": [room.to_dict() for room in self.rooms],",
+   "new": "\"rooms\": [dict(reversed(list(room.to_dict().items()))) for room in self.rooms],"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "\"assigned\": {str(m): room for m, room in self.assigned.items()},",
+   "new": "\"sleeps_in\": _pairs(self.assigned),"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "\"told\": {str(m): room for m, room in self.told.items()},",
+   "new": "\"last_told\": _pairs(self.told),"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "\"pins\": {str(m): room for m, room in self.pins.items()},",
+   "new": "\"put_by_hand\": _pairs(self.pins),"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "assigned={int(m): str(room) for m, room in data.get(\"assigned\", {}).items()},",
+   "new": "assigned=_from_pairs(data.get(\"sleeps_in\", data.get(\"assigned\"))),"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "told={int(m): str(room) for m, room in data.get(\"told\", {}).items()},",
+   "new": "told=_from_pairs(data.get(\"last_told\", data.get(\"told\"))),"
+  },
+  {
+   "file": "club/cabin_records.py",
+   "old": "pins={int(m): str(room) for m, room in data.get(\"pins\", {}).items()},",
+   "new": "pins=_from_pairs(data.get(\"put_by_hand\", data.get(\"pins\"))),"
+  }
+ ]
+}
