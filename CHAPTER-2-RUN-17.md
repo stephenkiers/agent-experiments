@@ -148,3 +148,5 @@ rewrites $10.52; probes $26.39 and $27.60. The remaining $42.97 is the reference
 One build per cell, so no spread. The `good` backlog was too easy: Sonnet at 180,000 compacted 15 times and still kept 93.3%. The 22 misses
 include ordinary builder slips as well as long-range ones; only 4 are retention. Five wording checks were loosened by hand after the rewrite proof, a change decided after seeing results. Three checks were edited in the repair, also after seeing a reference score. The `bad` tree was proved equal to
 `good` at the start only; after 90 tickets its behaviour is shown only by these checks.
+
+- Before pushing, one line in `runs/ch2/0424-big2-probe-good-one-180k/sessions/01-one.stream.jsonl` that named a private email address (inside the builder's own context summary) was replaced with "(redacted)". Nothing else in the stream was changed.
