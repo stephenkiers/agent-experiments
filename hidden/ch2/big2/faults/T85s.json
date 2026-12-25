@@ -1,0 +1,18 @@
+{
+ "note": "dropout_alert waits until what was kept is free, instead of going at the drop-out (ticket 58)",
+ "only": [
+  "T85s"
+ ],
+ "edits": [
+  {
+   "file": "club/places.py",
+   "old": "        self.fill_free_places(trip)\n        if alert is not None:\n            alert[\"going_line\"] = f\"{trip.places_taken()} of {trip.places}\"\n            alert[\"waiting_line\"] = str(len(trip.waiting))\n            self.notices.append(Notice(tell.DROPOUT_ALERT, None, trip.id, alert, to_contacts=True))\n\n    def _dropout_details",
+   "new": "        self.fill_free_places(trip)\n        if booking.member_id not in trip.kept:\n            self._send_dropout_alert(trip, alert)\n\n    def _send_dropout_alert(self, trip: Trip, alert: dict | None) -> None:\n        if alert is not None:\n            alert[\"going_line\"] = f\"{trip.places_taken()} of {trip.places}\"\n            alert[\"waiting_line\"] = str(len(trip.waiting))\n            self.notices.append(Notice(tell.DROPOUT_ALERT, None, trip.id, alert, to_contacts=True))\n\n    def _dropout_details"
+  },
+  {
+   "file": "club/places.py",
+   "old": "            return\n        trip.free_kit_of(member_id)\n",
+   "new": "            return\n        self._send_dropout_alert(trip, self._dropout_details(trip, Booking(member_id)))\n        trip.free_kit_of(member_id)\n"
+  }
+ ]
+}

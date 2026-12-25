@@ -174,6 +174,7 @@ def proof2(kind, first, last, tree, budget="8"):
     author_inputs(work, tree)
     kit(work)
     b.copy(HERE / "big2_prove.py", work / "kit/big2/prove.py")
+    b.copy(tree.parent, work / "kit/big2/trees")   # the reference as it stood after each ticket, fixes applied
     (work / "kit/big2" / kind).mkdir()
     p.session(work, f"{kind}-{first:02d}", prompt, "opus", budget)
     for f in sorted((work / "kit/big2" / kind).glob("*.json")):
