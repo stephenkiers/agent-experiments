@@ -1,0 +1,52 @@
+{
+ "note": "The export has flat tables: bookings, costs, deposits, meals and diets are lists of their own whose rows name the trip or member, and trips are keyed by number. Files laid out the old way still load.",
+ "only": [
+  "T31b",
+  "T32a",
+  "T33a",
+  "T34a",
+  "T35c",
+  "T36a",
+  "T37c",
+  "T38a",
+  "T39c",
+  "T40b",
+  "T41c",
+  "T42c",
+  "T43c",
+  "T44c",
+  "T45c",
+  "T47c",
+  "T49a",
+  "T49c",
+  "T50b",
+  "T51b",
+  "T53c",
+  "T54c",
+  "T55a",
+  "T56a",
+  "T60c"
+ ],
+ "edits": [
+  {
+   "file": "club/office.py",
+   "old": "from .storage import Storage",
+   "new": "from .storage import Storage, lay_out"
+  },
+  {
+   "file": "club/office.py",
+   "old": "return {\"exported_at\": write_time(places.now), **record}",
+   "new": "return lay_out({\"exported_at\": write_time(places.now), **record})"
+  },
+  {
+   "file": "club/storage.py",
+   "old": "def read_export(path: Path)",
+   "new": "def lay_out(record: dict) -> dict:\n    \"\"\"The export file as flat tables: bookings, costs, deposits, meals and diets are lists of their own, each row\n    saying which trip or member it belongs to, and the trips are found by their number.\"\"\"\n    out = {**record, \"trips\": {}, \"bookings\": [], \"costs\": [], \"deposits\": [], \"accounts\": [], \"meals\": [], \"meal_plans\": [],\n           \"diets\": [{\"member_id\": int(k), **diet} for k, diet in record[\"diets\"].items()]}\n    del out[\"ledgers\"]\n    for trip in record[\"trips\"]:\n        trip = dict(trip)\n        for place in (\"going\", \"waiting\"):\n            out[\"bookings\"] += [{\"trip_id\": trip[\"id\"], \"standing\": place, **booking} for booking in trip.pop(place)]\n        out[\"trips\"][str(trip.pop(\"id\"))] = trip\n    for key, ledger in record[\"ledgers\"].items():\n        row = {\"trip_id\": int(key), **ledger}\n        out[\"costs\"] += [{\"trip_id\": int(key), **cost} for cost in row.pop(\"costs\")]\n        out[\"deposits\"] += [{\"trip_id\": int(key), \"member_id\": int(m), **paid} for m, paid in row.pop(\"deposits\").items()]\n        out[\"accounts\"].append(row)\n    for key, plan in record[\"meal_plans\"].items():\n        row = {\"trip_id\": int(key), **plan}\n        out[\"meals\"] += [{\"trip_id\": int(key), **meal} for meal in row.pop(\"meals\")]\n        out[\"meal_plans\"].append(row)\n    return out\n\n\ndef take_in(data: dict) -> dict:\n    \"\"\"The tables put together again; a file made before them is as it should be.\"\"\"\n    if \"bookings\" not in data:\n        return data\n\n    def rows(table: str, trip_id: int) -> list:\n        return [{k: v for k, v in row.items() if k != \"trip_id\"} for row in data[table] if row[\"trip_id\"] == trip_id]\n\n    def without(row: dict, key: str) -> dict:\n        return {k: v for k, v in row.items() if k != key}\n\n    out = dict(data)\n    out[\"trips\"] = [{\"id\": int(key), **trip, **{place: [without(row, \"standing\") for row in rows(\"bookings\", int(key))\n                                                         if row[\"standing\"] == place] for place in (\"going\", \"waiting\")}}\n                    for key, trip in data[\"trips\"].items()]\n    out[\"ledgers\"] = {str(row[\"trip_id\"]): {**without(row, \"trip_id\"), \"costs\": rows(\"costs\", row[\"trip_id\"]), \"deposits\": {\n        str(paid[\"member_id\"]): without(paid, \"member_id\") for paid in rows(\"deposits\", row[\"trip_id\"])}}\n        for row in data[\"accounts\"]}\n    out[\"meal_plans\"] = {str(row[\"trip_id\"]): {**without(row, \"trip_id\"), \"meals\": rows(\"meals\", row[\"trip_id\"])}\n                         for row in data[\"meal_plans\"]}\n    out[\"diets\"] = {str(row[\"member_id\"]): without(row, \"member_id\") for row in data[\"diets\"]}\n    return out\n\n\ndef read_export(path: Path)"
+  },
+  {
+   "file": "club/storage.py",
+   "old": "if not isinstance(data, dict) or not isinstance(data.get(\"members\"), list):\n            raise ValueError(\"no member list\")\n        return ClubRecord.from_dict(data)",
+   "new": "if not isinstance(data, dict) or not any(isinstance(data.get(key), list) for key in (\"members\", \"people\")):\n            raise ValueError(\"no member list\")\n        return ClubRecord.from_dict(take_in(data))"
+  }
+ ]
+}
