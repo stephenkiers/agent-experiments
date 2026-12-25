@@ -1,0 +1,1029 @@
+"""The club office: the one door every request and every tick of the clock goes through.
+
+Each piece of work happens under one lock: read the clock, apply the club's rules, do anything
+that has fallen due, save to disk, and only then post the mail. The web layer calls these methods
+and never touches the records itself.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time as wall_clock
+from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import replace
+import re
+from datetime import date, datetime, timedelta, timezone, tzinfo
+from typing import Callable, Iterator
+
+from . import accounts
+from . import checks
+from . import meal_input
+from . import notices as tell
+from .access import AccessRecord, Doorkeeper
+from .cabin_records import Hut
+from .cabins import settle_all
+from .forgetting import FORMER_ADDRESS, forget, refusal_for
+from .headcount import read_cancel_if_short, read_decide_by, read_needs_at_least
+from .deposits import read_deposit, read_deposit_by
+from .duties import read_duties, replace_duties
+from .kit import read_kit, replace_kit
+from .ledger import Ledger
+from .budget import TripBudget
+from .clock import Clock, write_time
+from .meal_records import TripMeals
+from .merging import merge_members
+from .membership import active_organiser, add_member, change_details, same_address
+from .notices import Notice
+from .places import TripPlaces
+from .questions import read_answers_by, read_questions, replace_questions
+from .post import Post
+from .records import ClubRecord, Member, Trip, TripMessage
+from .register import register_counts
+from .refusals import Refusal, bad_request, not_found, organisers_only
+from .settings import ClubSettings, ServerSettings
+from .settling import load_rules
+from .storage import Storage
+from .timed_work import do_what_is_due
+from .walks import read_needs_trips, read_needs_trips_grade, walks_missing
+from .trip_days import read_days
+from .views import history_entry, my_trip, trip_in_full, trip_summary
+
+
+
+def _days_on(day: str | None, days: int) -> str | None:
+    """A YYYY-MM-DD day moved on by some days; None stays None."""
+    if day is None or days == 0:
+        return day
+    try:
+        return (date.fromisoformat(day) + timedelta(days=days)).isoformat()
+    except OverflowError:
+        raise bad_request("The repeats run past the last day the club can keep.", "repeat_bad")
+
+
+def _same_clock_time(start: datetime, days: int, zone: tzinfo) -> datetime:
+    """The start moved on by whole days of the club's calendar, at the same clock time there."""
+    if days == 0:
+        return start
+    local = start.astimezone(zone).replace(tzinfo=None)
+    try:
+        moved = local + timedelta(days=days)
+        return moved.replace(tzinfo=zone).astimezone(timezone.utc)
+    except OverflowError:
+        raise bad_request("The repeats run past the last day the club can keep.", "repeat_bad")
+
+
+class Caller:
+    """Who a request says it comes from: a session, or an address header."""
+
+    def __init__(self, bearer: str | None, header_email: str | None):
+        self.bearer = bearer
+        self.header_email = header_email
+
+
+def _refuse_too_many_kept(kept: int, total: int) -> None:
+    if kept > total:
+        raise bad_request("More places cannot be kept back than the trip has.", "places_kept_too_many")
+
+
+def _own_details(member: Member) -> dict:
+    return {"id": member.id, "name": member.name, "email": member.email, "phone": member.phone,
+            "organiser": member.organiser, "timezone": member.timezone, "known_as": member.known_as,
+            "emergency": dict(member.emergency) if member.emergency else None}
+
+
+def _standing_words(reply: dict) -> str:
+    if reply.get("status") == "going":
+        return "You are going."
+    return f"You are on the waiting list, number {reply.get('position')}."
+
+
+class ClubOffice:
+    def __init__(self, record: ClubRecord, access: AccessRecord, settings: ClubSettings,
+                 server: ServerSettings, storage: Storage, post: Post, clock: Clock):
+        self.record = record
+        self.access = access
+        self.settings = settings
+        self.server = server
+        self.storage = storage
+        self.post = post
+        self.clock = clock
+        self.rules = load_rules(server)
+        self._lock = threading.Lock()
+        self._last_saved = wall_clock.monotonic()
+        self._unsaved = False
+
+    # ----- one piece of work ---------------------------------------------------------------------
+
+    @contextmanager
+    def _work(self) -> Iterator[TripPlaces]:
+        with self._lock:
+            before = self._snapshot()
+            places = TripPlaces(self.record, self.settings, self.clock.now(), [])
+            do_what_is_due(places)  # the request sees the club as it stands now
+            try:
+                yield places
+            except Refusal:
+                self._finish(places, before)  # a refusal changes nothing, but due work still counts
+                raise
+            do_what_is_due(places)  # and whatever it set in motion happens at once
+            places.notices.extend(settle_all(self.record, self.settings, places.now))  # cabins
+            self._finish(places, before)
+
+    def _finish(self, places: TripPlaces, before: str) -> None:
+        """Save, then post: a mail is never sent for a change that was not kept."""
+        letters = self.post.write_letters(self.record, places.notices, places.now)
+        if letters or self._snapshot() != before:
+            self._save()
+        if letters:
+            failures_before = len(self.record.mail_failures)
+            self.post.send_all(self.record, letters, places.now)
+            if len(self.record.mail_failures) != failures_before:
+                self._save()
+
+    def _snapshot(self) -> str:
+        return json.dumps([self.record.to_dict(), self.access.to_dict()], sort_keys=True)
+
+    def _save(self) -> None:
+        self.storage.save(self.record, self.access)
+
+    def save_now(self) -> None:
+        with self._lock:
+            self.storage.save(self.record, self.access)
+
+    def tick(self) -> None:
+        """Called by the clock watcher a few times a second."""
+        with self._work():
+            pass
+        if self._unsaved and wall_clock.monotonic() - self._last_saved >= LAZY_SAVE_SECONDS:
+            self._unsaved = False
+            self._last_saved = wall_clock.monotonic()
+            self.save_now()
+
+    # ----- logging in ------------------------------------------------------------------------------
+
+    def ask_for_link(self, body: dict) -> dict:
+        with self._work() as places:
+            email = checks.text(body, "email", "email address") or ""
+            return self._doorkeeper(places).ask_for_link(email, places.notices)
+
+    def log_in(self, body: dict) -> dict:
+        with self._work() as places:
+            token = checks.text(body, "token", "login link") or ""
+            return self._doorkeeper(places).log_in(token)
+
+    def _doorkeeper(self, places: TripPlaces) -> Doorkeeper:
+        return Doorkeeper(self.record, self.access, places.now, self.server.header_login)
+
+    def _who(self, places: TripPlaces, caller: Caller) -> Member:
+        return self._doorkeeper(places).who_is_asking(caller.bearer, caller.header_email)
+
+    def _organiser(self, places: TripPlaces, caller: Caller) -> Member:
+        member = self._who(places, caller)
+        if not member.organiser:
+            raise organisers_only()
+        return member
+
+    # ----- members -------------------------------------------------------------------------------
+
+    def add_member(self, caller: Caller, body: dict) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            member = add_member(
+                self.record,
+                email=checks.text(body, "email", "email address") or "",
+                name=checks.text(body, "name", "name") or "",
+                phone=checks.text(body, "phone", "phone number", required=False) or "",
+                organiser=checks.yes_or_no(body, "organiser", "organiser choice"),
+                timezone=checks.time_zone(body, "timezone"),
+                known_as=checks.known_as(body) if "known_as" in body else None,
+            )
+            self._log(places, organiser, "added a member", member=member)
+            return {"id": member.id}
+
+    def change_member(self, caller: Caller, member_id: int, body: dict) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            member = self.record.member(member_id)
+            if member is None or not member.active:
+                raise not_found("member")
+            changes = {}
+            if "email" in body:
+                changes["email"] = checks.text(body, "email", "email address") or ""
+            if "name" in body:
+                changes["name"] = checks.text(body, "name", "name") or ""
+            if "phone" in body:
+                changes["phone"] = checks.text(body, "phone", "phone number", required=False) or ""
+            if "timezone" in body:
+                changes["timezone"] = checks.time_zone(body, "timezone")
+            if "known_as" in body:
+                changes["known_as"] = checks.known_as(body)
+            old_address = same_address(member.email)
+            change_details(self.record, member, changes)
+            if same_address(member.email) != old_address:
+                # Links already mailed to the old address must stop working.
+                self.access.links = {token: link for token, link in self.access.links.items()
+                                     if link["member_id"] != member.id}
+            if changes:
+                self._log(places, organiser, "changed a member's details", member=member)
+            return {}
+
+    def remove_member(self, caller: Caller, member_id: int) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            member = self.record.member(member_id)
+            if member is None:
+                raise not_found("member")
+            if member.active:
+                self._log(places, organiser, "removed a member", member=member)
+                member.active = False
+                places.free_places_of_removed_member(member)
+            return {}
+
+    def forget_member(self, caller: Caller, member_id: int) -> dict:
+        """Somebody who has left, and asks to be forgotten: see forgetting.py."""
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            member = self.record.member(member_id)
+            if member is None and member_id not in self.record.merged_away:
+                raise not_found("member")
+            if member is not None and member.active:
+                raise Refusal(409, "They are still a member, so they cannot be forgotten.", "forget_member")
+            if member is not None and member.forgotten or member is None and not self.record.merged_away[member_id]:
+                return {}
+            addresses = [member.email, *member.former_emails] if member else self.record.merged_away[member_id]
+            refusal = refusal_for(self.record, self._budget(places), None if member is None else member_id,
+                                  addresses, self.server.organiser_email)
+            if refusal is not None:
+                raise refusal
+            forget(self.record, self.access, member_id, addresses)
+            self.record.log.append({"at": write_time(places.now), "by": organiser.email,
+                                    "action": "forgot a member", "member": FORMER_ADDRESS, "trip_id": None})
+            return {}
+
+    def merge_member(self, caller: Caller, member_id: int, body: dict) -> dict:
+        """The same person listed twice: `member_id` goes, `into` stays, and keeps all that was the double's."""
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            into = body.get("into")
+            if isinstance(into, bool) or not isinstance(into, int):
+                raise bad_request("Please give the number of the member who stays as `into`.", "into_bad")
+            if into == member_id:
+                raise bad_request("Please give a different member to merge into.", "into_bad")
+            double, stay = self.record.member(member_id), self.record.member(into)
+            if double is None or not double.active or stay is None or not stay.active:
+                raise not_found("member")
+            if double.id == organiser.id:
+                raise Refusal(409, "You cannot merge yourself into someone else.", "merge_self")
+            self._log(places, organiser, "merged a member into another", member=stay)
+            merge_members(places, self.access, double, stay)
+            return {}
+
+    def show_me(self, caller: Caller) -> dict:
+        with self._work() as places:
+            return _own_details(self._who(places, caller))
+
+    def set_emergency(self, caller: Caller, member_id: int | None, body: dict) -> dict:
+        """Set or replace an emergency contact: the caller's own (member_id None), or anyone's by an organiser."""
+        with self._work() as places:
+            member = self._emergency_owner(places, caller, member_id)
+            member.emergency = checks.emergency_contact(body)
+            return {}
+
+    def clear_emergency(self, caller: Caller, member_id: int | None) -> dict:
+        with self._work() as places:
+            self._emergency_owner(places, caller, member_id).emergency = None
+            return {}
+
+    def _emergency_owner(self, places: TripPlaces, caller: Caller, member_id: int | None) -> Member:
+        asker = self._who(places, caller)
+        if member_id is None:
+            return asker
+        if not asker.organiser:
+            raise organisers_only()
+        member = self.record.member(member_id)
+        if member is None or not member.active:
+            raise not_found("member")
+        return member
+
+    def trip_emergency(self, caller: Caller, trip_id: int) -> dict:
+        """Whom to ring for everyone going, for organisers only (not even the trip's leader)."""
+        with self._work() as places:
+            self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            people = []
+            for booking in trip.going:
+                member = self.record.member(booking.member_id)
+                people.append({"member_id": booking.member_id,
+                               "name": member.shown_name if member else "Former member",
+                               "guest_name": booking.guest_name,
+                               "emergency": dict(member.emergency) if member and member.emergency else None})
+            return {"people": people}
+
+    def change_me(self, caller: Caller, body: dict) -> dict:
+        with self._work() as places:
+            member = self._who(places, caller)
+            if "timezone" not in body and "known_as" not in body:
+                raise bad_request("Please give the time zone, or null for none.", "timezone_required")
+            zone = checks.time_zone(body, "timezone") if "timezone" in body else member.timezone
+            known_as = checks.known_as(body) if "known_as" in body else member.known_as
+            member.timezone = zone
+            member.known_as = known_as
+            return _own_details(member)
+
+    # ----- trips: organisers -----------------------------------------------------------------------
+
+    def create_trip(self, caller: Caller, body: dict) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            title = self._title(body, required=True)
+            starts_at = checks.time(body, "starts_at", "start time")
+            total_places = checks.whole_number(body, "places", "number of places")
+            kept = checks.places_kept(body) or 0
+            _refuse_too_many_kept(kept, total_places)
+            every_days, times = self._repeat(body)
+            meeting_point = self._meeting_point(body) or ""
+            grade = checks.grade(body) if "grade" in body else None
+            distance = checks.distance_km(body) if "distance_km" in body else None
+            reserve_limit = self._reserve_limit(body)
+            lasts = read_days(body) if "days" in body else 1
+            kit = read_kit(body) or []
+            duties = read_duties(body) or []
+            answers_by = read_answers_by(body) if "answers_by" in body else None
+            deposit = read_deposit(body) if "deposit" in body else None
+            deposit_by = read_deposit_by(body) if "deposit_by" in body else None
+            needs = read_needs_at_least(body)
+            needs_trips = read_needs_trips(body) if "needs_trips" in body else 0
+            needs_trips_grade = read_needs_trips_grade(body)
+            decide_by = read_decide_by(body)
+            cancel_if_short = read_cancel_if_short(body) if "cancel_if_short" in body else False
+            first_id = self.record.next_trip_id()
+            zone = self.settings.zone
+            trips = []
+            for number in range(times):
+                days = number * every_days
+                trip = Trip(
+                    id=first_id + number,
+                    title=title,
+                    starts_at=_same_clock_time(starts_at, days, zone),
+                    places=total_places,
+                    places_kept=kept,
+                    created_by=organiser.id,
+                    contacts=[organiser.id],
+                    meeting_point=meeting_point,
+                    grade=grade,
+                    distance_km=distance,
+                    reserve_limit=reserve_limit,
+                    days=lasts,
+                    time_set_at=places.now.replace(microsecond=0),
+                    series_id=first_id if times > 1 else None,
+                )
+                trip.kit = [replace(item, taken={}) for item in kit]
+                trip.duties = [replace(duty, done_by=[]) for duty in duties]
+                replace_questions(trip, read_questions(body, trip) or [])
+                trip.answers_by = _days_on(answers_by, days)
+                trip.deposit_pence = deposit
+                trip.deposit_by = _days_on(deposit_by, days)
+                trip.needs_at_least = needs
+                trip.needs_trips = needs_trips
+                trip.needs_trips_grade = needs_trips_grade
+                trip.decide_by = _days_on(decide_by, days)
+                trip.cancel_if_short = cancel_if_short
+                trips.append(trip)
+            for trip in trips:  # nothing is made until every one has been read without a refusal
+                self.record.trips[trip.id] = trip
+                self._log(places, organiser, "created a trip", trip=trip)
+            if "repeat" in body and body["repeat"] is not None:
+                return {"id": first_id, "ids": [trip.id for trip in trips]}
+            return {"id": first_id}
+
+    def _repeat(self, body: dict) -> tuple[int, int]:
+        """(every_days, times) from `repeat`; (0, 1) when there is none."""
+        value = body.get("repeat")
+        if value is None:
+            return 0, 1
+        message = ("Repeat must be like {\"every_days\": 7, \"times\": 4}: every_days a whole number "
+                   "from 1 to 366, times a whole number from 2 to 52.")
+        if not isinstance(value, dict) or set(value) != {"every_days", "times"}:
+            raise bad_request(message, "repeat_bad")
+        every, times = value["every_days"], value["times"]
+        for number, low, high in ((every, 1, 366), (times, 2, 52)):
+            if isinstance(number, bool) or not isinstance(number, int) or not low <= number <= high:
+                raise bad_request(message, "repeat_bad")
+        return every, times
+
+    def copy_trip(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        """A new trip like an earlier one: nobody booked, not cancelled, at a new time.
+
+        Its rooms and meals come too only when `with` asks for them.
+        """
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            source = self._trip(trip_id)
+            starts_at = checks.time(body, "starts_at", "start time")
+            if starts_at <= places.now:
+                raise bad_request("The start time must be in the future.", "starts_at_past")
+            wanted = self._copy_with(body)
+            trip = Trip(
+                id=self.record.next_trip_id(),
+                title=source.title,
+                starts_at=starts_at,
+                places=source.places,
+                created_by=organiser.id,
+                contacts=list(source.contacts),
+                meeting_point=source.meeting_point,
+                grade=source.grade,
+                distance_km=source.distance_km,
+                reserve_limit=source.reserve_limit,
+                days=source.days,
+                time_set_at=places.now.replace(microsecond=0),
+                kit=[replace(item, taken={}) for item in source.kit],
+                duties=[replace(duty, done_by=[]) for duty in source.duties],
+                questions=deepcopy(source.questions),
+                next_question_id=source.next_question_id,
+                deposit_pence=source.deposit_pence,
+                needs_at_least=source.needs_at_least,
+                needs_trips=source.needs_trips,
+                needs_trips_grade=source.needs_trips_grade,
+                cancel_if_short=source.cancel_if_short,
+            )
+            self.record.trips[trip.id] = trip
+            if "rooms" in wanted:
+                self._copy_rooms(source, trip)
+            if "meals" in wanted:
+                self._copy_meals(source, trip)
+            self._log(places, organiser, "copied a trip", trip=trip)
+            return {"id": trip.id}
+
+    def _copy_with(self, body: dict) -> list[str]:
+        """What to copy besides the trip's details; nothing when `with` is left out."""
+        if "with" not in body:
+            return []
+        wanted = body["with"]
+        if not isinstance(wanted, list) or not wanted or any(item not in ("rooms", "meals") for item in wanted):
+            raise bad_request('Say what to copy as a list holding "rooms", "meals" or both.', "with_bad")
+        return wanted
+
+    def _copy_rooms(self, source: Trip, trip: Trip) -> None:
+        """The rooms only: who sleeps where belongs to the trip they were booked on."""
+        if source.hut and source.hut.rooms:
+            trip.hut = Hut(rooms=[replace(room) for room in source.hut.rooms])
+
+    def _copy_meals(self, source: Trip, trip: Trip) -> None:
+        """The menu only: no day, cook, shopper, skips or shopping. Ids count afresh on each trip."""
+        plan = self.record.meal_plans.get(source.id)
+        if not plan or not plan.meals:
+            return
+        # In the order the source lists them (by day), as the copies have no day to sort by.
+        menu = sorted(plan.meals, key=lambda meal: (meal.date is None, meal.date or ""))
+        meals = [replace(meal, id=number, ingredients=deepcopy(meal.ingredients), variants=deepcopy(meal.variants),
+                         cook=None, shopper=None, skipped=[], date=None)
+                 for number, meal in enumerate(menu, start=1)]
+        self.record.meal_plans[trip.id] = TripMeals(meals, next_id=len(meals) + 1)
+
+    def change_trip(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            title = self._title(body, required=False)
+            starts_at = checks.time(body, "starts_at", "start time", required=False)
+            new_places = checks.whole_number(body, "places", "number of places", required=False)
+            new_kept = checks.places_kept(body)
+            _refuse_too_many_kept(trip.places_kept if new_kept is None else new_kept,
+                                  trip.places if new_places is None else new_places)
+            contacts = self._contacts(body)
+            meeting_point = self._meeting_point(body)
+            reserve_limit = self._reserve_limit(body)
+            days = read_days(body) if "days" in body else trip.days
+            grade = checks.grade(body) if "grade" in body else trip.grade
+            distance = checks.distance_km(body) if "distance_km" in body else trip.distance_km
+            questions = read_questions(body, trip)
+            answers_by = read_answers_by(body) if "answers_by" in body else trip.answers_by
+            deposit = read_deposit(body) if "deposit" in body else trip.deposit_pence
+            deposit_by = read_deposit_by(body) if "deposit_by" in body else trip.deposit_by
+            needs = read_needs_at_least(body) if "needs_at_least" in body else trip.needs_at_least
+            needs_trips = read_needs_trips(body) if "needs_trips" in body else trip.needs_trips
+            needs_trips_grade = (read_needs_trips_grade(body) if "needs_trips_grade" in body
+                                 else trip.needs_trips_grade)
+            decide_by = read_decide_by(body) if "decide_by" in body else trip.decide_by
+            cancel_if_short = read_cancel_if_short(body) if "cancel_if_short" in body else trip.cancel_if_short
+            kit = read_kit(body)
+            duties = read_duties(body)
+            if kit is not None:
+                replace_kit(trip, kit)  # refuses before anything below changes
+            if duties is not None:
+                replace_duties(trip, duties, places.notices)
+            details_changed = (title is not None and title != trip.title) or (
+                starts_at is not None and starts_at != trip.starts_at)
+            if starts_at is not None and starts_at != trip.starts_at:
+                trip.time_set_at = places.now.replace(microsecond=0)
+                for car in trip.cars:
+                    car.leaves_at += starts_at - trip.starts_at
+            trip.title = title if title is not None else trip.title
+            trip.starts_at = starts_at or trip.starts_at
+            trip.contacts = contacts if contacts is not None else trip.contacts
+            trip.meeting_point = meeting_point if meeting_point is not None else trip.meeting_point
+            trip.grade = grade
+            trip.days = days
+            trip.distance_km = distance
+            if questions is not None:
+                replace_questions(trip, questions)
+            trip.answers_by = answers_by
+            trip.deposit_pence = deposit
+            if deposit_by != trip.deposit_by:  # another day starts afresh
+                trip.deposit_told = []
+            trip.deposit_by = deposit_by
+            trip.needs_at_least = needs
+            trip.needs_trips = needs_trips
+            trip.needs_trips_grade = needs_trips_grade
+            if decide_by != trip.decide_by:  # another day starts afresh
+                trip.headcount_decided = False
+            trip.decide_by = decide_by
+            trip.cancel_if_short = cancel_if_short
+            if "reserve_limit" in body:  # null takes the limit away; people already waiting stay
+                trip.reserve_limit = reserve_limit
+            if details_changed:
+                self._tell_everyone_booked(places, trip, tell.CHANGED)
+            if new_kept is not None:
+                trip.places_kept = new_kept
+            if new_places is not None:
+                places.change_places(trip, new_places)
+            places.fill_free_places(trip)
+            self._log(places, organiser, "changed a trip", trip=trip)
+            return {}
+
+    def cancel_trip(self, caller: Caller, trip_id: int, body: dict | None = None) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            rest = False
+            if body and "series" in body:
+                if body["series"] != "rest":
+                    raise bad_request('The series can only be "rest", to cancel this trip and the later ones.',
+                                      "series_bad")
+                rest = True
+            doomed = [trip]
+            if rest and trip.series_id is not None:
+                mark = (trip.starts_at, trip.id)
+                later = [other for other in self.record.trips.values()
+                         if other.series_id == trip.series_id and (other.starts_at, other.id) > mark
+                         and not other.has_started(places.now)]
+                doomed += sorted(later, key=lambda other: (other.starts_at, other.id))
+            for one in doomed:
+                if not one.cancelled:
+                    places.cancel(one)
+                    self._log(places, organiser, "cancelled a trip", trip=one)
+            return {}
+
+    def restore_trip(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            if trip.cancelled:
+                places.restore(trip)
+                self._log(places, organiser, "restored a trip", trip=trip)
+            return {}
+
+    def waiting_list(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            rows = []
+            for booking in trip.waiting:
+                member = self.record.members[booking.member_id]
+                rows.append({"member_id": member.id, "name": member.name_seen_by(organiser),
+                             "guest_name": booking.guest_name,
+                             "since": write_time(booking.since) if booking.since else None,
+                             "offered": places.may_accept(trip, member.id)})
+            return {"waiting": rows}
+
+    def put_waiting_in_order(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            wanted = body.get("member_ids", checks.MISSING)
+            if (not isinstance(wanted, list)
+                    or any(isinstance(item, bool) or not isinstance(item, int) for item in wanted)):
+                raise bad_request("Please give member_ids as a list of member numbers.", "member_ids_bad")
+            places.put_in_order(trip, wanted)
+            self._log(places, organiser, "put a trip's waiting list in order", trip=trip)
+            return {}
+
+    def _title(self, body: dict, required: bool) -> str | None:
+        title = checks.text(body, "title", "trip title", required)
+        if title is not None and not title:
+            raise bad_request("Please give the trip a title.", "title_required")
+        return title
+
+    def _meeting_point(self, body: dict) -> str | None:
+        return checks.one_line(body, "meeting_point", "meeting point", 200)
+
+    def _reserve_limit(self, body: dict) -> int | None:
+        return checks.whole_number(body, "reserve_limit", "waiting list limit", required=False)
+
+    def _contacts(self, body: dict) -> list[int] | None:
+        contacts = checks.member_ids(body, "contacts", "trip contacts")
+        if contacts is None:
+            return None
+        if any(active_organiser(self.record, member_id) is None for member_id in contacts):
+            raise bad_request("Each trip contact must be one of the club's organisers.", "contact_not_organiser")
+        return contacts
+
+    def _tell_everyone_booked(self, places: TripPlaces, trip: Trip, kind: str) -> None:
+        for booking in trip.going + trip.waiting:
+            places.notices.append(Notice(kind, booking.member_id, trip.id))
+
+    # ----- trips: anyone logged in ----------------------------------------------------------------
+
+    def list_trips(self, caller: Caller, include_past: bool, grades: list[str] | None = None,
+                   series: list[str] | None = None, for_me: bool = False) -> dict:
+        with self._work() as places:
+            viewer = self._who(places, caller)
+            if grades is not None and (len(grades) != 1 or grades[0] not in checks.GRADES):
+                raise bad_request("The grade must be easy, moderate or hard.", "grade_bad")
+            series_id = None
+            if series is not None:
+                if len(series) != 1 or not re.fullmatch(r"[0-9]+", series[0]):
+                    raise bad_request("The series must be the number of a trip.", "series_bad")
+                series_id = int(series[0])
+            trips = [trip for trip in self.record.trips.values()
+                     if (include_past or not trip.has_started(places.now))
+                     and (grades is None or trip.grade in grades)
+                     and (series_id is None or trip.series_id == series_id)
+                     and not (for_me and trip.booking_of(viewer.id) is None
+                              and walks_missing(self.record, trip, viewer.id, places.now) > 0)]
+            trips.sort(key=lambda trip: (trip.starts_at, trip.id))
+            return {"trips": [trip_summary(trip, viewer, places) for trip in trips]}
+
+    def my_trips(self, caller: Caller, wanted_date: Callable[[], date | None]) -> dict:
+        with self._work() as places:
+            viewer = self._who(places, caller)
+            day = wanted_date()  # read after `_who`, so that nobody is told to log in first
+            trips = [trip for trip in self.record.trips.values()
+                     if trip.is_open(places.now) and trip.booking_of(viewer.id)]
+            trips.sort(key=lambda trip: (trip.starts_at, trip.id))
+            entries = [my_trip(trip, viewer, places) for trip in trips]
+            if day is not None:
+                entries = [entry for entry in entries if entry["date"] <= day.isoformat() <= entry["last_day"]]
+            return {"trips": entries}
+
+    def my_history(self, caller: Caller, wanted_year: Callable[[], str | None]) -> dict:
+        with self._work() as places:
+            viewer = self._who(places, caller)
+            year = wanted_year()  # read after `_who`, so that nobody is told to log in first
+            return self._history(places, viewer, viewer, year)
+
+    def member_history(self, caller: Caller, member_id: int, wanted_year: Callable[[], str | None]) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            member = self.record.member(member_id)
+            if member is None or not member.active:
+                raise not_found("member")
+            year = wanted_year()
+            return self._history(places, member, organiser, year)
+
+    def _history(self, places: TripPlaces, member: Member, reader: Member, year: str | None) -> dict:
+        """The trips that had started, uncancelled, with the member going; latest first."""
+        trips = [trip for trip in self.record.trips.values()
+                 if not trip.cancelled and trip.has_started(places.now) and trip.is_going(member.id)]
+        trips.sort(key=lambda trip: (trip.starts_at, trip.id), reverse=True)
+        entries = [history_entry(trip, member, reader, places) for trip in trips]
+        if year is not None:
+            entries = [entry for entry in entries if entry["date"][:4] == year]
+        counted = [entry for entry in entries if entry["present"] is not False]
+        total = round(sum(entry["distance_km"] or 0 for entry in counted), 1)
+        return {"trips": entries, "count": len(counted), "distance_km": total or 0}
+
+    def show_trip(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            viewer = self._who(places, caller)
+            trip = self._trip(trip_id)
+            return trip_in_full(trip, viewer, places)
+
+    def trip_sheet(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            reader = self._who(places, caller)
+            if reader.organiser:
+                trip = self._trip(trip_id)
+            else:  # the trip's leader may read it too
+                trip = self.record.trips.get(trip_id)
+                if trip is None or trip.leader_id != reader.id:
+                    raise organisers_only()
+            return {"text": self.post.trip_sheet_text(self.record, trip, reader)}
+
+    def joining_note(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            reader = self._who(places, caller)
+            trip = self._trip(trip_id)
+            if not trip.is_going(reader.id):
+                raise Refusal(403, "Only someone going on this trip has a joining note for it.", "not_on_trip")
+            return {"text": self.post.joining_note_text(self.record, trip, reader)}
+
+    def name_leader(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            wanted = body.get("member_id", checks.MISSING)
+            if wanted is checks.MISSING or (wanted is not None and (isinstance(wanted, bool) or not isinstance(wanted, int))):
+                raise bad_request("Please give the leader's member number, or null for no leader.", "member_id_bad")
+            if not trip.is_open(places.now):
+                raise Refusal(409, "This trip is cancelled or has started, so its leader cannot change.", "trip_closed")
+            if wanted is not None and not trip.is_going(wanted):
+                raise Refusal(409, "The leader must be someone going on the trip.", "leader_not_going")
+            if wanted == trip.leader_id:
+                return {}
+            before = self.record.member(trip.leader_id) if trip.leader_id is not None else None
+            trip.leader_id = wanted
+            if wanted is None:
+                self._log(places, organiser, "cleared a trip's leader", member=before, trip=trip)
+            else:
+                leader = self.record.member(wanted)
+                if wanted != organiser.id:
+                    places.notices.append(Notice(tell.LEADER_NAMED, wanted, trip.id))
+                self._log(places, organiser, "named a trip's leader", member=leader, trip=trip)
+            return {}
+
+    # ----- messages to the people on a trip -----------------------------------------------------------
+
+    MESSAGE_TARGETS = ("going", "waiting", "everyone")
+    MESSAGE_LONGEST = 2000
+
+    def send_message(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            sender = self._who(places, caller)
+            trip = self._trip(trip_id)
+            leads = trip.leader_id == sender.id and trip.is_going(sender.id)
+            if not (sender.organiser or leads):
+                raise Refusal(403, "Only an organiser or the trip's leader can write to the trip.", "message_not_allowed")
+            text = checks.text(body, "text", "message")
+            if not text or len(text) > self.MESSAGE_LONGEST:
+                raise bad_request(f"The message must be 1 to {self.MESSAGE_LONGEST} characters.", "text_bad")
+            target = body.get("to", "going") if "to" in body else "going"
+            if target not in self.MESSAGE_TARGETS or not isinstance(target, str):
+                raise bad_request("Say who the message is for: going, waiting or everyone.", "to_bad")
+            if not sender.organiser and target != "going":
+                raise Refusal(403, "The leader can only write to those going.", "message_not_allowed")
+            message = TripMessage(max((m.id for m in trip.messages), default=0) + 1,
+                                  places.now.replace(microsecond=0), sender.id, target, text)
+            trip.messages.append(message)
+            readers = (trip.going if target in ("going", "everyone") else []) + (
+                trip.waiting if target in ("waiting", "everyone") else [])
+            for booking in readers:
+                member = self.record.member(booking.member_id)
+                if member is not None and member.active and member.id != sender.id:
+                    places.notices.append(Notice(tell.MESSAGE, member.id, trip.id,
+                                                 {"text": text, "sender_id": sender.id}, by=sender.id))
+            return {"id": message.id}
+
+    def read_messages(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            reader = self._who(places, caller)
+            trip = self._trip(trip_id)
+            if reader.organiser:
+                seen = ("going", "waiting", "everyone")
+            elif trip.is_going(reader.id):
+                seen = ("going", "everyone")
+            elif trip.waiting_position(reader.id) is not None:
+                seen = ("waiting", "everyone")
+            else:
+                raise Refusal(403, "Only an organiser or someone booked on the trip can read its messages.",
+                              "messages_not_allowed")
+            out = []
+            for message in sorted(trip.messages, key=lambda m: (m.at, m.id)):
+                if message.to in seen:
+                    sender = self.record.member(message.from_id)
+                    out.append({"id": message.id, "at": write_time(message.at),
+                                "from_name": sender.name_seen_by(reader) if sender else "Former member",
+                                "to": message.to, "text": message.text})
+            return {"messages": out}
+
+    def sign_up(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            asker = self._who(places, caller)
+            member, for_someone_else = self._member_acted_for(asker, body)
+            guest_name = checks.text(body, "guest_name", "guest's name", required=False) or None
+            guest_diet = guest_allergies = None  # left out or null: as it was
+            if body.get("guest_diet") is not None:
+                guest_diet = meal_input.diet(body, "guest_diet", self.settings.meals)
+            if body.get("guest_allergies") is not None:
+                guest_allergies = meal_input.words(body["guest_allergies"], "guest's allergies")
+            bed = body.get("bed")
+            if bed is not None and not isinstance(bed, bool):
+                raise bad_request("Bed must be true or false.", "bed_bad")
+            use_kept = False
+            if "use_kept" in body:
+                if not asker.organiser:
+                    raise organisers_only()
+                use_kept = body["use_kept"]
+                if not isinstance(use_kept, bool):
+                    raise bad_request("Use kept must be true or false.", "use_kept_bad")
+            trip = self._trip(trip_id)
+            reply = places.sign_up(trip, member, guest_name, for_someone_else, guest_diet, guest_allergies, bed,
+                                   use_kept, asker.organiser)
+            if for_someone_else:
+                self._log(places, asker, "signed up a member", member=member, trip=trip)
+            return reply
+
+    def drop_out(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            asker = self._who(places, caller)
+            member, for_someone_else = self._member_acted_for(asker, body)
+            trip = self._trip(trip_id)
+            booking = trip.booking_of(member.id)
+            ahead = [b.member_id for b in trip.going[:trip.going.index(booking)]] if booking in trip.going else []
+            late = trip.is_going(member.id) and places.in_late_window(trip)
+            heads = booking.seats if booking else 1
+            reply = places.drop_out(trip, member, for_someone_else)
+            if late:
+                self._budget(places).note_late_drop(trip, member.id, heads, ahead)
+            if for_someone_else:
+                self._log(places, asker, "dropped out a member", member=member, trip=trip)
+            return reply
+
+    def transfer(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        """Change a booking from one trip to another, in one go."""
+        with self._work() as places:
+            asker = self._who(places, caller)
+            member, for_someone_else = self._member_acted_for(asker, body)
+            to = body.get("to")
+            if isinstance(to, bool) or not isinstance(to, int):
+                raise bad_request("Please give the number of the trip to change to as `to`.", "to_bad")
+            trip = self._trip(trip_id)
+            if to == trip.id:
+                raise bad_request("Please give a different trip to change to.", "to_bad")
+            other = self._trip(to)
+            booking = trip.booking_of(member.id)
+            ahead = [b.member_id for b in trip.going[:trip.going.index(booking)]] if booking in trip.going else []
+            late = trip.is_going(member.id) and places.in_late_window(trip)
+            heads = booking.seats if booking else 1
+            reply = places.transfer(trip, other, member, for_someone_else, asker.organiser)
+            if late:
+                self._budget(places).note_late_drop(trip, member.id, heads, ahead)
+            self._carry_deposit(trip, other, member.id)
+            if for_someone_else:
+                places.notices.append(Notice(tell.TRANSFERRED, member.id, trip.id,
+                                             {"other_title": other.title, "other_time": other.starts_at,
+                                              "standing": _standing_words(reply)}))
+                self._log(places, asker, "changed a member to another trip", member=member, trip=trip)
+            return reply
+
+    def _carry_deposit(self, trip: Trip, other: Trip, member_id: int) -> None:
+        """A deposit recorded on the old trip goes to the new one, unless one is there already."""
+        here = self.record.ledgers.get(trip.id)
+        if here is None or member_id not in here.deposits:
+            return
+        there = self.record.ledgers.get(other.id)
+        if there is None:
+            there = Ledger()
+        if here.settled is not None or there.settled is not None or member_id in there.deposits:
+            return
+        there.deposits[member_id] = here.deposits.pop(member_id)
+        self.record.ledgers[other.id] = there
+
+    def accept(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            member = self._who(places, caller)
+            return places.accept(self._trip(trip_id), member)
+
+    def _member_acted_for(self, asker: Member, body: dict) -> tuple[Member, bool]:
+        """an organiser may act for a member; anyone else only for themselves."""
+        member_id = body.get("member_id")
+        if member_id is None or member_id == asker.id:
+            return asker, False
+        if isinstance(member_id, bool) or not isinstance(member_id, int):
+            raise bad_request("The member must be given by their member number.", "member_id_bad")
+        if not asker.organiser:
+            raise Refusal(403, "You can only sign yourself up or drop yourself out.", "not_your_booking")
+        member = self.record.member(member_id)
+        if member is None or not member.active:
+            raise not_found("member")
+        return member, True
+
+    def _trip(self, trip_id: int) -> Trip:
+        trip = self.record.trips.get(trip_id)
+        if trip is None:
+            raise not_found("trip")
+        return trip
+
+    # ----- for organisers: the record --------------------------------------------------------------
+
+    def export(self, caller: Caller) -> dict:
+        with self._work() as places:
+            self._organiser(places, caller)
+            record = self.record.to_dict()
+            return {"exported_at": write_time(places.now), **record}
+
+    def stats(self, caller: Caller) -> dict:
+        """A few numbers for the committee; upcoming means not started and not cancelled."""
+        with self._work() as places:
+            self._organiser(places, caller)
+            upcoming = [trip for trip in self.record.trips.values() if trip.is_open(places.now)]
+            return {
+                "members": sum(member.active for member in self.record.members.values()),
+                "upcoming_trips": len(upcoming),
+                "places": sum(trip.places for trip in upcoming),
+                "places_taken": sum(trip.places_taken() for trip in upcoming),
+                "waiting": sum(len(trip.waiting) for trip in upcoming),
+                "no_shows": sum(register_counts(trip)[1] for trip in self.record.trips.values()
+                                if trip.has_started(places.now) and not trip.cancelled),
+            }
+
+    def rates(self, caller: Caller) -> dict:
+        """The club's exchange rates, for anyone logged in."""
+        with self._work() as places:
+            self._who(places, caller)
+            return {"rates": dict(self.settings.exchange_rates)}
+
+    def read_log(self, caller: Caller) -> dict:
+        with self._work() as places:
+            self._organiser(places, caller)
+            return {"log": list(self.record.log)}
+
+    def mail_failures(self, caller: Caller) -> dict:
+        with self._work() as places:
+            self._organiser(places, caller)
+            return {"failures": list(self.record.mail_failures)}
+
+    def _log(self, places: TripPlaces, by: Member, action: str, member: Member | None = None,
+             trip: Trip | None = None) -> None:
+        """what an organiser did, to whom and when."""
+        self.record.log.append({
+            "at": write_time(places.now),
+            "by": by.email,
+            "action": action,
+            "member": member.email if member else None,
+            "trip_id": trip.id if trip else None,
+        })
+
+    # ----- shared costs of a trip (see budget.py) ---------------------------------------------------
+
+    def _budget(self, places: TripPlaces) -> TripBudget:
+        return TripBudget(self.record, self.rules, places)
+
+    def add_cost(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            by = self._who(places, caller)
+            return self._budget(places).add_cost(self._trip(trip_id), by, body)
+
+    def change_cost(self, caller: Caller, trip_id: int, cost_id: int, body: dict) -> dict:
+        with self._work() as places:
+            by = self._who(places, caller)
+            return self._budget(places).change_cost(self._trip(trip_id), by, cost_id, body)
+
+    def delete_cost(self, caller: Caller, trip_id: int, cost_id: int) -> dict:
+        with self._work() as places:
+            by = self._who(places, caller)
+            return self._budget(places).delete_cost(self._trip(trip_id), by, cost_id)
+
+    def list_costs(self, caller: Caller, trip_id: int, query: dict) -> dict:
+        with self._work() as places:
+            viewer = self._who(places, caller)
+            return self._budget(places).list_costs(self._trip(trip_id), viewer, query.get("category"))
+
+    def read_cost_log(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            self._organiser(places, caller)
+            return self._budget(places).change_record(self._trip(trip_id))
+
+    def settlement(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            viewer = self._who(places, caller)
+            return self._budget(places).settlement(self._trip(trip_id), viewer)
+
+    def mark_paid(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            by = self._who(places, caller)
+            trip = self._trip(trip_id)
+            payer = self._budget(places).mark_paid(trip, by, body)
+            if payer is not None and payer != by.id:
+                self._log(places, by, "marked a payment as paid", member=self.record.member(payer), trip=trip)
+            return {}
+
+    def settle_costs(self, caller: Caller, trip_id: int, body: dict) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            if self._budget(places).settle(trip, body):
+                self._log(places, organiser, "settled the costs of a trip", trip=trip)
+            return {}
+
+    def year_accounts(self, caller: Caller, wanted_year: Callable[[], str | None]) -> dict:
+        with self._work() as places:
+            self._organiser(places, caller)
+            year = wanted_year()  # read after the organiser check, so that members are told 403 first
+            if year is None:
+                year = f"{places.now.astimezone(self.settings.zone).year:04d}"
+            return accounts.year_accounts(self._budget(places), year)
+
+    def my_accounts(self, caller: Caller) -> dict:
+        with self._work() as places:
+            return accounts.my_accounts(self._budget(places), self._who(places, caller))
+
+    def reopen_costs(self, caller: Caller, trip_id: int) -> dict:
+        with self._work() as places:
+            organiser = self._organiser(places, caller)
+            trip = self._trip(trip_id)
+            if self._budget(places).reopen(trip):
+                self._log(places, organiser, "reopened the costs of a trip", trip=trip)
+            return {}

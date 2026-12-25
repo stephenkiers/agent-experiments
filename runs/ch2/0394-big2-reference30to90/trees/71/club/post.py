@@ -1,0 +1,257 @@
+"""The post: turns notices into plain-text mail and delivers it.
+
+Delivery is swappable: by default each mail is one JSON file in `DATA_DIR/outbox/`; with
+`MAIL_SENDER` set, that module's `send(message)` gets every mail instead. A mail that cannot be
+sent never fails the action: it is kept in the club's list of failed mail.
+"""
+
+from __future__ import annotations
+
+import importlib
+import itertools
+import json
+import os
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+from . import notices as tell
+from .clock import club_time_text, member_zone, write_time
+from .meal_words import MEAL_KINDS, MENU
+from .membership import (active_organiser, addresses_of, current_address, find_member_by_any_address,
+                         same_address)
+from .notices import Notice
+from .joining_note import note_fields
+from .menu_text import menu_body
+from .privacy import without_contacts
+from .records import ClubRecord, Member, Trip
+from .settings import ClubSettings, StartupProblem
+from .trip_sheet import sheet_fields
+from .wording import Wording
+
+NO_REPLY = "no-reply@club.example"
+ROOM_AND_MEAL_KINDS = (tell.ROOM_TOLD, tell.ROOM_MOVED, *MEAL_KINDS)
+
+
+class OutboxFolder:
+    """Writes each mail as one JSON file; names are unique and sort in the order mail was sent."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        self._counter = itertools.count(1)
+        self._last_stamp = 0
+        self._guard = threading.Lock()
+
+    def send(self, message: dict) -> None:
+        name = self._next_name(message["kind"])
+        os.makedirs(self.folder, exist_ok=True)
+        draft = self.folder / f".{name}.part"
+        with open(draft, "w", encoding="utf-8") as file:
+            json.dump(message, file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(draft, self.folder / name)
+
+    def _next_name(self, kind: str) -> str:
+        with self._guard:
+            self._last_stamp = max(time.time_ns(), self._last_stamp + 1)
+            return f"{self._last_stamp:020d}-{next(self._counter):06d}-{kind}.json"
+
+
+def choose_delivery(data_dir: Path, mail_sender: str | None) -> Callable[[dict], None]:
+    if not mail_sender:
+        return OutboxFolder(data_dir / "outbox").send
+    try:
+        module = importlib.import_module(mail_sender)
+    except Exception:
+        raise StartupProblem(f"The mail sender module {mail_sender} could not be loaded.")
+    if not callable(getattr(module, "send", None)):
+        raise StartupProblem(f"The mail sender module {mail_sender} has no send function.")
+    return module.send
+
+
+class Post:
+    def __init__(self, wording: Wording, settings: ClubSettings, first_organiser: str | None,
+                 deliver: Callable[[dict], None]):
+        self.wording = wording
+        self.settings = settings
+        self.first_organiser = first_organiser
+        self.deliver = deliver
+
+    def write_letters(self, record: ClubRecord, notices: list[Notice], now: datetime) -> list[dict]:
+        letters = []
+        for notice in notices:
+            letters.extend(self._letters_for(record, notice, now))
+        return letters
+
+    def send_all(self, record: ClubRecord, letters: list[dict], now: datetime) -> None:
+        for letter in letters:
+            try:
+                self.deliver(letter)
+            except Exception as problem:
+                record.mail_failures.append({"at": write_time(now), "error": str(problem) or type(problem).__name__,
+                                             "message": letter})
+
+    # ----- composing ----------------------------------------------------------------------------
+
+    def _letters_for(self, record: ClubRecord, notice: Notice, now: datetime) -> list[dict]:
+        trip = record.trips.get(notice.trip_id) if notice.trip_id is not None else None
+        reply_to = self.reply_to(record, trip)
+        if notice.kind == tell.LOGIN:
+            return [self._letter(record, notice.kind, notice.address, reply_to, notice.details)]
+        if notice.kind in tell.NOT_TO_CAUSER and notice.by is not None and notice.by == notice.member_id:
+            return []
+        if notice.to_contacts:
+            return self._letters_to_contacts(record, trip, notice, reply_to)
+        member = record.member(notice.member_id)
+        if member is None or self._kept_from_waiting(trip, notice):
+            return []
+        fields = {"name": member.shown_name, **self._trip_fields(record, trip, notice, member)}
+        if notice.kind == tell.JOINING_NOTE:
+            fields.update(note_fields(record, trip, member, lambda moment: self._time_text(moment, member)))
+        if notice.kind == MENU:
+            fields["menu"] = self.menu_text(record, trip, member, now, notice.details.get("menu_text"))
+        return [self._letter(record, notice.kind, address, reply_to, fields) for address in addresses_of(member)]
+
+    def _letters_to_contacts(self, record: ClubRecord, trip: Trip, notice: Notice,
+                             contacts: list[str]) -> list[dict]:
+        """One mail for each contact, and one for `member_id` if that is someone else."""
+        causer = record.member(notice.by) if notice.kind in tell.NOT_TO_CAUSER else None
+        organisers = self._contacts(record, trip)
+        if not organisers and notice.kind != tell.MESSAGE:
+            causer = None  # no contact left: the club hears of it, whoever made the call
+        # When the only contact (still an organiser) caused it, the club hears of it in their place.
+        sent_on = causer is not None and bool(organisers) and all(o.id == causer.id for o in organisers)
+        if sent_on:
+            contacts = self.reply_to(record, None)
+        # The club contact is an address and not a member: it is mailed once, and only it.
+        is_members = (bool(organisers) and not sent_on) or not self.settings.club_contact
+        addresses = []
+        for address in contacts:
+            addresses.append(address)
+            member = find_member_by_any_address(record, address) if is_members else None
+            if member is not None:
+                addresses.extend(addresses_of(member))
+        if causer is not None:  # nobody is mailed about what they did themselves, and nobody takes their place
+            theirs = {same_address(a) for a in addresses_of(causer)}
+            addresses = [a for a in addresses if same_address(a) not in theirs]
+        extra = record.member(notice.member_id)
+        if extra is not None and extra.active and extra is not causer:
+            present = {same_address(a) for a in addresses}
+            addresses = [a for a in addresses_of(extra) if same_address(a) not in present] + addresses
+        seen: set[str] = set()
+        addresses = [a for a in addresses if not (same_address(a) in seen or seen.add(same_address(a)))]
+        letters = []
+        for address in addresses:
+            reader = find_member_by_any_address(record, address)
+            fields = {"name": reader.shown_name if reader else "", **self._trip_fields(record, trip, notice, reader)}
+            person = record.member(notice.details.get("person_id"))
+            if person is not None:
+                fields["person"] = person.shown_name
+            if notice.kind == tell.TRIP_SHEET:
+                fields.update(sheet_fields(record, trip, self.settings))
+            if sent_on:
+                fields["signed"] = self.settings.club_name
+            letter = self._letter(record, notice.kind, address, contacts, fields)
+            if sent_on and notice.kind in tell.SENT_ON_WITH_LINE:
+                letter["body"] = letter["body"].rstrip("\n") + "\n" + tell.SENT_ON_LINE
+            letters.append(letter)
+        return letters
+
+    def trip_sheet_text(self, record: ClubRecord, trip: Trip, reader: Member) -> str:
+        """The body the trip sheet mail would have now, if sent to this reader."""
+        fields = sheet_fields(record, trip, self.settings, reader)
+        return self._letter(record, tell.TRIP_SHEET, reader.email, [], fields)["body"]
+
+    def menu_text(self, record: ClubRecord, trip: Trip, reader: Member, now: datetime,
+                  text: str | None = None) -> str:
+        """The menu as this reader would be mailed it now, with the organiser's `text` first if given."""
+        return menu_body(record, trip, reader, self.settings, now, lambda moment: self._time_text(moment, reader), text)
+
+    def menu_mail_text(self, record: ClubRecord, trip: Trip, reader: Member, now: datetime) -> str:
+        """The body of the menu mail itself (the wording is the club's own), without any text."""
+        fields = {"name": reader.shown_name, **self._trip_fields(record, trip, Notice(MENU), reader),
+                  "menu": self.menu_text(record, trip, reader, now)}
+        return self._letter(record, MENU, reader.email, [], fields)["body"]
+
+    def joining_note_text(self, record: ClubRecord, trip: Trip, reader: Member) -> str:
+        """The body the joining note would have now, if sent to this reader."""
+        fields = {"name": reader.shown_name, **self._trip_fields(record, trip, Notice(tell.JOINING_NOTE), reader),
+                  **note_fields(record, trip, reader, lambda moment: self._time_text(moment, reader))}
+        return self._letter(record, tell.JOINING_NOTE, reader.email, [], fields)["body"]
+
+    def _kept_from_waiting(self, trip: Trip | None, notice: Notice) -> bool:
+        """Someone only waiting hears nothing of rooms or meals, unless they are a trip contact."""
+        return (notice.kind in ROOM_AND_MEAL_KINDS and trip is not None
+                and trip.waiting_position(notice.member_id) is not None
+                and notice.member_id not in trip.contacts)
+
+    def _letter(self, record: ClubRecord, kind: str, to: str, reply_to: list[str], fields: dict) -> dict:
+        fields = {"club_name": self.settings.club_name, "signed": self.settings.club_name, "name": "",
+                  **fields}
+        fields = without_contacts(fields, record.members.values(), to)
+        subject, body = self.wording.write(kind, fields)
+        if kind == tell.TRIP_SHEET and fields.get("kit_line"):
+            body = body.rstrip("\n") + "\n" + fields["kit_line"]  # last line, whatever the template says
+        if kind == tell.TRIP_SHEET and fields.get("duty_lines"):
+            body = body.rstrip("\n") + "\n" + fields["duty_lines"]  # after the kit, if any
+        if kind == tell.JOINING_NOTE and fields.get("duties_line"):
+            body = body.rstrip("\n") + "\n" + fields["duties_line"]
+        return {"to": to, "subject": subject, "body": body, "kind": kind, "reply_to": reply_to}
+
+    def _time_text(self, moment: datetime, reader: Member | None) -> str:
+        """In the reader's own zone, named, when they have one; otherwise in the club's."""
+        own = reader.timezone if reader else None
+        text = club_time_text(moment, member_zone(own, self.settings.zone))
+        return f"{text} ({own})" if own else text
+
+    def _trip_fields(self, record: ClubRecord, trip: Trip | None, notice: Notice,
+                     reader: Member | None) -> dict:
+        if trip is None:
+            return dict(notice.details)
+        fields = {
+            "trip_title": trip.title,
+            "trip_time": self._time_text(trip.starts_at, reader),
+            "free_places": trip.free_places(),
+            "waiting_count": len(trip.waiting),
+            "signed": self._signature(record, trip, reader),
+            "walk_line": _walk_line(trip),
+        }
+        sender = record.member(notice.details.get("sender_id"))
+        if notice.kind == tell.MESSAGE:
+            fields["sender"] = sender.name_seen_by(reader) if sender else "Former member"
+        rider = record.member(notice.details.get("rider_id"))
+        if notice.kind == tell.CAR_RIDER:
+            fields["rider"] = rider.name_seen_by(reader) if rider else "Former member"
+        for key, value in notice.details.items():
+            fields[key] = self._time_text(value, reader) if isinstance(value, datetime) else value
+        return fields
+
+    def _signature(self, record: ClubRecord, trip: Trip, reader: Member | None) -> str:
+        names = [organiser.name_seen_by(reader) for organiser in self._contacts(record, trip)]
+        return " and ".join(names) if names else self.settings.club_name
+
+    # ----- who replies are sent to -------------------------------------------------------
+
+    def reply_to(self, record: ClubRecord, trip: Trip | None) -> list[str]:
+        if trip is not None:
+            addresses = [organiser.email for organiser in self._contacts(record, trip)]
+            if addresses:
+                return addresses
+        if self.settings.club_contact:
+            return [self.settings.club_contact]
+        return [current_address(record, self.first_organiser)] if self.first_organiser else []
+
+    def _contacts(self, record: ClubRecord, trip: Trip) -> list:
+        found = [active_organiser(record, member_id) for member_id in trip.contacts]
+        return [organiser for organiser in found if organiser]
+
+
+def _walk_line(trip: Trip) -> str:
+    """`Walk: hard, 14.5 km` (with its blank line after), or nothing for a trip with neither."""
+    parts = [trip.grade] if trip.grade else []
+    if trip.distance_km is not None:
+        parts.append(f"{trip.distance_km:g} km")
+    return f"Walk: {', '.join(parts)}\n\n" if parts else ""

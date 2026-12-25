@@ -1,0 +1,91 @@
+"""How a trip looks to whoever asks.
+
+- Everyone sees the trip and their own place (`me`).
+- A member with a place also sees who else is going, as "Mary O.".
+- Organisers see everyone going and waiting, with phone numbers and guests.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from .cabins import room_shown_to
+from .clock import member_zone, write_time
+from .kit import kit_lines
+from .places import GOING, TripPlaces
+from .records import Booking, ClubRecord, Member, Trip
+from .timed_work import reminder_at
+
+
+def trip_summary(trip: Trip, viewer: Member, places: TripPlaces) -> dict:
+    closes = places.signups_close_at(trip, viewer)
+    return {
+        "id": trip.id,
+        "title": trip.title,
+        "starts_at": write_time(trip.starts_at),
+        "meeting_point": trip.meeting_point,
+        "grade": trip.grade,
+        "distance_km": trip.distance_km,
+        "places": trip.places,
+        "places_taken": trip.places_taken(),
+        "reserve_limit": trip.reserve_limit,
+        "cancelled": trip.cancelled,
+        "signup_closes_at": write_time(closes) if closes else None,
+        "contacts": list(trip.contacts),
+        "leader_id": trip.leader_id,
+        "leader_name": _leader_name(places.record, trip, viewer),
+        "me": places.standing(trip, viewer.id),
+        "kit": kit_lines(trip),
+    }
+
+
+def _leader_name(record: ClubRecord, trip: Trip, viewer: Member) -> str | None:
+    if trip.leader_id is None:
+        return None
+    leader = record.member(trip.leader_id)
+    return leader.name_seen_by(viewer) if leader else "Former member"
+
+
+def my_trip(trip: Trip, viewer: Member, places: TripPlaces) -> dict:
+    """One line of "my trips": for a trip the viewer has a booking on."""
+    status = places.standing(trip, viewer.id)["status"]
+    view = {"id": trip.id, "title": trip.title, "starts_at": write_time(trip.starts_at),
+            "date": _start_date(trip, viewer, places).isoformat(), "room": room_shown_to(trip, viewer),
+            "meeting_point": trip.meeting_point, "grade": trip.grade,
+            "distance_km": trip.distance_km, "status": status}
+    if status != GOING:  # an offered place keeps its place in the queue until it is accepted
+        view["position"] = trip.waiting_position(viewer.id)
+    return view
+
+
+def _start_date(trip: Trip, viewer: Member, places: TripPlaces) -> date:
+    """The day the trip starts on the viewer's own calendar (or else the club's)."""
+    try:
+        return trip.starts_at.astimezone(member_zone(viewer.timezone, places.settings.zone)).date()
+    except OverflowError:  # the last hours of year 9999 have no local date further east
+        return trip.starts_at.date()
+
+
+def trip_in_full(trip: Trip, viewer: Member, places: TripPlaces) -> dict:
+    view = trip_summary(trip, viewer, places)
+    record = places.record
+    if viewer.organiser:
+        view["going"] = [{**_organiser_line(record, booking),
+                          "reminder_at": write_time(reminder_at(trip, places, booking.member_id))}
+                         for booking in trip.going]
+        view["waiting"] = [_organiser_line(record, booking) for booking in trip.waiting]
+        return view
+    elif trip.is_going(viewer.id):
+        view["going"] = [{"name": _member(record, booking).short_name} for booking in trip.going]
+    return view
+
+
+def _organiser_line(record: ClubRecord, booking: Booking) -> dict:
+    member = _member(record, booking)
+    return {"member_id": member.id, "name": member.shown_name, "phone": member.phone,
+            "guest_name": booking.guest_name, "guest_diet": booking.guest_diet,
+            "guest_allergies": list(booking.guest_allergies)}
+
+
+def _member(record: ClubRecord, booking: Booking) -> Member:
+    return record.member(booking.member_id) or Member(booking.member_id, "", "Former member", "", False, False)
