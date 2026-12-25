@@ -1,7 +1,7 @@
 # Human intent: how much does the person matter, and what closes the gap?
 
-Status: **draft for the owner to edit, 2026-12-25.** Nothing here is specced, priced or run. The
-owner questions in section 8 are open.
+Status: **draft for the owner to edit, 2026-12-25.** P0 ran as `HI0` (`HI0-RESULTS.md`; owner
+spot-check pending). Section 10 is the execution plan. Nothing after P0 is specced, priced or run.
 
 ## 1. Why this line of work
 
@@ -133,3 +133,39 @@ results are seen without a label saying so.
 - A sealed list holds only what a person can say up front.
 - People who volunteer for this are not a sample of everyone.
 - A shared need people care about in general is not a need they have today.
+
+## 10. Execution plan (added 2026-12-25, after HI0)
+
+HI0 said where to aim. Models picked the owner's choice least often on interfaces and contracts,
+policy and risk, tooling and process, and scope (50 to 57%), and most often on naming, failure
+handling and build-or-reuse (76 to 88%). Question banks below are weighted to the first group.
+Those kinds rest on unchecked items until the owner's spot-check is marked.
+
+Two projects, proposed (owner to confirm):
+
+- **Owner's own:** a to-do tool the owner has built for their household. A real need with real
+  opinions behind it. Private: its answers and builds stay in `private/`.
+- **Shared:** a shared-expense splitter. Familiar to most people, full of forks with no right
+  answer (rounding, who can edit, settling up, currencies, what happens on a dispute), small
+  enough to build in one session. Nothing about it is private.
+
+Steps, each gated on the one before:
+
+| Step | What | Builds | Public |
+|---|---|---|---|
+| 1 | Owner marks the HI0 spot-check | none | totals only |
+| 2 | **First decision test, local.** A bank of about 30 forks for the to-do tool. Models seal guesses under the input ladder; the owner answers and seals. Score agreement | none | totals only |
+| 3 | **Build the test.** Turn the sealed answers into scripted checks. Run the ladder as builds; the owner rates blind | yes | totals only |
+| 4 | **Dry run of the kit, on the owner.** Same thing on the expense splitter, with the "how I work" profile, crossed order and the one-week retest | yes | yes |
+| 5 | Package it as a Claude Code plugin: one command, answers captured, run local, one results file | none | yes |
+| 6 | Pilot with one or two other people. Fix what breaks | theirs | picks and scores |
+| 7 | **Collection.** The upload path and the public call to take part | theirs | picks and scores |
+
+Collection is last on purpose. It does not start until steps 2 to 4 have shown, on the owner,
+that the test separates the rungs of the ladder and that a person can finish it.
+
+Answer capture: the kit calls one "ask and capture" step per question. Typing always works. If
+the Lotl command-line tool is installed, the same step can take a spoken answer through it. That
+tool is being changed now, so the kit talks to it through a small adapter written at step 5, not
+before. How each answer was given (spoken or typed) is recorded. The repo states that the owner
+makes Lotl.
