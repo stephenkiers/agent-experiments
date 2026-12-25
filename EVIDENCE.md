@@ -554,6 +554,16 @@ from `good` over 4,873 calls and 193 mails, and judges 5.67 of 20 against 12.0. 
 Sonnet, not counted) passed 89 of 90; the miss was a rounding rule stated sixteen tickets earlier. Six cells
 price at about $75, one measured. $50.52 of $90. `BIG1` has not been run.
 
+## A 90-ticket backlog with long-range tickets (BIG2)
+
+`CHAPTER-2-RUN-17.md`, `runs/ch2/0391` to `0424`. **The backlog was still too easy for Sonnet on a good tree: stopped at the gate.**
+338 hidden checks (68 of them retention checks on rules stated, reversed or rippled 20 to 60 tickets earlier). The reference of one
+fresh session per ticket itself missed 17 checks, 3 of them retention checks, and needed one repair round; all 338 seeded faults trip
+and the repaired reference passes 329 due checks 5 times. One `one` session at 180,000 per tree, committed and scored after every ticket:
+`good` 307 of 329 (93.3%), 4 of 62 retention checks failed, 15 compactions; `bad` 303 of 329 (92.1%), 7 of 62 retention checks failed, 16 compactions.
+The retention gap (3 more on `bad`) is about the noise line with one build each. $26.39 and $27.60 a probe; $179.41 settled in all.
+`BIG2R` stays held.
+
 ## Review after a weak build (N7)
 
 `N7-RESULTS.md`, `runs/N7/`. Haiku built the sign-up service and three new domains from the full record, three
