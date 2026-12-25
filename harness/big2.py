@@ -286,7 +286,11 @@ def ref_failures(trees, out=None, jobs=10, with_fixes=True):
         for n, f in sorted(names.items()):
             if f.until:
                 m = f.until - 1
-                d = ref.build(trees / f"{m:02d}", tmp / f"{m:02d}") if with_fixes else trees / f"{m:02d}"
+                d = trees / f"{m:02d}"
+                if with_fixes:
+                    d = tmp / f"{m:02d}"
+                    if not d.exists():
+                        ref.build(trees / f"{m:02d}", d)
                 rr = runner.run(d, only={n}, jobs=1)
                 res["until"][n] = {"at": m, "ok": rr["results"][n]["ok"], "why": rr["results"][n]["why"][:300]}
     finally:

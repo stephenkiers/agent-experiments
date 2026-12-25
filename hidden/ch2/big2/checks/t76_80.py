@@ -309,9 +309,6 @@ def t76b_percent_and_refusals(c):
         small = spent(amount)
         h76_no(h76_fund(c, small, ann, percent=5), 409, f"5 percent of {amount or 'no costs'}")
         need(len(h76_costs(c, small)) == (1 if amount else 0), "a fund of less than a penny was recorded")
-    h76_yes(h76_post(c, t, "settle", {}, c.chair), "settling")
-    h76_no(h76_fund(c, t, ann, percent=5), 409, "a fund on settled accounts")
-    need(len(h76_costs(c, t)) == 1, "a fund was recorded on settled accounts")
 
     h76_bad_setting(c, "fund_percent", 0, 101, 2.55, "5")
     c.kill()
@@ -320,6 +317,12 @@ def t76b_percent_and_refusals(c):
     t = spent("40.00")
     h76_no(h76_fund(c, t, ann), 400, "a fund without a percent when the club has none")
     h76_made(c, t, ann, 200, "at 5 percent when the club has none", percent=5)
+
+    t = spent("40.00")
+    c.set_now(START + days(1))                 # accounts are settled after the trip
+    h76_yes(h76_post(c, t, "settle", {}, c.chair), "settling")
+    h76_no(h76_fund(c, t, ann, percent=5), 409, "a fund on settled accounts")
+    need(len(h76_costs(c, t)) == 1, "a fund was recorded on settled accounts")
 
 
 @check(76, "c", tags=("export",))
@@ -893,6 +896,7 @@ def t79c_every_kind_and_export(c):
        ann, ann, t, True)
     need("zigzag" not in json.dumps(entries), "the log has the answer in it")
     h76_cost(c, t, "10.00", ann)
+    c.set_now(START + days(1))                 # accounts are settled after the trip
     h76_yes(h76_post(c, t, "settle", {}, c.chair), "settling")
     no("a deposit on settled accounts", lambda: h76_post(c, t, "deposits", {"member_id": bo.id, "held_by": ann.id}, c.chair),
        c.chair, bo, t, False)

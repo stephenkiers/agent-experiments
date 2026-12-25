@@ -200,6 +200,8 @@ def t81a_who_writes_and_who_reads(c):
     h81_no(h81_post(c, 99999, "board", {"text": "Hello"}, bo), 404, "a notice on a trip that does not exist")
     h81_no(c.call("GET", "/trips/99999/board", None, bo), 404, "the board of a trip that does not exist")
     elsewhere = h81_notice(c, other, olive, "On another trip")
+    while elsewhere in (n1, n2, n3, n4):                      # numbers may start afresh on each trip
+        elsewhere = h81_notice(c, other, olive, "Another on that trip")
     for bad in ({"text": ""}, {"text": "   "}, {"text": "z" * 1001}, {"text": 5}, {"text": None}, {},
                 {"text": "a", "reply_to": elsewhere}, {"text": "a", "reply_to": 99999}, {"text": "a", "reply_to": "first"}):
         h81_no(h81_post(c, t, "board", bad, bo), 400, f"a notice with {str(bad)[:50]}")
