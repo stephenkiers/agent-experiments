@@ -1,0 +1,135 @@
+# Human intent: how much does the person matter, and what closes the gap?
+
+Status: **draft for the owner to edit, 2026-12-25.** Nothing here is specced, priced or run. The
+owner questions in section 8 are open.
+
+## 1. Why this line of work
+
+Every chapter 2 result so far used a client written by a model. Round 1 found 10.7 of 40 hidden
+decisions from the request alone and 40.0 from the full record (`EVIDENCE.md`). Round 15 found a
+stronger builder does not guess better (`CHAPTER-2-RUN-15.md`). BIG1 and BIG2 found builder process
+moved nothing beyond noise (`CHAPTER-2-RUN-16.md`, `CHAPTER-2-RUN-17.md`). All of it points at the
+person's input as the lever, and none of it measured a person.
+
+## 2. Questions
+
+1. **How much do I matter?** How far is what a person wants from what a model does when left alone?
+2. **Which inputs close that gap,** per minute of the person's time: standing records (ADRs, notes),
+   answering questions, correcting guesses, reviewing the result?
+3. **Do standing records carry over** to later, different work?
+4. **Is it the same for other people?** Different answers are expected. Is the ranking of inputs
+   the same?
+
+## 3. Hypotheses
+
+- **H1.** Decisions split into "default" (a model gets them unaided) and "the person's". A large
+  share are the person's, and they cluster by kind (scope, what to leave out, naming, taste, risk),
+  not in correctness.
+- **H2.** Different models miss the same ones.
+- **H3.** Earlier standing records recover the recurring part at no time per task.
+- **H4.** Correcting a guess list recovers more per minute than answering questions.
+- **H5.** Across people, answers differ and the ranking of inputs holds.
+
+## 4. Phase P0: a private probe on real past decisions
+
+Purpose: learn what kinds of decision actually differ, from decisions the owner really made, before
+writing any questionnaire. It costs the owner almost no new time.
+
+Source: the decision records of a real product (Lotl, about 77 of them), in date order. This phase
+is **private**. Its items, answers and per-item results stay in `private/`. Only counts by kind of
+decision are published.
+
+Method:
+
+1. An extractor agent turns each record into an item: the situation, the options that were on the
+   table, and the option chosen. The chosen option goes into a sealed key.
+2. A second agent, which never sees the key, strips anything in the situation text that gives the
+   choice away. Records are written after the decision, so they lean toward it.
+3. The owner spot-checks a sample of items: is this the decision, are these the real options?
+4. Several models each predict the choice for every item, under a ladder of inputs:
+   - **bare:** the situation and options only;
+   - **product:** plus a short description of the product;
+   - **earlier records:** plus every record dated before this one;
+   - **earlier records, other area:** only earlier records from a different part of the product
+     (carry-over, question 3).
+5. Score agreement with the key, by kind of decision and by rung.
+
+What it gives: a first "how predictable was the owner" number, which kinds of decision are the
+owner's, and how much earlier records help. That is H1, H2 and H3 on real history.
+
+Limits: records exist only for decisions thought worth writing down, so this over-samples the hard
+ones. Options are rebuilt after the fact. One person, one product.
+
+## 5. Phase P1: the owner, fresh
+
+Two or three real needs. For each, the owner answers a decision questionnaire, built from the kinds
+P0 found, and seals it. Models seal their guesses first, under the same ladder. Then the input
+ladder is run as builds: request only, plus standing records, plus questions, plus a guess list to
+correct, full record. Builds are scored against the sealed answers and rated blind by the owner.
+The owner's minutes are recorded per arm.
+
+Answers are given once, recorded and replayed to every arm, as the chapter 2 harness already does
+with its written client.
+
+## 6. Phase P2: a kit other people can run
+
+Other people do not arrive with 77 decision records, so the setup is standardised:
+
+- **One shared need** that many people have opinions about. Candidates in section 8.
+- **A question bank** for that need, built from the kinds of decision P0 and P1 showed to matter,
+  not from any private content. Each question offers options plus "other: say it in words". Round
+  10 and Round 12 showed letter-only replies put wrong values into the record.
+- **A short "how I work" profile,** about fifteen standing preferences, as a stand-in for ADRs.
+  It is written once, before the need is shown.
+- **One runner** that seals the person's answers, collects model guesses, runs the ladder on their
+  machine and writes a results file.
+- **What is uploaded:** option picks and scores, under `runs/contrib/<handle>/`, following
+  `CONTRIBUTING.md`. Free-text answers and builds stay on the person's machine unless they choose
+  to share them.
+
+## 7. Keeping it sound
+
+**Writing answers changes the person.** Measure it instead of assuming it away:
+
+- *Order, crossed over.* For half the questions (chosen at random) the person answers before seeing
+  any build. For the other half they see builds first and answer after. The difference is the size
+  of the effect.
+- *Retest.* The person re-answers a random quarter of the questions a week later. Their agreement
+  with themselves is the ceiling: no model can be asked to predict a person better than the person
+  repeats.
+- *Surprises.* During blind rating the person marks anything they wanted but had not written down.
+  These are counted separately.
+
+**More than one person.** With several people answering the same bank, each question gets two
+numbers: how much people disagree with each other, and how well models predict each person. That
+sorts questions into four groups:
+
+| | Models predict it | Models miss it |
+|---|---|---|
+| **People agree** | a default; no input needed | a shared blind spot; fix once in the prompt |
+| **People disagree** | predictable from the profile | **where the person matters** |
+
+The bottom-right cell, limited to questions people answer the same way on retest, is the finding
+the owner is after. Analysis treats person and question as random effects and reports intervals
+per person, not one pooled mean.
+
+**The usual rules.** Predictions and the analysis plan are committed before the first counted run.
+The model that writes items never scores them. Rating is blind to arm. Nothing is dropped after
+results are seen without a label saying so.
+
+## 8. Open questions for the owner
+
+1. P0 reads a private product's decision records and writes only to `private/`. Go ahead?
+2. Which two or three needs for P1? They can be private.
+3. The shared need for P2. Candidates: a personal to-do tool, a tool that splits shared expenses,
+   a command-line notes tool, a meeting-notes summariser. Or name another.
+4. Who writes the predictions: the owner, or a model checked by the owner?
+5. How many outside people before P2 counts as more than a case study? A first guess is five.
+6. Money caps per phase. P0 has no builds and should be small.
+
+## 9. Limits
+
+- One person through P1. It is a case study until P2 has people.
+- A sealed list holds only what a person can say up front.
+- People who volunteer for this are not a sample of everyone.
+- A shared need people care about in general is not a need they have today.
