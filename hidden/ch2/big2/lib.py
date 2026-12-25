@@ -32,12 +32,16 @@ class Club(_club.Club):
 
 
 def check(ticket, part, tags=(), **options):
-    """ticket: 1..30; part: "a", "b", "c". tags: "wording" and/or "export". options go to Club:
+    """ticket: 1..90; part: "a", "b", "c" (the ticket's own checks) or "r", "s" (retention checks: they test
+    an earlier behaviour that this ticket could break, and count from this ticket on). tags: "wording"
+    and/or "export". options go to Club:
     config=, header_auth=, own_sender=, env=, now=; start=False to start the server yourself."""
     def register(fn):
         name = f"T{ticket:02d}{part}"
         assert name not in CHECKS, "two checks named " + name
         fn.ticket, fn.tags, fn.options = ticket, tuple(tags), options
+        fn.retention = part in ("r", "s")
+        assert part in ("a", "b", "c", "r", "s"), "part must be a, b, c, r or s"
         CHECKS[name] = fn
         return fn
     return register

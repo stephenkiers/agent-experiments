@@ -49,3 +49,12 @@ and the 50 apart. The noise line is about 5 of 90, about 18 of 320 and about 8 o
 ## Departures, recorded as they happen
 
 - `power: Battery Power` in the environment record; `caffeinate` was started for the run.
+- **Restart, 2026-12-25 00:00.** The first start (run `0390-big2-tickets-31`, about 20:45 on 2026-12-24)
+  was stopped before any spend settled. Its `0389-big2-environment` sampler was killed; a fresh record and
+  sampler for the whole restarted test are in `runs/ch2/0391-big2-environment/`. Everything below is the
+  restart. The first start left an **unsettled $8.00 hold** in the ledger (`big1p-tickets-31`, run 0390, no
+  settle row). `room()` and `reserve()` count an unsettled hold at its full amount, so it takes $8 of the
+  $250 cap: the usable cap is $242. The ledger is not edited.
+- The first start's `agent-facing/ch2/big2/` held only BIG1's good tree and tickets 01 to 30 (nothing for
+  31 to 90 existed); all of 31 to 90, their checks, faults, rewrites and the `bad` tree are made in the restart.
+- Ambient: the Mac was on AC power at the restart (the first start's record says battery).

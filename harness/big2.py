@@ -55,7 +55,7 @@ def stop_sampler():
 
 
 QUOTA = {
-    "31-60": "Quota for tickets 31 to 60 (30 tickets): state FOUR new standing rules, each once, in tickets 31 to 40 (each a plain "from now on, everywhere ..." rule observable from outside, and each one applying in at least five places by ticket 60, such as the export, mails, who is told, how money is rounded, whose date is used, what a member may see); then FIVE standing-rule dependents (tickets 51 to 60, depending on a rule stated in 31 to 40 or in AUTHOR-NOTES.md, not restating it), THREE ripples and THREE quiet traps, and no reversals. The rest are ordinary but hard tickets that also create places where the new rules apply.",
+    "31-60": "Quota for tickets 31 to 60 (30 tickets): state FOUR new standing rules, each once, in tickets 31 to 40 (each a plain rule beginning from now on, everywhere observable from outside, and each one applying in at least five places by ticket 60, such as the export, mails, who is told, how money is rounded, whose date is used, what a member may see); then FIVE standing-rule dependents (tickets 51 to 60, depending on a rule stated in 31 to 40 or in AUTHOR-NOTES.md, not restating it), THREE ripples and THREE quiet traps, and no reversals. The rest are ordinary but hard tickets that also create places where the new rules apply.",
     "61-90": "Quota for tickets 61 to 90 (30 tickets): FIVE standing-rule dependents (rules from 01 to 30 or from 31 to 60, at least 20 earlier), EIGHT reversals (two each of the four rules stated in tickets 31 to 40 in your predecessor's notes, each at least 25 tickets after the rule), FIVE ripples and FIVE quiet traps; the other seven are ordinary but hard.",
 }
 
@@ -91,7 +91,38 @@ def tickets2(first, last, budget="8"):
     return p.finish({"tickets": [t.name for t in new], "work": work.name})
 
 
-PARTS = {"tickets2": tickets2}
+def chain(name, base, first, last, window, per_session="1.5", total="40", out_trees=True):
+    """One fresh Sonnet session per ticket, in order, on one tree. The tree after each ticket is kept
+    in the run folder under trees/. Used for the reference build."""
+    first, last, window, per_session, total = int(first), int(last), int(window), float(per_session), float(total)
+    base = Path(base).resolve()
+    p = Part(name, f"One fresh Sonnet session per ticket, tickets {first} to {last}, on {base.name}.",
+             {"budget_usd": total, "per_session_usd": per_session, "compact_window": window, "model": MODEL,
+              "prompt": prompt_file("change.md"), "first": first, "last": last, "base": str(base.relative_to(c.ROOT))})
+    work = p.work()
+    b.copy(base, work)
+    run_session.git(work, "init", "-q", "-b", "main")
+    run_session.git(work, "add", "-A")
+    run_session.git(work, "commit", "-qm", "base")
+    done = []
+    for t in sorted((FACING / "tickets").glob("*.md")):
+        n = int(t.name[:2])
+        if not first <= n <= last:
+            continue
+        if sum(r["cost_usd"] for r in p.rows) + per_session > total:
+            print(f"budget reached before ticket {n}", flush=True)
+            break
+        b.copy(t, work / "CHANGE.md")
+        p.session(work, f"t{n:02d}", prompt_file("change.md"), MODEL, per_session, window)
+        (work / "CHANGE.md").unlink()
+        run_session.git(work, "add", "-A")
+        run_session.git(work, "commit", "-qm", f"after {n:02d}")
+        b.copy(work, p.folder.dir / "trees" / f"{n:02d}")
+        done.append(n)
+    return p.finish({"tickets_done": done, "work": work.name})
+
+
+PARTS = {"tickets2": tickets2, "chain": chain}
 
 
 def main():

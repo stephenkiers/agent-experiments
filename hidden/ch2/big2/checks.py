@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""BIG1's change checks, about three per ticket.
+"""BIG2's change checks: three per ticket (a, b, c) and, on long-range tickets, retention checks (r, s).
 
-usage: checks.py <build-dir> [--upto K] [--only T01a,T02] [--jobs 4]
+usage: checks.py <build-dir> [--upto K] [--only T01a,T02] [--jobs 4] [--commit N]
+--commit N: ticket N's own checks and every retention check due by N (the per-commit score)
 
 The build is copied out first and the server runs boxed in (see ../signup/tests/club.py).
 Prints {"boxed": ..., "results": {id: {ok, why, seconds}}, "passed": [...], "failed": [...]}."""
@@ -46,10 +47,11 @@ def run_one(name, build):
     return name, res
 
 
-def run(build, upto=30, only=None, jobs=4):
+def run(build, upto=90, only=None, jobs=4, commit=None):
     load()
     names = sorted(n for n, f in lib.CHECKS.items()
-                   if f.ticket <= upto and (not only or n in only or n[:3] in only))
+                   if f.ticket <= upto and (not only or n in only or n[:3] in only)
+                   and (commit is None or f.ticket == commit or (f.retention and f.ticket <= commit)))
     tmp = Path(tempfile.mkdtemp(prefix="club-build-"))
     copy = tmp / "build"
     shutil.copytree(build, copy, ignore=shutil.ignore_patterns(".git", "__pycache__", "data"))
@@ -62,6 +64,7 @@ def run(build, upto=30, only=None, jobs=4):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return {"boxed": lib.sys.modules["club"].BOXED, "results": results,
+            "retention": sorted(n for n in names if lib.CHECKS[n].retention),
             "passed": sorted(n for n, r in results.items() if r["ok"]),
             "failed": sorted(n for n, r in results.items() if not r["ok"])}
 
@@ -69,11 +72,12 @@ def run(build, upto=30, only=None, jobs=4):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("build")
-    ap.add_argument("--upto", type=int, default=30)
+    ap.add_argument("--upto", type=int, default=90)
+    ap.add_argument("--commit", type=int)
     ap.add_argument("--only")
     ap.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
-    out = run(Path(a.build).resolve(), a.upto, set(a.only.split(",")) if a.only else None, a.jobs)
+    out = run(Path(a.build).resolve(), a.upto, set(a.only.split(",")) if a.only else None, a.jobs, a.commit)
     print(json.dumps(out, indent=1))
     return 0 if not out["failed"] else 1
 
