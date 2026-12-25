@@ -54,7 +54,44 @@ def stop_sampler():
             print("stopped sampler", pid)
 
 
-PARTS = {}
+QUOTA = {
+    "31-60": "Quota for tickets 31 to 60 (30 tickets): state FOUR new standing rules, each once, in tickets 31 to 40 (each a plain "from now on, everywhere ..." rule observable from outside, and each one applying in at least five places by ticket 60, such as the export, mails, who is told, how money is rounded, whose date is used, what a member may see); then FIVE standing-rule dependents (tickets 51 to 60, depending on a rule stated in 31 to 40 or in AUTHOR-NOTES.md, not restating it), THREE ripples and THREE quiet traps, and no reversals. The rest are ordinary but hard tickets that also create places where the new rules apply.",
+    "61-90": "Quota for tickets 61 to 90 (30 tickets): FIVE standing-rule dependents (rules from 01 to 30 or from 31 to 60, at least 20 earlier), EIGHT reversals (two each of the four rules stated in tickets 31 to 40 in your predecessor's notes, each at least 25 tickets after the rule), FIVE ripples and FIVE quiet traps; the other seven are ordinary but hard.",
+}
+
+
+def tickets2(first, last, budget="8"):
+    first, last, budget = int(first), int(last), float(budget)
+    key = f"{first}-{last}"
+    notes = f"NOTES-{first}-{last}.md"
+    before = first - 1
+    extra = "" if first == 31 else (f"NOTES-31-60.md holds the notes the author of tickets 31 to 60 wrote (rules stated, places, retention checks); "
+                                    "reversals must use the rules stated in tickets 31 to 40 and named there.")
+    ret = "two" if first == 61 else "one or two"
+    prompt = prompt_file("tickets2.md").format(first=f"{first:02d}", last=f"{last:02d}", before=f"{before:02d}", quota=QUOTA[key],
+                                               notes=notes, retention=ret, extra_inputs=extra)
+    p = Part(f"tickets-{first:02d}", f"Opus writes tickets {first} to {last}.", {"budget_usd": budget, "prompt": prompt})
+    work = p.work()
+    b.copy(HIDDEN / "reference30", work / "service")
+    for name, src in b.CONTRACTS.items():
+        b.copy(src, work / name)
+    b.copy(FACING / "tickets", work / "tickets")
+    b.copy(HIDDEN / "AUTHOR-NOTES.md", work / "AUTHOR-NOTES.md")
+    if first > 31:
+        b.copy(HIDDEN / "NOTES-31-60.md", work / "NOTES-31-60.md")
+    p.session(work, f"tickets-{first:02d}", prompt, "opus", budget)
+    new = sorted((work / "tickets").glob("*.md"))
+    new = [t for t in new if first <= int(t.name[:2]) <= last]
+    for t in new:
+        b.copy(t, FACING / "tickets" / t.name)
+        b.copy(t, p.folder.dir / "tickets" / t.name)
+    if (work / notes).exists():
+        b.copy(work / notes, HIDDEN / notes)
+        b.copy(work / notes, p.folder.dir / notes)
+    return p.finish({"tickets": [t.name for t in new], "work": work.name})
+
+
+PARTS = {"tickets2": tickets2}
 
 
 def main():
