@@ -268,7 +268,61 @@ def probe(tree, window="180000"):
     return p.finish({"work": work.name, "subtype": rec["result"] and rec["result"].get("subtype")})
 
 
-PARTS = {"tickets2": tickets2, "chain": chain, "checks2": checks2, "proof2": proof2, "bad2": bad2, "probe": probe}
+def ref_failures(trees, out=None, jobs=10, with_fixes=True):
+    """Checks that fail on the final reference (trees/90, fixes applied) and, for checks written with
+    until=M, on trees/(M-1). Free: no model call."""
+    sys.path.insert(0, str(HERE))
+    import big2_reference as ref
+    sys.path.insert(0, str(HIDDEN))
+    import checks as runner
+    trees = Path(trees)
+    names = runner.load()
+    res = {"final": {}, "until": {}}
+    tmp = Path(tempfile.mkdtemp(prefix="club-ref-"))
+    try:
+        last = ref.build(trees / "90", tmp / "90") if with_fixes else trees / "90"
+        r = runner.run(last, jobs=jobs)
+        res["final"] = {"due": len(r["results"]), "failed": {n: r["results"][n]["why"][:300] for n in r["failed"]}}
+        for n, f in sorted(names.items()):
+            if f.until:
+                m = f.until - 1
+                d = ref.build(trees / f"{m:02d}", tmp / f"{m:02d}") if with_fixes else trees / f"{m:02d}"
+                rr = runner.run(d, only={n}, jobs=1)
+                res["until"][n] = {"at": m, "ok": rr["results"][n]["ok"], "why": rr["results"][n]["why"][:300]}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if out:
+        Path(out).write_text(json.dumps(res, indent=1))
+    return res
+
+
+def repair(trees, budget="12"):
+    budget, trees = float(budget), Path(trees).resolve()
+    prompt = prompt_file("repair2.md")
+    p = Part("repair", "Opus repairs the checks and the reference after the first scoring.", {"budget_usd": budget, "prompt": prompt})
+    work = p.work()
+    author_inputs(work, trees / "90")
+    kit(work)
+    b.copy(HERE / "big2_apply_fixes.py", work / "kit/big2/apply_fixes.py")
+    b.copy(trees, work / "kit/big2/trees")
+    fails = ref_failures(trees, with_fixes=True)
+    (work / "kit/big2/failures.json").write_text(json.dumps(fails, indent=1))
+    p.session(work, "repair", prompt, "opus", budget)
+    for f in sorted((work / "kit/big2/checks").glob("*.py")):
+        if (HIDDEN / "checks" / f.name).read_text() != f.read_text():
+            b.copy(f, HIDDEN / "checks" / f.name)
+            b.copy(f, p.folder.dir / "checks" / f.name)
+    fx = work / "kit/big2/reference-fixes-31-90.json"
+    if fx.exists():
+        b.copy(fx, HIDDEN / fx.name)
+        b.copy(fx, p.folder.dir / fx.name)
+    for f in sorted((work / "kit/big2").glob("*.md")):
+        b.copy(f, p.folder.dir / f.name)
+    b.copy(work / "kit/big2/failures.json", p.folder.dir / "failures-before.json")
+    return p.finish({"work": work.name})
+
+
+PARTS = {"tickets2": tickets2, "chain": chain, "checks2": checks2, "proof2": proof2, "bad2": bad2, "probe": probe, "repair": repair}
 
 
 def main():

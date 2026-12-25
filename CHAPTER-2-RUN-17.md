@@ -58,3 +58,8 @@ and the 50 apart. The noise line is about 5 of 90, about 18 of 320 and about 8 o
 - The first start's `agent-facing/ch2/big2/` held only BIG1's good tree and tickets 01 to 30 (nothing for
   31 to 90 existed); all of 31 to 90, their checks, faults, rewrites and the `bad` tree are made in the restart.
 - Ambient: the Mac was on AC power at the restart (the first start's record says battery).
+
+- The check authors wrote 68 retention checks (34 `r` and 34 `s`, two for each of the 34 long-range
+  tickets), not the 50 in the quota table (standing-rule and quiet-trap tickets got 2, not 1). Total checks
+  are 338 (270 own and earlier + 68 retention), not 320. Source: loading `hidden/ch2/big2/checks/`. Counts
+  in the results use 338, 248 new-in-BIG2 and 68 retention. Decided before any probe was run.
