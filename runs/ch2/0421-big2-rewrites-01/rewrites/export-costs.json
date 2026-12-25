@@ -1,0 +1,40 @@
+{
+ "note": "In the export a cost has other names and another key order: `sum_pence`, `kind`, and the three foreign fields in one `paid_abroad` object (null for an ordinary cost); costs come newest first and the ledgers are a list with `trip_id`. Both layouts load; replies are as before.",
+ "only": [
+  "T05c",
+  "T10a",
+  "T15c"
+ ],
+ "edits": [
+  {
+   "file": "club/ledger.py",
+   "old": "    @classmethod\n    def from_dict(cls, data: dict) -> Cost:\n",
+   "new": "    def to_record(self) -> dict:\n        \"\"\"The cost as it is saved and exported.\"\"\"\n        data = self.to_dict()\n        abroad = {name: data.pop(name) for name in (\"currency\", \"rate\", \"foreign_amount\")}\n        return {\"kind\": data.pop(\"category\"), \"sum_pence\": data.pop(\"amount_pence\"),\n                \"paid_abroad\": abroad if self.currency is not None else None, **data}\n\n    @classmethod\n    def from_dict(cls, data: dict) -> Cost:\n        if \"sum_pence\" in data:\n            data = {**data, **(data.get(\"paid_abroad\") or {}), \"amount_pence\": data[\"sum_pence\"],\n                    \"category\": data.get(\"kind\")}\n"
+  },
+  {
+   "file": "club/ledger.py",
+   "old": "{\"costs\": [cost.to_dict() for cost in self.costs]",
+   "new": "{\"costs_newest_first\": [cost.to_record() for cost in reversed(self.costs)]"
+  },
+  {
+   "file": "club/ledger.py",
+   "old": "        return cls([Cost.from_dict(item) for item in data.get(\"costs\", [])],",
+   "new": "        costs = data[\"costs_newest_first\"][::-1] if \"costs_newest_first\" in data else data.get(\"costs\", [])\n        return cls([Cost.from_dict(item) for item in costs],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"ledgers\": {str(trip_id): ledger.to_dict() for trip_id, ledger in self.ledgers.items()},",
+   "new": "\"ledgers\": [{\"trip_id\": trip_id, **ledger.to_dict()} for trip_id, ledger in self.ledgers.items()],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "for trip_id, item in data.get(\"ledgers\", {}).items()},",
+   "new": "for trip_id, item in _by_trip(data.get(\"ledgers\", {}))},"
+  },
+  {
+   "file": "club/records.py",
+   "old": "def _read_deleted(item: dict) -> dict:",
+   "new": "def _by_trip(kept: dict | list) -> list[tuple]:\n    \"\"\"What is kept for each trip: a list with `trip_id` in each, or, in an older export, a dict.\"\"\"\n    return [(item[\"trip_id\"], item) for item in kept] if isinstance(kept, list) else list(kept.items())\n\n\ndef _read_deleted(item: dict) -> dict:"
+  }
+ ]
+}
