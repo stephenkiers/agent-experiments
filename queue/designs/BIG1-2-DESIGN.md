@@ -1,6 +1,6 @@
 # BIG1-2 design (draft): a tougher test of one long session against many short ones
 
-**Status: draft for the owner. Not approved. Nothing here may be run, and no spec exists yet.**
+**Status: owner accepted every default in section 3 on 2026-12-24. The setup and probe phase is spec `BIG2` (cap $250). The counted run is `BIG2R`, held.**
 Written 2026-12-24 after `BIG1` (`CHAPTER-2-RUN-16.md`). Predictions are left blank on purpose; they
 are written by the owner's session and committed before any counted run (rule 1).
 
