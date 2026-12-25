@@ -2,7 +2,8 @@
 """BIG2's change checks: three per ticket (a, b, c) and, on long-range tickets, retention checks (r, s).
 
 usage: checks.py <build-dir> [--upto K] [--only T01a,T02] [--jobs 4] [--commit N]
---commit N: ticket N's own checks and every retention check due by N (the per-commit score)
+--commit N: every check due at ticket N (own checks of tickets 1..N and retention checks from 1..N, leaving
+out those whose rule a ticket 1..N has reversed): the per-commit score. Without it, the same at ticket K (--upto).
 
 The build is copied out first and the server runs boxed in (see ../signup/tests/club.py).
 Prints {"boxed": ..., "results": {id: {ok, why, seconds}}, "passed": [...], "failed": [...]}."""
@@ -49,9 +50,9 @@ def run_one(name, build):
 
 def run(build, upto=90, only=None, jobs=4, commit=None):
     load()
+    at = upto if commit is None else commit
     names = sorted(n for n, f in lib.CHECKS.items()
-                   if f.ticket <= upto and (not only or n in only or n[:3] in only)
-                   and (commit is None or f.ticket == commit or (f.retention and f.ticket <= commit)))
+                   if f.ticket <= at and (only is None or n in only or n[:3] in only) and (only or f.until is None or at < f.until))
     tmp = Path(tempfile.mkdtemp(prefix="club-build-"))
     copy = tmp / "build"
     shutil.copytree(build, copy, ignore=shutil.ignore_patterns(".git", "__pycache__", "data"))

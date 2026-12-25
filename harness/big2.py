@@ -5,7 +5,7 @@ here (via big1p's Part), so the ledger holds each session's whole limit and refu
 usage: big2.py env | stop | <part> ...      (parts are added below)
 
 Run with BENCH_EXP=BIG2 BENCH_CAP=250 BENCH_LEDGER=<repo>/private/ch2-spend.jsonl."""
-import json, os, shutil, signal, subprocess, sys, time
+import json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -122,7 +122,153 @@ def chain(name, base, first, last, window, per_session="1.5", total="40", out_tr
     return p.finish({"tickets_done": done, "work": work.name})
 
 
-PARTS = {"tickets2": tickets2, "chain": chain}
+def kit(work):
+    """The check registry and helpers, laid out as under hidden/ch2/."""
+    for name in ("lib.py", "checks.py", "old-export.json"):
+        b.copy(HIDDEN / name, work / "kit/big2" / name)
+    b.copy(HIDDEN / "checks", work / "kit/big2/checks")
+    for name in ("club.py", "changes.py", "old-export.json"):
+        b.copy(c.ROOT / "hidden/ch2/signup/tests" / name, work / "kit/signup/tests" / name)
+
+
+def author_inputs(work, tree):
+    b.copy(tree, work / "service")
+    for name, src in b.CONTRACTS.items():
+        b.copy(src, work / name)
+    b.copy(FACING / "tickets", work / "tickets")
+    for n in ("AUTHOR-NOTES.md", "NOTES-31-60.md", "NOTES-61-90.md"):
+        if (HIDDEN / n).exists():
+            b.copy(HIDDEN / n, work / n)
+
+
+def checks2(first, last, budget="8"):
+    first, last, budget = int(first), int(last), float(budget)
+    name = f"t{first:02d}_{last:02d}.py"
+    prompt = prompt_file("checks2.md").format(first=first, last=last, only=",".join(f"T{n:02d}" for n in range(first, last + 1)))
+    p = Part(f"checks-{first:02d}", f"Opus writes the checks for tickets {first} to {last}.", {"budget_usd": budget, "prompt": prompt})
+    work = p.work()
+    author_inputs(work, HIDDEN / "reference30")
+    kit(work)
+    p.session(work, f"checks-{first:02d}", prompt, "opus", budget)
+    out = work / "kit/big2/checks" / name
+    if out.exists():
+        b.copy(out, p.folder.dir / name)
+        b.copy(out, HIDDEN / "checks" / name)
+    return p.finish({"written": out.exists(), "work": work.name})
+
+
+def proof2(kind, first, last, tree, budget="8"):
+    """Opus writes seeded faults (one per check of tickets first..last) or equivalent rewrites (all
+    wording/export checks) against the reference tree."""
+    first, last, budget, tree = int(first), int(last), float(budget), Path(tree).resolve()
+    if kind == "faults":
+        prompt = prompt_file("faults2.md").format(first=first, last=last)
+    else:
+        sys.path.insert(0, str(HIDDEN))
+        import checks as runner
+        names = ", ".join(sorted(n for n, f in runner.load().items() if f.tags and first <= f.ticket <= last))
+        prompt = prompt_file("rewrites2.md").format(names=names)
+    p = Part(f"{kind}-{first:02d}", f"Opus writes {kind} for checks of tickets {first} to {last}.",
+             {"budget_usd": budget, "prompt": prompt, "base": str(tree.relative_to(c.ROOT))})
+    work = p.work()
+    author_inputs(work, tree)
+    kit(work)
+    b.copy(HERE / "big2_prove.py", work / "kit/big2/prove.py")
+    (work / "kit/big2" / kind).mkdir()
+    p.session(work, f"{kind}-{first:02d}", prompt, "opus", budget)
+    for f in sorted((work / "kit/big2" / kind).glob("*.json")):
+        b.copy(f, p.folder.dir / kind / f.name)
+        b.copy(f, HIDDEN / kind / f.name)
+    for f in sorted((work / "kit/big2").glob("*.md")):
+        b.copy(f, p.folder.dir / f.name)
+    return p.finish({"written": len(list((work / "kit/big2" / kind).glob("*.json"))), "work": work.name})
+
+
+def bad2(budget="15", base=None, prompt_name="bad2.md"):
+    """Opus aims the degradation at the tickets (design 4.3), starting from the good tree after ticket 30."""
+    budget = float(budget)
+    prompt = prompt_file(prompt_name)
+    p = Part("bad", "Opus writes the bad tree, aimed at the tickets.", {"budget_usd": budget, "prompt": prompt, "base": base or "good"})
+    work = p.work()
+    b.copy(Path(base).resolve() if base else FACING / "good", work / "service")
+    for name, src in b.CONTRACTS.items():
+        b.copy(src, work / name)
+    b.copy(FACING / "tickets", work / "tickets")
+    for n in ("AUTHOR-NOTES.md", "NOTES-31-60.md", "NOTES-61-90.md"):
+        if (HIDDEN / n).exists():
+            b.copy(HIDDEN / n, work / n)
+    p.session(work, "bad", prompt, "opus", budget)
+    b.copy(work / "service", p.folder.dir / "tree")
+    for f in work.glob("*.md"):
+        if f.name not in b.CONTRACTS and not f.name.startswith(("NOTES-", "AUTHOR")):
+            b.copy(f, p.folder.dir / f.name)
+    shutil.rmtree(FACING / "bad", ignore_errors=True)
+    b.copy(work / "service", FACING / "bad")
+    return p.finish({"work": work.name})
+
+
+def score_commits(work, out, jobs=10, only=None):
+    """Score every commit of a probe build with the checks due at its ticket (checks.py --commit N).
+    A commit's ticket is the number in its message ("after 07"); the last commit for a ticket counts."""
+    sys.path.insert(0, str(HIDDEN))
+    import checks as runner
+    log = run_session.git(work, "log", "--reverse", "--format=%H %s").stdout.splitlines()
+    by_ticket = {}
+    for line in log:
+        h, _, msg = line.partition(" ")
+        m = re.search(r"\b(\d{1,2})\b", msg)
+        if m and 1 <= int(m.group(1)) <= 90:
+            by_ticket[int(m.group(1))] = h
+    rows, names = {}, runner.load()
+    for n in sorted(by_ticket):
+        if only and n not in only:
+            continue
+        tmp = Path(tempfile.mkdtemp(prefix="club-commit-"))
+        try:
+            run_session.git(work, "worktree", "add", "-q", "--detach", str(tmp / "tree"), by_ticket[n])
+            res = runner.run(tmp / "tree", commit=n, jobs=jobs)
+        finally:
+            run_session.git(work, "worktree", "remove", "--force", str(tmp / "tree"))
+            shutil.rmtree(tmp, ignore_errors=True)
+        rows[n] = {"commit": by_ticket[n], "due": len(res["results"]), "failed": res["failed"],
+                   "retention_due": sum(names[k].retention for k in res["results"]),
+                   "retention_failed": [k for k in res["failed"] if names[k].retention]}
+        print(n, rows[n]["due"], len(rows[n]["failed"]), len(rows[n]["retention_failed"]), flush=True)
+    Path(out).write_text(json.dumps({"tickets_committed": sorted(by_ticket), "missing": [n for n in range(1, 91) if n not in by_ticket],
+                                     "per_commit": rows}, indent=1))
+    return rows
+
+
+def probe(tree, window="180000"):
+    """One build of `one` on a tree, per-ticket commits, scored at every commit and at the end."""
+    window = int(window)
+    budget, timeout = float(os.environ.get("BIG2_PROBE_LIMIT", "50")), 6 * 3600
+    base = FACING / tree
+    name = f"probe-{tree}-one-{window // 1000}k"
+    p = Part(name, f"Probe build (not a BIG1-2 result): tree `{tree}`, one session, window {window}.",
+             {"tree": tree, "arm": "one", "compact_window": window, "model": MODEL, "session_limit_usd": budget,
+              "prompt": prompt_file("one.md")})
+    run_session.TIMEOUT = timeout
+    work = p.work()
+    b.copy(base, work)
+    run_session.git(work, "init", "-q", "-b", "main")
+    run_session.git(work, "add", "-A")
+    run_session.git(work, "commit", "-qm", "base")
+    b.copy(FACING / "tickets", work / "tickets")
+    (p.folder.dir / "sessions").mkdir(exist_ok=True)
+    stream = p.folder.dir / "sessions" / "01-one.stream.jsonl"
+    orig = run_session.run_session
+    run_session.run_session = lambda *a, **k: orig(*a, **k, stream=str(stream))
+    try:
+        rec = p.session(work, "one", prompt_file("one.md"), MODEL, budget, window)
+    finally:
+        run_session.run_session = orig
+    b.copy(work, p.folder.dir / "tree")
+    score_commits(work, p.folder.dir / "per-commit.json")
+    return p.finish({"work": work.name, "subtype": rec["result"] and rec["result"].get("subtype")})
+
+
+PARTS = {"tickets2": tickets2, "chain": chain, "checks2": checks2, "proof2": proof2, "bad2": bad2, "probe": probe}
 
 
 def main():

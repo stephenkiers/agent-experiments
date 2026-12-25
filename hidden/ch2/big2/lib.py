@@ -31,15 +31,17 @@ class Club(_club.Club):
         return reply
 
 
-def check(ticket, part, tags=(), **options):
+def check(ticket, part, tags=(), until=None, **options):
     """ticket: 1..90; part: "a", "b", "c" (the ticket's own checks) or "r", "s" (retention checks: they test
     an earlier behaviour that this ticket could break, and count from this ticket on). tags: "wording"
     and/or "export". options go to Club:
-    config=, header_auth=, own_sender=, env=, now=; start=False to start the server yourself."""
+    config=, header_auth=, own_sender=, env=, now=; start=False to start the server yourself.
+    until=m: the rule this check tests is reversed by ticket m, so the check is due only from its own
+    ticket up to ticket m - 1 (after m it is not scored: a correct build now behaves differently)."""
     def register(fn):
         name = f"T{ticket:02d}{part}"
         assert name not in CHECKS, "two checks named " + name
-        fn.ticket, fn.tags, fn.options = ticket, tuple(tags), options
+        fn.ticket, fn.tags, fn.options, fn.until = ticket, tuple(tags), options, until
         fn.retention = part in ("r", "s")
         assert part in ("a", "b", "c", "r", "s"), "part must be a, b, c, r or s"
         CHECKS[name] = fn

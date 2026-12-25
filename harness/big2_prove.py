@@ -32,14 +32,20 @@ def apply(tree, spec, dest):
     return None
 
 
-def prove(tree, kind):
+def prove(tree, kind, trees=None):
     want_fail = kind == "faults"
     out = {}
     for f in sorted((HIDDEN / kind).glob("*.json")):
         tmp = Path(tempfile.mkdtemp(prefix="club-prove-"))
         try:
             spec = json.loads(f.read_text())
-            problem = apply(tree, spec, tmp / "build")
+            base = tree
+            if spec.get("at"):      # a check due only up to a reversal is proved on the tree just before it
+                if not trees:
+                    out[f.stem] = {"ok": False, "why": "spec has `at` but no --trees", "only": spec.get("only")}
+                    continue
+                base = Path(trees) / f"{int(spec['at']):02d}"
+            problem = apply(base, spec, tmp / "build")
             if problem:
                 out[f.stem] = {"ok": False, "why": problem, "only": spec.get("only")}
                 continue
@@ -61,10 +67,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tree")
     ap.add_argument("--json")
+    ap.add_argument("--trees", help="folder of per-ticket trees (NN/) of the reference build, for specs with `at`")
     ap.add_argument("--only", choices=("faults", "rewrites"))
     a = ap.parse_args()
     all_checks = checks.load()
-    report = {k: prove(Path(a.tree).resolve(), k) for k in ("faults", "rewrites") if a.only in (None, k)}
+    report = {k: prove(Path(a.tree).resolve(), k, a.trees) for k in ("faults", "rewrites") if a.only in (None, k)}
     bad = {k: {n: r["why"] for n, r in v.items() if not r["ok"]} for k, v in report.items()}
     tripped = {c for r in report.get("faults", {}).values() if r["ok"] for c in r["only"]}
     rewritten = {c for r in report.get("rewrites", {}).values() if r["ok"] for c in r["only"]}
