@@ -1,0 +1,50 @@
+{
+ "note": "The export's trips: every field in the opposite order, the club's own bookkeeping (who was told, reminded, noted, what was freed, the next numbers) under other names, who was asked when as a list and not an object.",
+ "only": [
+  "T62c",
+  "T64c",
+  "T69c",
+  "T72a",
+  "T74b",
+  "T75c",
+  "T77c",
+  "T78c",
+  "T80c",
+  "T80r",
+  "T84c",
+  "T85c",
+  "T90c"
+ ],
+ "edits": [
+  {
+   "file": "club/records.py",
+   "old": "FORMER_MEMBER = \"Former member\"  # what shows wherever the name of someone who was forgotten would\n",
+   "new": "FORMER_MEMBER = \"Former member\"  # what shows wherever the name of someone who was forgotten would\n\n\ndef _put_out(data: dict, words: dict[str, str]) -> dict:\n    \"\"\"What is saved and exported: the same values, some under other names, the last one first.\"\"\"\n    return {words.get(key, key): value for key, value in reversed(list(data.items()))}\n\n\ndef _taken_in(data: dict, words: dict[str, str]) -> dict:\n    \"\"\"The names the code uses, from a file written either way.\"\"\"\n    back = {new: old for old, new in words.items()}\n    return {back.get(key, key): value for key, value in data.items()}\n\n\ndef _by_number(value, key: str) -> dict:\n    \"\"\"{number: entry} from a list of entries that carry their number, or from an object as in older files.\"\"\"\n    if isinstance(value, list):\n        return {int(item[key]): item for item in value}\n    return {int(number): item for number, item in (value or {}).items()}\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "DATE_DETAILS = (\"opens_on\", \"answers_by\", \"deposit_by\", \"decide_by\")\n",
+   "new": "DATE_DETAILS = (\"opens_on\", \"answers_by\", \"deposit_by\", \"decide_by\")\n\nTRIP_WORDS = {\n    \"created_by\": \"made_by\", \"offer\": \"free_place_offer\", \"reminded\": \"had_reminder\", \"reminded_due\": \"reminder_hours\",\n    \"joining_noted\": \"had_joining_note\", \"kit_late_told\": \"looked_at_for_late_kit\", \"missing_noted\": \"had_missing_mail\",\n    \"missing_asked\": \"asked_for_missing\", \"leader_thanked\": \"thanks_sent\", \"empty_place_alert_sent\": \"had_empty_place_alert\",\n    \"reminder_round_done\": \"reminders_over\", \"hut\": \"sleeping\", \"rooms_held\": \"plan_held_back\", \"next_car_id\": \"next_car_number\",\n    \"next_question_id\": \"next_question_number\", \"next_board_id\": \"next_notice_number\", \"deposit_told\": \"had_late_deposit_mail\",\n    \"over_budget_told\": \"budget_mail_sent\", \"watchers\": \"waiting_for_opening\", \"headcount_decided\": \"number_decided\",\n    \"board_tell\": \"want_notices_by_mail\", \"kit_at_cancel\": \"kit_when_cancelled\", \"booked_at_cancel\": \"bookings_when_cancelled\",\n    \"freed_at_cancel\": \"lost_things_when_cancelled\", \"gives\": \"places_offered\", \"kept\": \"kept_for\",\n    \"trip_sheet_sent\": \"had_sheet\", \"time_set_at\": \"time_last_set\",\n}\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "            data[\"time_set_at\"] = write_time(self.time_set_at)\n        return data\n",
+   "new": "            data[\"time_set_at\"] = write_time(self.time_set_at)\n        return _put_out(data, TRIP_WORDS)\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "    def from_dict(cls, data: dict) -> Trip:\n        return cls(\n",
+   "new": "    def from_dict(cls, data: dict) -> Trip:\n        data = _taken_in(data, TRIP_WORDS)\n        return cls(\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"missing_asked\": {str(m): write_time(at) for m, at in self.missing_asked.items()},",
+   "new": "\"missing_asked\": [{\"when\": write_time(at), \"member_id\": m} for m, at in self.missing_asked.items()],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "missing_asked={int(m): read_time(at) for m, at in (data.get(\"missing_asked\") or {}).items()},",
+   "new": "missing_asked={m: read_time(at[\"when\"] if isinstance(at, dict) else at)\n                           for m, at in _by_number(data.get(\"missing_asked\"), \"member_id\").items()},"
+  }
+ ]
+}

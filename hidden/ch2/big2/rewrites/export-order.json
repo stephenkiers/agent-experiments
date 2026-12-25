@@ -1,0 +1,52 @@
+{
+ "note": "The export has the latest trips and members first and the keys of every object in the opposite order; members and trips are put in order of number when a file is read.",
+ "only": [
+  "T31b",
+  "T32a",
+  "T33a",
+  "T34a",
+  "T35c",
+  "T36a",
+  "T37c",
+  "T38a",
+  "T39c",
+  "T40b",
+  "T41c",
+  "T42c",
+  "T43c",
+  "T44c",
+  "T45c",
+  "T47c",
+  "T49a",
+  "T49c",
+  "T50b",
+  "T51b",
+  "T53c",
+  "T54c",
+  "T55a",
+  "T56a",
+  "T60c"
+ ],
+ "edits": [
+  {
+   "file": "club/office.py",
+   "old": "from .storage import Storage",
+   "new": "from .storage import Storage, lay_out"
+  },
+  {
+   "file": "club/office.py",
+   "old": "return {\"exported_at\": write_time(places.now), **record}",
+   "new": "return lay_out({\"exported_at\": write_time(places.now), **record})"
+  },
+  {
+   "file": "club/storage.py",
+   "old": "def read_export(path: Path)",
+   "new": "def _backwards(value):\n    \"\"\"The same JSON with the keys of every object the other way round.\"\"\"\n    if isinstance(value, dict):\n        return {key: _backwards(value[key]) for key in reversed(list(value))}\n    return [_backwards(item) for item in value] if isinstance(value, list) else value\n\n\ndef lay_out(record: dict) -> dict:\n    \"\"\"The export file: the latest trips and members first, and what is about a trip before who it is for.\"\"\"\n    record = {**record, \"members\": record[\"members\"][::-1],\n              \"trips\": sorted(record[\"trips\"], key=lambda trip: (trip[\"starts_at\"], trip[\"id\"]), reverse=True)}\n    return _backwards(record)\n\n\ndef take_in(data: dict) -> dict:\n    \"\"\"Members and trips by number, however the file has them.\"\"\"\n    return {**data, **{key: sorted(data.get(key, []), key=lambda item: int(item[\"id\"])) for key in (\"members\", \"trips\")}}\n\n\ndef read_export(path: Path)"
+  },
+  {
+   "file": "club/storage.py",
+   "old": "if not isinstance(data, dict) or not isinstance(data.get(\"members\"), list):\n            raise ValueError(\"no member list\")\n        return ClubRecord.from_dict(data)",
+   "new": "if not isinstance(data, dict) or not any(isinstance(data.get(key), list) for key in (\"members\", \"people\")):\n            raise ValueError(\"no member list\")\n        return ClubRecord.from_dict(take_in(data))"
+  }
+ ]
+}

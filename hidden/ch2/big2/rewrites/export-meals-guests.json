@@ -1,0 +1,49 @@
+{
+ "note": "In the export a meal's date is `day` and left out when there is none, the meal plans are a list with `trip_id`, and all the guests of a booking are one list of `{\"called\", \"eats\", \"avoids\"}`. Both layouts load.",
+ "only": [
+  "T13c",
+  "T18c"
+ ],
+ "edits": [
+  {
+   "file": "club/meal_records.py",
+   "old": "        return {\"id\": self.id, \"name\": self.name, \"kind\": self.kind,\n",
+   "new": "        return {**({\"day\": self.date} if self.date is not None else {}),\n                \"id\": self.id, \"name\": self.name, \"kind\": self.kind,\n"
+  },
+  {
+   "file": "club/meal_records.py",
+   "old": "\"skipped\": list(self.skipped),\n                \"date\": self.date}",
+   "new": "\"skipped\": list(self.skipped)}"
+  },
+  {
+   "file": "club/meal_records.py",
+   "old": "None if data.get(\"date\") is None else read_day(data[\"date\"]))",
+   "new": "read_day(data[\"day\"]) if data.get(\"day\") is not None\n                   else None if data.get(\"date\") is None else read_day(data[\"date\"]))"
+  },
+  {
+   "file": "club/records.py",
+   "old": "\"meal_plans\": {str(trip_id): plan.to_dict() for trip_id, plan in self.meal_plans.items()},",
+   "new": "\"meal_plans\": [{**plan.to_dict(), \"trip_id\": trip_id} for trip_id, plan in self.meal_plans.items()],"
+  },
+  {
+   "file": "club/records.py",
+   "old": "for k, v in data.get(\"meal_plans\", {}).items()},",
+   "new": "for k, v in _by_trip(data.get(\"meal_plans\", {}))},"
+  },
+  {
+   "file": "club/records.py",
+   "old": "def _read_deleted(item: dict) -> dict:",
+   "new": "def _by_trip(kept: dict | list) -> list[tuple]:\n    \"\"\"What is kept for each trip: a list with `trip_id` in each, or, in an older export, a dict.\"\"\"\n    return [(item[\"trip_id\"], item) for item in kept] if isinstance(kept, list) else list(kept.items())\n\n\ndef _read_deleted(item: dict) -> dict:"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        \"\"\"The first guest is written as a booking has always had one; any more follow in `more_guests`.\"\"\"\n        first = self.guests[0] if self.guests else None\n        data = {\"member_id\": self.member_id, \"guest_name\": first.name if first else None, \"bed\": self.bed}\n        if first:\n            data.update(guest_diet=first.diet, guest_allergies=list(first.allergies))\n            if first.present is not None:\n                data[\"guest_present\"] = first.present\n            if len(self.guests) > 1:\n                data[\"more_guests\"] = [{\"name\": g.name, \"diet\": g.diet, \"allergies\": list(g.allergies),\n                                        **({\"present\": g.present} if g.present is not None else {})}\n                                       for g in self.guests[1:]]\n",
+   "new": "        \"\"\"Every guest is an entry in `brings`, in the order they were added.\"\"\"\n        data = {\"bed\": self.bed, \"member_id\": self.member_id,\n                \"brings\": [{\"avoids\": list(g.allergies), \"eats\": g.diet, \"called\": g.name, \"present\": g.present}\n                           for g in self.guests]}\n"
+  },
+  {
+   "file": "club/records.py",
+   "old": "        guests = []\n        if data.get(\"guest_name\"):\n",
+   "new": "        guests = [Guest(str(g[\"called\"]), str(g.get(\"eats\", \"none\")), [str(a) for a in g.get(\"avoids\", [])],\n                        g[\"present\"] if isinstance(g.get(\"present\"), bool) else None)\n                  for g in data.get(\"brings\", [])]\n        if data.get(\"guest_name\"):\n"
+  }
+ ]
+}
