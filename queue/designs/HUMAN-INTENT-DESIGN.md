@@ -225,3 +225,45 @@ points, recorded here so they are not lost; the owner has not yet decided on the
   plan, a target number of people with a reason, a retest, and a stopping point.
 - Three passages claimed more than the evidence showed; they were corrected in the same commit as
   this note (section 1, section 10, and the HI0 row in `FINDINGS.md`).
+
+### Goals, restated 2026-12-25 (proposed; owner to confirm)
+
+The owner's words: the letter a model picks does not matter. What matters is whether the end
+product meets the requirements the person set, and which way of passing those requirements on
+gets the best fit without stopping to ask the person at every step.
+
+**The one question.** For one person and one small tool, which way of passing the person's
+requirements to the builder gives a build that meets them best, for the least of the person's time?
+
+**What is measured.** Two numbers per build, nothing else as a headline:
+
+1. Fit: the share of the person's requirement checks the build passes.
+2. Cost to the person: minutes spent and number of times they were interrupted.
+
+**What "the person's requirements" means.** A list of checks the person has confirmed one by one,
+fixed before any build and never shown to a builder. It is made once, by the most thorough route
+(telling, then corrections to a default spec, then confirming each check).
+
+**Arms: ways of passing requirements on.** Same person, same tool, same builder model, same checks.
+
+| Arm | The builder gets | Person's cost |
+| --- | --- | --- |
+| bare | the core description only | none |
+| telling | the person's own open telling (Part A) | one sitting |
+| corrected spec | the model's default spec with the person's corrections | one sitting and one review |
+| written records | the same decisions as short records with reasons | writing time |
+| ask every step | may stop and ask the person whenever it likes | counted live |
+
+`bare` is the floor and `ask every step` is the reference for the top. The gap between them is how
+much this person matters on this tool. Each middle arm is judged by how much of that gap it closes
+per minute of the person's time.
+
+**Not goals now.** Whether a model can predict the person's multiple-choice answers; which model
+is best; builder process (BIG1, BIG2); technical against non-technical people (recorded per
+person, not an arm); how people differ from each other (needs more people, comes after this
+works on one).
+
+**Known weak points.** The checks come from the same person who feeds the arms, so making the
+checks may change what they want; the checks are fixed first and a retest is planned for that.
+One person and one tool is a pilot, not a finding. `ask every step` with a live person cannot be
+repeated cheaply, so it gets few repeats.
