@@ -169,3 +169,23 @@ the Lotl command-line tool is installed, the same step can take a spoken answer 
 tool is being changed now, so the kit talks to it through a small adapter written at step 5, not
 before. How each answer was given (spoken or typed) is recorded. The repo states that the owner
 makes Lotl.
+
+### Owner decisions, 2026-12-25 (later the same day)
+
+- **One project for everything:** a local money tool that records spending and splits it among
+  people. It is the owner's real need, and it is used for the local run and the public kit. The
+  household to-do tool is dropped from this plan. Step 4 becomes a dry run of the packaged kit on
+  the same project, and its question bank must be frozen before step 2 so the owner answers once.
+- **Public answers:** everyone answers the same bank, so the owner's answers on this project are
+  not private.
+- **Study fixture and real tool stay apart.** Study builds are thrown away and use made-up data.
+  The owner's real tool is built separately, later, and may be opened for others to extend. No
+  real financial data enters this repository or any study build.
+- **Whole-finance features** (investments, budgets, imports) enter as scope forks, "in or out",
+  not as things every build must contain.
+- **New question, the form of the record.** With the same decisions inside, does it matter whether
+  they are kept as ADRs with reasons, a flat list of decisions, or a short profile? Tested as its
+  own step after the ladder (step 3), one change at a time. Round 7 found reasons attached to
+  guesses added nothing for a written client (`CHAPTER-2-RUN-7.md`); this checks it for a person.
+
+Draft bank: `queue/designs/HI1-QUESTION-BANK-DRAFT.md`.
