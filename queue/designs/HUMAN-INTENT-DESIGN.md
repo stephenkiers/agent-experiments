@@ -7,9 +7,11 @@ spot-check pending). Section 10 is the execution plan. Nothing after P0 is specc
 
 Every chapter 2 result so far used a client written by a model. Round 1 found 10.7 of 40 hidden
 decisions from the request alone and 40.0 from the full record (`EVIDENCE.md`). Round 15 found a
-stronger builder does not guess better (`CHAPTER-2-RUN-15.md`). BIG1 and BIG2 found builder process
-moved nothing beyond noise (`CHAPTER-2-RUN-16.md`, `CHAPTER-2-RUN-17.md`). All of it points at the
-person's input as the lever, and none of it measured a person.
+stronger builder does not guess better (`CHAPTER-2-RUN-15.md`). BIG1 and BIG2 could not tell
+their process arms apart: BIG1 sat at the ceiling with one build per cell, and BIG2 stopped at its
+gate for lack of headroom (`CHAPTER-2-RUN-16.md`, `CHAPTER-2-RUN-17.md`). That is not evidence that
+process does nothing. The asking rounds do point at the person's input as a lever, and none of
+them measured a person.
 
 ## 2. Questions
 
@@ -136,7 +138,7 @@ results are seen without a label saying so.
 
 ## 10. Execution plan (added 2026-12-25, after HI0)
 
-HI0 said where to aim. Models picked the owner's choice least often on interfaces and contracts,
+HI0 gave a first hint of where to aim, not more: the split below was seen after scoring, rests on 2 to 13 items per kind, and no item has been checked by the owner. Models picked the owner's choice least often on interfaces and contracts,
 policy and risk, tooling and process, and scope (50 to 57%), and most often on naming, failure
 handling and build-or-reuse (76 to 88%). Question banks below are weighted to the first group.
 Those kinds rest on unchecked items until the owner's spot-check is marked.
@@ -203,3 +205,23 @@ Draft bank: `queue/designs/HI1-QUESTION-BANK-DRAFT.md`.
 - **A new thing to measure:** how much of a person's Part B and C answers a model can already
   work out from their Part A telling alone. That is the "how do we get it out of someone who does
   not explain it in technical words" question, and it becomes a rung of the ladder.
+
+### Independent review, 2026-12-25 (late)
+
+An Opus session that took no part in the work reviewed this line at the owner's request. Its main
+points, recorded here so they are not lost; the owner has not yet decided on them:
+
+- The question is worth asking, but HI1 measures agreement on multiple-choice letters, and nothing
+  yet links that agreement to whether a build fits the person.
+- The bank was redesigned three times in a day around one person's answers. Several draft 3
+  options sit close to the owner's own wording.
+- `queue/tests/160-HI1.md` contradicts itself in several places after the two change notes and
+  must be reconciled before any run.
+- A more direct instrument: the model writes its default spec from the core description and the
+  person's own telling; the person marks what is wrong; the corrections are the gap, and checks
+  built from the corrected spec score builds. This uses the bench's own finding that people
+  correct a guess better than they answer questions (Round 1).
+- Before anyone else is recruited: consent and withdrawal, one privacy rule, a committed analysis
+  plan, a target number of people with a reason, a retest, and a stopping point.
+- Three passages claimed more than the evidence showed; they were corrected in the same commit as
+  this note (section 1, section 10, and the HI0 row in `FINDINGS.md`).

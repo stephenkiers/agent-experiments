@@ -81,7 +81,7 @@ as a clean model comparison. Neither results file accounts for it. Source:
 
 | Experiment | Question | Answer | Repeats | Source |
 |---|---|---|---|---|
-| HI0 (private, Lotl's decision records) | Given the situation and the real options of a decision one person made, how often does a model pick what they picked, and do their earlier decision records help? | **About two times in three, and earlier records add about 13 points.** Options only: Sonnet 67.4%, Haiku 56.5% (chance 33.3%). With a digest of earlier records: 80.4% and 68.8%. Records from other areas only: about half of that gain. Four kinds of decision sit near 50 to 57% and five near 76 to 88%; 3 items were missed by every call. Leak check passed at the line (6 of 20) after one re-strip. Six of seven predictions wrong. Owner spot-check pending. | 69 items, 2 per rung and model | `HI0-RESULTS.md` |
+| HI0 (private, Lotl's decision records) | Given the situation and the real options of a decision one person made, how often does a model pick what they picked, and do their earlier decision records help? | **About two times in three, and earlier records add about 13 points.** Options only: Sonnet 67.4%, Haiku 56.5% (chance 33.3%). With a digest of earlier records: 80.4% and 68.8%. Records from other areas only: +5.8 points, with an interval that includes zero (-1.1 to 12.7). Seen after scoring, on 2 to 13 items per kind with overlapping intervals: four kinds sit near 50 to 57% and five near 76 to 88%. 3 items were missed by every call. Leak check passed at the line (6 of 20) after one re-strip. Six of seven predictions wrong. Owner spot-check pending. | 69 items, 2 per rung and model | `HI0-RESULTS.md` |
 
 ## Applied in claude-helpers
 
