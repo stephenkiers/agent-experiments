@@ -1,18 +1,20 @@
 # HI1 question bank, draft 1: a local money tool that splits spending among people
 
-Status: **draft for the owner to edit, 2026-12-25.** Written by a model. The owner should strike
+Status: **draft 2 for the owner to confirm, 2026-12-25.** Written by a model. The owner should strike
 forks that don't matter, reword options that miss, and add forks a model would not think of; forks
 the owner adds are marked `(owner)` and reported separately. Nothing is answered or run yet.
 
 ## Core description (fixed, the same for everyone; not a question)
 
-One small service that does one thing: it records what was spent and tracks who owes whom. It runs
-on one person's machine. It is a single-purpose service, not a whole finance application: other
-tools would call it. All data in the study is made up.
+Rewritten on 2026-12-25 from the owner's spoken description, after the owner read draft 1. Draft 1
+described a tool that "tracks who owes whom"; the owner's need is different.
 
-Owner, 2026-12-25: the service is a narrow microservice, and it uses dependency injection. The
-first is fixed here. The second is asked as fork 31, so that it can be measured (see the note
-there); the owner may move it up into this description instead.
+One small service that does one thing. For each transaction it records what the transaction
+contained, as line items taken from its receipt, and who or what each item was for. An item, or
+part of an item, can be assigned to people and to projects (a restaurant bill among the people who
+ate; a hardware-store purchase to a renovation). It is a narrow service that other tools call, part
+of a larger personal finance setup, not a whole finance application. All data in the study is made
+up.
 
 How it is used (design: `HUMAN-INTENT-DESIGN.md`, section 10, step 2): models seal a guess for
 every fork under each rung of the input ladder. Then the person answers. Every fork accepts
@@ -90,3 +92,27 @@ Weighting follows `HI0-RESULTS.md`: most forks are of the kinds models predicted
     the code that uses them (c) module-level globals or singletons (d) whatever is shortest
     Note: the owner's answer is (a), stated before the bank was frozen, so this fork is scored
     for models only and left out of the owner's own retest.
+
+## Forks added from the owner's description
+
+Forks 1 to 31 are worded as in draft 1, before the owner answered (fork 9 and fork 31 were changed
+earlier the same day, also before any answer). Forks 32 to 36 were written **after** the owner's
+spoken answers, from things the owner raised. Their options were written by a model that had seen
+the answer, so they are reported separately from 1 to 31.
+
+32. `(owner)` Getting line items out of a receipt (text or a photo): (a) built into this service
+    (b) done by a parser that is passed in, so it can be swapped (c) not this service's job;
+    callers send line items already extracted
+33. `(owner)` Suggesting who an item is for, from what the person has done before: (a) not in
+    (b) built-in rules the person writes (c) a separate service that is passed in (d) in, but
+    every suggestion must be confirmed
+34. `(owner)` Splitting one line item between people: (a) not allowed; whole items only (b) new
+    records with exact amounts replace the original, which is kept and marked superseded (c) one
+    record that carries shares
+35. `(owner)` Where the records of people live: (a) in this service (b) in another service; this
+    one keeps only their ids (c) names typed as free text on each item
+36. `(owner)` Does assigning an item to someone mean they owe money? (a) yes, always (b) never; it
+    is attribution only (c) only when marked as owed
+
+Some of forks 1 to 31 assume debts are settled inside this service (19, 20, 21). They stay as
+written; "outside this service" is a valid answer in words.
