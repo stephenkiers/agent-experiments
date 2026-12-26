@@ -189,3 +189,17 @@ makes Lotl.
   guesses added nothing for a written client (`CHAPTER-2-RUN-7.md`); this checks it for a person.
 
 Draft bank: `queue/designs/HI1-QUESTION-BANK-DRAFT.md`.
+
+### Owner decisions, 2026-12-25 (evening)
+
+- **The study stays agnostic.** It is not tied to the owner's own finance application and does not
+  publish it: knowing the real application would change people's answers. The core description
+  names no existing product.
+- **The bank is written for non-technical people,** in situations, with an open telling first
+  (Part A), then situations with shuffled options (Part B), then optional builder questions
+  (Part C). "No opinion, let the builder decide" is always allowed and is counted.
+- **The owner's run is a pilot.** The owner answered draft 1 and then asked for the rewrite, so
+  the bank was shaped by their answers. Counted results come from other people on the frozen bank.
+- **A new thing to measure:** how much of a person's Part B and C answers a model can already
+  work out from their Part A telling alone. That is the "how do we get it out of someone who does
+  not explain it in technical words" question, and it becomes a rung of the ladder.
