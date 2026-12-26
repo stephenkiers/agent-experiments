@@ -36,18 +36,64 @@ python3 harness/hi1/build.py --arm telling --repeat 1 \
   The script stops if that folder is inside this repository, or under a git checkout or a `CLAUDE.md`.
 - The builder gets `REQUEST.md`: the core description, then the arm's text. It gets nothing else.
 - The prompt is the same for every arm but one sentence: `ask` may ask, the others may not.
-- The builder has no network and cannot install anything. That is the bench's sandbox
-  (`harness/sandbox-settings.json`), and the prompt says so.
+- `--sandbox closed` (the default): the builder has no network and cannot install anything. That is
+  the bench's sandbox (`harness/sandbox-settings.json`). `--sandbox toolbox`: see "The toolbox sandbox".
+- One more sentence of the prompt differs by sandbox, and is the same for every arm. Both name the
+  stack (TypeScript on Node, Postgres). `closed` adds that nothing is installed and stand-ins must be
+  written; `toolbox` points at `TOOLBOX.md`.
 
 The run folder gets:
 
-- `build.json`: arm, repeat, model, prompt, hashes of the inputs, cost, wall time, the work folder.
+- `build.json`: arm, repeat, sandbox, model, prompt, hashes of the inputs, cost, wall time, the work
+  folder. For `toolbox` also the template's hash, the package versions, the settings file's hash and
+  the database's name (not its password).
 - `sessions/`: one record per builder session, with its environment block.
 - `files.txt`: every file in the finished work folder, with sizes.
 - `build-history.txt`: the work folder's commits, one per session.
 
 The arm's text is not copied into the run folder. Only its hash and size are.
 A run folder that already holds `build.json` is refused. A run is never rewritten.
+
+## The toolbox sandbox
+
+For the sandbox pilot in the spec. Set up once, then pass `--sandbox toolbox` to `build.py` and `mark.py`:
+
+```sh
+python3 harness/hi1/toolbox.py prepare    # needs the network; builds the template
+python3 harness/hi1/toolbox.py db-up      # one Postgres container, 127.0.0.1:55432 only
+python3 harness/hi1/toolbox.py info       # versions, hash, size
+python3 harness/hi1/toolbox.py db-new     # a fresh database; prints its connection string
+python3 harness/hi1/toolbox.py db-down    # removes the container and every database in it
+```
+
+- The template is `$BENCH_WORK/HI1/toolbox-template`, outside this repository. It holds `package.json`,
+  `package-lock.json`, `node_modules`, `.gitignore` (so the harness does not commit `node_modules`
+  after each session) and `TOOLBOX.md`. The packages, pinned in `toolbox.py`: typescript 7.1.2,
+  tsx 4.23.16, @types/node 24.19.5, pg 8.23.1, @types/pg 8.23.1, sharp 0.35.6.
+- Each build gets its own copy of the template. A copy, never a link: an installer run through a
+  linked `node_modules` empties the folder it points at. The script stops if it finds a link.
+- Each build, and each marking, gets a fresh empty database with its own login, in `DATABASE_URL`.
+  That login can connect to no other database, so one build or marker cannot read another's.
+  A marker gets the build's own copy of the packages and `TOOLBOX.md` beside `CHECKS.md`.
+- The container is `planning-bench-hi1-toolbox-pg`, from the `postgres:16` image already on the
+  machine (it is never pulled), with no named volume. The script stops if it is not running.
+- `files.txt` leaves `node_modules` out for a toolbox build; the template hash stands for it.
+
+The settings file is `sandbox-settings-toolbox.json`. It differs from `harness/sandbox-settings.json`
+in `sandbox.network` only, and `toolbox.py` stops if it differs in anything else:
+
+- `"allowLocalPorts": [55432]` is added. A sandboxed command may connect to that one port on this
+  machine. It may not listen, and no other local port opens.
+- `"strictAllowlist": true` is left out. On CLI 2.1.358, `allowLocalPorts` does nothing while it is set.
+  `allowedDomains` stays empty and the session cannot be prompted, so every other host is still refused.
+
+Tried on CLI 2.1.358, macOS, 2026-12-26, inside a session: the database port connects; another local
+Postgres port, listening on a port, `curl` and `npm install` are all refused. With the closed settings
+file the database port is refused too. A new CLI version should be tried again before it is trusted.
+
+Two things that do not work in either sandbox, found the same day: a program cannot listen on a port
+(a service cannot be reached over HTTP, even by its own tests), and `npx tsx file.ts` fails because
+it opens a local socket. `node --import tsx file.ts` works, and `TOOLBOX.md` says so.
 
 ## The `ask` arm
 
@@ -102,6 +148,8 @@ python3 harness/hi1/mark.py --build <work folder> --checks <checks file> \
 python3 harness/hi1/mark.py --build <work folder> --checks <checks file> \
     --out <run folder>/marks-2.json --marker-id 2
 ```
+
+Add `--sandbox toolbox` for a build that was made with it.
 
 - `--build` is `work` in the build's `build.json`.
 - The marker works in a temporary folder outside this repository. It holds `build/` (a copy, without

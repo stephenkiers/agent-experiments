@@ -2,11 +2,16 @@
 """HI1: one blind marking of one build against the numbered checks (queue/tests/160-HI1.md).
 
 usage: mark.py --build WORK_FOLDER --checks FILE --out FILE.json [--marker-id 1|2] [--budget 2]
+               [--sandbox {closed,toolbox}]
 
 The marker works in a temporary folder outside this repository that holds `build/` (a copy of the build,
 without its history, REQUEST.md, ANSWERS.md or QUESTION.md) and CHECKS.md. It is not told the arm. It may
 write stand-ins for outside services. It writes MARKS.json; --out gets
 {"marks": [{"check", "pass", "evidence"}], ...}. A check the marker did not mark has "pass": null.
+
+--sandbox toolbox, for a build made with it: the marker's session can reach one fresh, empty Postgres
+database of its own (not the builder's) and gets TOOLBOX.md beside CHECKS.md. The packages are the ones in
+the build's own copy. One sentence of the prompt differs.
 
 Each build is marked twice: run once with --marker-id 1 and once with --marker-id 2, each to its own
 --out. Run with BENCH_EXP=HI1 BENCH_CAP=80."""
@@ -16,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lib  # noqa: E402
 from lib import c, run_session  # noqa: E402
+import toolbox  # noqa: E402
 
 LEFT_OUT = (".git", "__pycache__", "*.pyc", "REQUEST.md", "ANSWERS.md", "QUESTION.md")
 PROMPT = """This folder holds `build/`, a small service someone built, and `CHECKS.md`, a numbered list of checks. Each check describes behaviour that can be seen from outside the build. Find out, for every check, whether this build passes it.
@@ -31,6 +37,16 @@ Write `MARKS.json` in this folder (not in `build/`): a JSON array with one entry
 Write the file after the first few checks and keep it up to date as you go, so it is complete if you are stopped. Mark every check."""
 AGAIN = ("MARKS.json is missing, is not valid JSON, or has no entry for these checks: {missing}. Mark them and write "
          "the whole of MARKS.json again, one entry for every check in CHECKS.md.")
+CLOSED = "You have no network access and cannot install anything."
+TOOLBOX = ("`TOOLBOX.md` in this folder says which packages are already installed in `build/node_modules` and how "
+           "to reach a fresh, empty Postgres database. You have no other network access and cannot install "
+           "anything else.")
+
+
+def prompt_for(sandbox="closed"):
+    """PROMPT is the closed sandbox's, as it was. The toolbox's differs in that one sentence."""
+    assert PROMPT.count(CLOSED) == 1
+    return PROMPT if sandbox == "closed" else PROMPT.replace(CLOSED, TOOLBOX)
 
 
 def check_ids(text):
@@ -92,6 +108,8 @@ def mark(a):
     ids = check_ids(checks)
     if not ids:
         sys.exit("no numbered checks found in --checks")
+    sandbox = getattr(a, "sandbox", None) or "closed"
+    prompt = prompt_for(sandbox)
     c.room(a.budget)
     tag = f"hi1-mark-m{a.marker_id}-{build.name}"
     session_file = out.with_name(out.stem + ".session")
@@ -100,25 +118,36 @@ def mark(a):
         tmp = lib.outside(tmp)
         shutil.copytree(build, tmp / "build", symlinks=True, ignore=shutil.ignore_patterns(*LEFT_OUT))
         (tmp / "CHECKS.md").write_text(checks_text(checks))
+        box, env, settings = None, None, None
+        if sandbox == "toolbox":
+            # the build brings its own copy of the packages; the marker gets a database of its own
+            toolbox.sandbox_port()
+            db = toolbox.new_database()
+            shutil.copyfile(toolbox.TEMPLATE / "TOOLBOX.md", tmp / "TOOLBOX.md")
+            box = {**toolbox.info(), "build_packages": toolbox.installed(tmp / "build"),
+                   "settings": toolbox.SETTINGS.name, "settings_sha256": lib.sha(toolbox.SETTINGS.read_text()),
+                   "database": db["name"]}
+            env, settings = {toolbox.ENV_VAR: db["url"]}, toolbox.SETTINGS
         try:
-            row = lib.session(tmp, f"{session_file}-1.json", "mark", PROMPT, a.budget, tag)
+            row = lib.session(tmp, f"{session_file}-1.json", "mark", prompt, a.budget, tag, None, settings, env)
             sessions.append(row)
             marks = read_marks(tmp, row["text"], ids)
             missing = [m["check"] for m in marks if m["pass"] is None]
             left = round(a.budget - row["cost_usd"], 2)
             if missing and row["session_id"] and not row["timed_out"] and left >= lib.MIN_SESSION:
                 row = lib.session(tmp, f"{session_file}-2.json", "mark-again", AGAIN.format(missing=missing), left,
-                                  tag + "-again", row["session_id"])
+                                  tag + "-again", row["session_id"], settings, env)
                 sessions.append(row)
                 marks = read_marks(tmp, row["text"], ids)
         except c.CapReached as e:
             sys.exit(f"not marked: {e}")
-        added = lib.listing(tmp)
+        added = lib.listing(tmp, ("node_modules",) if box else ())
     for s in sessions:
         s.pop("text")
     done = [m for m in marks if m["pass"] is not None]
-    record = {"experiment": "HI1", "build": build.name, "marker_id": a.marker_id, "model": lib.MODEL,
-              "effort": run_session.effort_for(lib.MODEL), "prompt": PROMPT, "prompt_sha256": lib.sha(PROMPT),
+    record = {"experiment": "HI1", "build": build.name, "marker_id": a.marker_id, "sandbox": sandbox,
+              "toolbox": box, "model": lib.MODEL,
+              "effort": run_session.effort_for(lib.MODEL), "prompt": prompt, "prompt_sha256": lib.sha(prompt),
               "checks_sha256": lib.sha(checks), "checks": len(ids), "marked": len(done),
               "passed": sum(1 for m in done if m["pass"]), "budget_usd": a.budget,
               "cost_usd": round(sum(s["cost_usd"] for s in sessions), 4),
@@ -137,6 +166,7 @@ def main(argv=None):
     ap.add_argument("--out", required=True, help="where the marks go, e.g. <run folder>/marks-1.json")
     ap.add_argument("--marker-id", type=int, choices=(1, 2), default=1)
     ap.add_argument("--budget", type=float, default=2.0, help="dollars for this marking")
+    ap.add_argument("--sandbox", choices=lib.SANDBOXES, default="closed", help="the sandbox the build was made with")
     a = ap.parse_args(argv)
     rec = mark(a)
     print(json.dumps({k: rec[k] for k in ("build", "marker_id", "checks", "marked", "passed", "cost_usd", "wall_seconds", "hit_budget")}))

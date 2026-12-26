@@ -2,12 +2,17 @@
 """HI1: one build of one arm (queue/tests/160-HI1.md).
 
 usage: build.py --arm {bare,telling,corrected-spec,records,ask} --repeat N --core FILE --out RUN_FOLDER
-                [--input FILE] [--budget 4] [--bank FILE.jsonl] [--live] [--grow-bank]
+                [--sandbox {closed,toolbox}] [--input FILE] [--budget 4] [--bank FILE.jsonl] [--live] [--grow-bank]
                 [--max-questions 60] [--attention-limit-min 60] [--poll 2]
 
 The builder works in a new folder under $BENCH_WORK/HI1 (default ~/planning-bench-work/HI1), outside this
 repository. It is given REQUEST.md (the core description, then the arm's text if the arm has one) and one
 prompt. The prompt is the same for every arm but for one sentence: whether it may ask.
+
+--sandbox closed (the default): no network, nothing installed, nothing can be installed. --sandbox toolbox:
+the work folder starts as a copy of the toolbox template (toolbox.py prepare) and the session can reach one
+fresh Postgres database (toolbox.py db-up) and nothing else. One sentence of the prompt differs by sandbox;
+it is the same for every arm.
 
 `ask`: the builder writes a question to QUESTION.md and stops. The question is looked up in the answer
 bank (--bank); if it is not there it is added to pending-questions.md in the run folder and the build
@@ -22,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lib  # noqa: E402
 from lib import c, run_session  # noqa: E402
+import toolbox  # noqa: E402
 
 ARMS = ("bare", "telling", "corrected-spec", "records", "ask")
 NEEDS_INPUT = ("telling", "corrected-spec", "records")
@@ -31,11 +37,18 @@ MAY_ASK = ("You may ask the person a question at any point, before or during the
            "question to QUESTION.md in this folder, in plain words, and end your turn at once; you will be resumed "
            "with the answer added to ANSWERS.md. One question each time you stop. Where you choose not to ask, "
            "decide and carry on. When the build is finished, QUESTION.md must not exist.")
+STACK = ("The stack is TypeScript on Node, with Postgres for storage. Nothing in this folder can listen on a "
+         "network port, so the service must also be usable from the command line without a server running.")
+SANDBOX = {
+    "closed": STACK + " You have no network access and cannot install anything: no packages and no Postgres are "
+              "here, so write a small stand-in yourself for each one the service needs.",
+    "toolbox": STACK + " TOOLBOX.md in this folder says which packages are already installed and how to reach the "
+               "database. You have no other network access and cannot install anything else."}
 PROMPT = """Read REQUEST.md in this folder. It describes a small service one person wants, and it holds everything you have been given from that person.
 
 Build the service in this folder, complete and working, so that it does what this person would want.
 
-- You have no network access and cannot install anything. Where the service would talk to something outside this machine, build against a small stand-in you write yourself, kept apart so the real thing can be swapped in later.
+- {sandbox} Where the service would talk to something outside this machine, build against a small stand-in you write yourself, kept apart so the real thing can be swapped in later.
 - Use made-up data only.
 - Write README.md: how to start the service, how to use it, and what you decided where the request left a choice open.
 - {ask}
@@ -54,8 +67,8 @@ New question:
 {question}"""
 
 
-def prompt_for(arm):
-    return PROMPT.format(ask=MAY_ASK if arm == "ask" else NO_ASK)
+def prompt_for(arm, sandbox="closed"):
+    return PROMPT.format(ask=MAY_ASK if arm == "ask" else NO_ASK, sandbox=SANDBOX[sandbox])
 
 
 def request_text(core, given):
@@ -206,11 +219,15 @@ def build(a, ask=None, wait=wait_for_answer):
     # a new folder every time; its name tells the session nothing
     work = Path(tempfile.mkdtemp(prefix=f"job-{time.strftime('%Y%m%d-%H%M%S')}-", dir=lib.WORKROOT)).resolve()
     work.chmod(0o755)
+    sandbox = getattr(a, "sandbox", None) or "closed"
+    box, env = toolbox.start(work) if sandbox == "toolbox" else (None, None)
+    settings = toolbox.SETTINGS if box else None
     request = request_text(core, given)
     (work / "REQUEST.md").write_text(request)
-    prompt = prompt_for(a.arm)
+    prompt = prompt_for(a.arm, sandbox)
     tag = f"hi1-{a.arm}-r{a.repeat}"
-    record = {"experiment": "HI1", "status": "running", "arm": a.arm, "repeat": a.repeat, "model": lib.MODEL,
+    record = {"experiment": "HI1", "status": "running", "arm": a.arm, "repeat": a.repeat, "sandbox": sandbox,
+              "toolbox": box, "model": lib.MODEL,
               "effort": run_session.effort_for(lib.MODEL), "prompt": prompt, "prompt_sha256": lib.sha(prompt),
               "core_sha256": lib.sha(core), "input_sha256": lib.sha(given) if given.strip() else None,
               "input_bytes": len(given.encode()), "request_sha256": lib.sha(request), "work": str(work),
@@ -229,7 +246,7 @@ def build(a, ask=None, wait=wait_for_answer):
         if left < lib.MIN_SESSION:
             return None
         row = lib.session(work, out / "sessions" / f"{len(sessions) + 1:02d}-{label}.json", label, text,
-                          round(left, 2), f"{tag}-{label}", resume)
+                          round(left, 2), f"{tag}-{label}", resume, settings, env)
         row.pop("text")
         sessions.append(row)
         return row
@@ -277,7 +294,8 @@ def build(a, ask=None, wait=wait_for_answer):
             not_in_bank_share=(round(sum(1 for r in asker.rows if not r["from_bank"]) / len(asker.rows), 3)
                                if asker.rows and not a.live else None))
         lib.write(out / "match-calls.json", asker.calls)
-    lib.write(out / "files.txt", lib.listing(work))
+    # the toolbox's own packages are the template's, recorded by hash: not listed file by file
+    lib.write(out / "files.txt", lib.listing(work, ("node_modules",) if box else ()))
     lib.write(out / "build-history.txt", run_session.git(work, "log", "--reverse", "--shortstat", "--format=%h %s").stdout)
     lib.write(out / "build.json", record)
     return record
@@ -287,6 +305,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--arm", required=True, choices=ARMS)
     ap.add_argument("--repeat", required=True, type=int)
+    ap.add_argument("--sandbox", choices=lib.SANDBOXES, default="closed",
+                    help="closed: nothing installed, no network. toolbox: the template's packages and one Postgres")
     ap.add_argument("--core", required=True, help="the core description, the same file for every arm")
     ap.add_argument("--input", help="the arm's text (telling, corrected-spec, records); none for bare and ask")
     ap.add_argument("--out", required=True, help="the run folder for this build")
@@ -299,7 +319,7 @@ def main(argv=None):
     ap.add_argument("--poll", type=float, default=2.0, help="seconds between looks for the person's answer")
     a = ap.parse_args(argv)
     rec = build(a)
-    print(lib.tilde(json.dumps({k: rec.get(k) for k in ("arm", "repeat", "work", "cost_usd", "wall_seconds", "stopped", "hit_budget",
+    print(lib.tilde(json.dumps({k: rec.get(k) for k in ("arm", "repeat", "sandbox", "work", "cost_usd", "wall_seconds", "stopped", "hit_budget",
                                               "questions", "interruptions", "from_bank")})))
 
 

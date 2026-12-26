@@ -11,7 +11,7 @@ os.environ.update(BENCH_PRIVATE=str(_tmp / "private"), BENCH_LEDGER=str(_tmp / "
 os.environ.pop("BENCH_STUB", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lib  # noqa: E402
-import build, mark, score  # noqa: E402,E401
+import build, mark, score, toolbox  # noqa: E402,E401
 from lib import c, run_session  # noqa: E402
 
 
@@ -35,7 +35,7 @@ class Fake:
 
 def args(**kw):
     base = dict(arm="bare", repeat=1, core=str(_tmp / "core.md"), input=None, out=None, budget=4.0, bank=None,
-                live=False, grow_bank=False, max_questions=60, attention_limit_min=60, poll=0.0)
+                live=False, grow_bank=False, max_questions=60, attention_limit_min=60, poll=0.0, sandbox="closed")
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -94,6 +94,26 @@ class Pure(unittest.TestCase):
         plain = {build.prompt_for(a) for a in ("bare", "telling", "corrected-spec", "records")}
         self.assertEqual(len(plain), 1)
         self.assertEqual(build.prompt_for("ask").replace(build.MAY_ASK, build.NO_ASK), plain.pop())
+
+    def test_sandbox_prompts_and_settings(self):
+        for arm in build.ARMS:                              # the sandbox sentence is the only difference, for every arm
+            closed, box = build.prompt_for(arm), build.prompt_for(arm, "toolbox")
+            self.assertEqual(closed, build.prompt_for(arm, "closed"))
+            self.assertNotEqual(closed, box)
+            self.assertEqual(closed.replace(build.SANDBOX["closed"], build.SANDBOX["toolbox"]), box)
+            self.assertEqual(closed.count(build.STACK), 1)
+            self.assertEqual(box.count(build.STACK), 1)
+        self.assertEqual(len({build.prompt_for(a, "toolbox") for a in ("bare", "telling", "corrected-spec", "records")}), 1)
+        self.assertEqual(mark.prompt_for(), mark.PROMPT)
+        self.assertEqual(mark.prompt_for("toolbox"), mark.PROMPT.replace(mark.CLOSED, mark.TOOLBOX))
+        self.assertIn("TOOLBOX.md", mark.prompt_for("toolbox"))
+        # the toolbox settings file is the closed one plus the one local port, and nothing wider
+        self.assertEqual(toolbox.settings_difference(), toolbox.DIFFERENCE)
+        self.assertEqual(toolbox.sandbox_port(), toolbox.PORT)
+        net = json.loads(toolbox.SETTINGS.read_text())["sandbox"]["network"]
+        self.assertEqual(net, {"allowedDomains": [], "allowLocalPorts": [toolbox.PORT]})
+        self.assertIn("DATABASE_URL", toolbox.TOOLBOX_MD.format(node=24, packages="", pg_major=16, env=toolbox.ENV_VAR))
+        self.assertFalse(str(toolbox.TEMPLATE).startswith(str(c.ROOT)))
 
     def test_alpha(self):
         # Krippendorff, "Computing Krippendorff's Alpha-Reliability", binary data, two observers, no missing:
@@ -205,6 +225,125 @@ class Sessions(unittest.TestCase):
             build.build(args(out=str(out)))
         for k in ("BENCH_LEDGER", "BENCH_PRIVATE", "BENCH_EXP", "BENCH_CAP", "BENCH_WORK"):
             self.assertNotIn(k, os.environ)                 # not handed on to a session
+
+    def fake_toolbox(self):
+        """A small template where prepare would put the real one, and a database that is only a name."""
+        t = toolbox.TEMPLATE
+        if not t.exists():
+            for name, version in toolbox.PACKAGES.items():
+                d = t / "node_modules" / name
+                d.mkdir(parents=True)
+                (d / "package.json").write_text(json.dumps({"name": name, "version": version}))
+            (t / "node_modules" / ".bin").mkdir()
+            (t / "node_modules" / ".bin" / "tsc").symlink_to("../typescript/package.json")   # as npm links them
+            (t / "package.json").write_text(json.dumps({"dependencies": toolbox.PACKAGES}))
+            (t / "package-lock.json").write_text("{}")
+            (t / ".gitignore").write_text("node_modules/\n")
+            (t / "TOOLBOX.md").write_text("what is here\n")
+        made = []
+
+        def new_database(name=None):
+            made.append(f"db_{len(made) + 1}")
+            return {"name": made[-1], "url": f"postgresql://u:p@127.0.0.1:{toolbox.PORT}/{made[-1]}"}
+        real = toolbox.new_database, toolbox.db_running
+        toolbox.new_database, toolbox.db_running = new_database, lambda: True
+        self.addCleanup(lambda: (setattr(toolbox, "new_database", real[0]), setattr(toolbox, "db_running", real[1])))
+        return made
+
+    def test_toolbox_build(self):
+        made = self.fake_toolbox()
+        seen = {}
+
+        def step(work):
+            seen["url"] = os.environ.get("DATABASE_URL")
+            self.assertEqual(sorted(p.name for p in work.iterdir() if p.name != ".git"),
+                             [".gitignore", "REQUEST.md", "TOOLBOX.md", "node_modules", "package-lock.json", "package.json"])
+            self.assertFalse((work / "node_modules").is_symlink())           # a copy, never a link
+            self.assertNotEqual((work / "node_modules" / "pg").stat().st_ino, (toolbox.TEMPLATE / "node_modules" / "pg").stat().st_ino)
+            self.assertTrue((work / "node_modules" / ".bin" / "tsc").resolve().is_relative_to(work))
+            (work / "notes.ts").write_text("export {}\n")
+        fake = run_session.claude = Fake([step])
+        out = _tmp / "runs" / "toolbox-bare-1"
+        rec = build.build(args(out=str(out), sandbox="toolbox"))
+        cmd = fake.cmds[0]
+        self.assertEqual(cmd[cmd.index("--settings") + 1], str(toolbox.SETTINGS))
+        self.assertEqual(cmd[2], build.prompt_for("bare", "toolbox"))
+        self.assertEqual(seen["url"], f"postgresql://u:p@127.0.0.1:{toolbox.PORT}/db_1")
+        self.assertNotIn("DATABASE_URL", os.environ)                         # taken back after the session
+        self.assertIs(run_session.claude, fake)                              # and so is the settings swap
+        saved = json.loads((out / "build.json").read_text())
+        self.assertEqual((saved["sandbox"], saved["toolbox"]["packages"], saved["toolbox"]["database"]),
+                         ("toolbox", toolbox.PACKAGES, "db_1"))
+        self.assertEqual(saved["toolbox"]["template_sha256"], toolbox.template_hash())
+        self.assertEqual(saved["toolbox"]["settings"], "sandbox-settings-toolbox.json")
+        self.assertNotIn("u:p@", (out / "build.json").read_text())           # the connection string is not kept
+        files = (out / "files.txt").read_text()
+        self.assertIn("notes.ts", files)
+        self.assertNotIn("node_modules", files)
+        self.assertEqual(rec["status"], "finished")
+        # the same arm, closed: the bench's own settings file, no template, no database, no variable
+        def closed(work):
+            self.assertEqual(sorted(p.name for p in work.iterdir() if p.name != ".git"), ["REQUEST.md"])
+            self.assertNotIn("DATABASE_URL", os.environ)
+        fake = run_session.claude = Fake([closed])
+        rec = build.build(args(out=str(_tmp / "runs" / "toolbox-closed-1")))
+        cmd = fake.cmds[0]
+        self.assertEqual(cmd[cmd.index("--settings") + 1], str(c.SETTINGS))
+        self.assertEqual((rec["sandbox"], rec["toolbox"], made), ("closed", None, ["db_1"]))
+
+    def test_toolbox_refusals(self):
+        self.fake_toolbox()
+        toolbox.db_running = lambda: False                  # no database: nothing is started
+        run_session.claude = Fake([])
+        with self.assertRaises(SystemExit):
+            build.build(args(out=str(_tmp / "runs" / "toolbox-nodb"), sandbox="toolbox"))
+        toolbox.db_running = lambda: True
+        nm = toolbox.TEMPLATE / "node_modules"              # a linked node_modules is refused, not followed
+        nm.rename(nm.with_name("nm-real"))
+        nm.symlink_to("nm-real")
+        try:
+            with self.assertRaises(SystemExit):
+                build.build(args(out=str(_tmp / "runs" / "toolbox-linked"), sandbox="toolbox"))
+        finally:
+            nm.unlink()
+            nm.with_name("nm-real").rename(nm)
+        (nm / "pg" / "package.json").write_text(json.dumps({"version": "0.0.1"}))     # not the pinned version
+        try:
+            with self.assertRaises(SystemExit):
+                toolbox.info()
+        finally:
+            (nm / "pg" / "package.json").write_text(json.dumps({"name": "pg", "version": toolbox.PACKAGES["pg"]}))
+        self.assertEqual(toolbox.info()["packages"], toolbox.PACKAGES)
+
+    def test_toolbox_mark(self):
+        made = self.fake_toolbox()
+        built = _tmp / "work" / "HI1" / "job-t"
+        built.mkdir(parents=True)
+        toolbox.copy_into(built)
+        for name in ("REQUEST.md", "notes.ts", "README.md"):
+            (built / name).write_text(name)
+        checks = _tmp / "checks-t.md"
+        checks.write_text("1. Stores a note.\n")
+
+        def first(tmp):
+            self.assertEqual(sorted(p.name for p in tmp.iterdir() if p.name != ".git"), ["CHECKS.md", "TOOLBOX.md", "build"])
+            self.assertTrue((tmp / "build" / "node_modules" / "pg" / "package.json").exists())
+            self.assertFalse((tmp / "build" / "node_modules").is_symlink())
+            self.assertFalse((tmp / "build" / "REQUEST.md").exists())
+            self.assertEqual(os.environ.get("DATABASE_URL"), f"postgresql://u:p@127.0.0.1:{toolbox.PORT}/db_1")
+            (tmp / "MARKS.json").write_text(json.dumps([{"check": 1, "pass": True, "evidence": "stored and listed"}]))
+        fake = run_session.claude = Fake([first])
+        out = _tmp / "runs" / "toolbox-bare-1" / "marks-1.json"
+        rec = mark.mark(argparse.Namespace(build=str(built), checks=str(checks), out=str(out), marker_id=1, budget=2.0,
+                                           sandbox="toolbox"))
+        cmd = fake.cmds[0]
+        self.assertEqual(cmd[2], mark.prompt_for("toolbox"))
+        self.assertEqual(cmd[cmd.index("--settings") + 1], str(toolbox.SETTINGS))
+        self.assertEqual((rec["sandbox"], rec["toolbox"]["database"], rec["toolbox"]["build_packages"], rec["passed"]),
+                         ("toolbox", "db_1", toolbox.PACKAGES, 1))
+        self.assertFalse(any("node_modules" in line for line in rec["marker_folder_files"]))
+        self.assertNotIn("DATABASE_URL", os.environ)
+        self.assertEqual(made, ["db_1"])                    # one fresh database for this marking
 
     def test_arm_inputs(self):
         (_tmp / "telling.md").write_text("I want it to round to cents.\n")
