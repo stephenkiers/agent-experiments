@@ -37,7 +37,8 @@ including failures, and predictions are committed before the runs they predict.
    growing.
 7. **On real tickets, match the process to the size.** One unattended agent won every small,
    fully specified ticket at a fraction of the cost. claude-helpers' full pipeline won every medium
-   ticket with open decisions, at 13–29× the cost.
+   ticket with open decisions, at 13–29× the cost. Only the pipeline got the owner's answers on
+   those, so the process and the answers can't be separated.
 
 Read the limits before repeating any of this: the bench covers one or two small products, a
 simulated client, and two to five repeats per arm, and the real-ticket experiment covers seven tickets. Each source file states its own limits.
