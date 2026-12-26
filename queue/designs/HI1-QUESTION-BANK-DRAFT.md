@@ -4,8 +4,15 @@ Status: **draft for the owner to edit, 2026-12-25.** Written by a model. The own
 forks that don't matter, reword options that miss, and add forks a model would not think of; forks
 the owner adds are marked `(owner)` and reported separately. Nothing is answered or run yet.
 
-The project: a tool that runs on one person's machine, records what was spent, and tracks who owes
-whom. All data in the study is made up.
+## Core description (fixed, the same for everyone; not a question)
+
+One small service that does one thing: it records what was spent and tracks who owes whom. It runs
+on one person's machine. It is a single-purpose service, not a whole finance application: other
+tools would call it. All data in the study is made up.
+
+Owner, 2026-12-25: the service is a narrow microservice, and it uses dependency injection. The
+first is fixed here. The second is asked as fork 31, so that it can be measured (see the note
+there); the owner may move it up into this description instead.
 
 How it is used (design: `HUMAN-INTENT-DESIGN.md`, section 10, step 2): models seal a guess for
 every fork under each rung of the input ladder. Then the person answers. Every fork accepts
@@ -31,8 +38,8 @@ Weighting follows `HI0-RESULTS.md`: most forks are of the kinds models predicted
 
 ## Interfaces and contracts: how it is driven and what shape the data has
 
-9. Main way to use it: (a) command line (b) local web page (c) a file you edit, with the tool
-   reading it (d) an agent talking to it
+9. How callers reach the service: (a) HTTP with JSON (b) a command line that other programs run
+   (c) a library imported in-process (d) a tool interface for agents, such as MCP
 10. Where the data lives: (a) one SQLite file (b) plain-text files you can read and diff
     (c) one JSON file
 11. Money amounts are stored as: (a) whole cents (b) decimals to two places (c) decimals to more
@@ -78,3 +85,8 @@ Weighting follows `HI0-RESULTS.md`: most forks are of the kinds models predicted
 29. Names for the two sides of a debt in the interface: (a) owes / is owed (b) debit / credit
     (c) plus / minus
 30. A wrong amount typed, such as a negative cost: (a) refuse (b) treat as a refund (c) ask
+31. `(owner)` How the service gets the things it depends on (storage, the clock, exchange rates):
+    (a) dependency injection: passed in from outside, so each can be swapped (b) created inside
+    the code that uses them (c) module-level globals or singletons (d) whatever is shortest
+    Note: the owner's answer is (a), stated before the bank was frozen, so this fork is scored
+    for models only and left out of the owner's own retest.
