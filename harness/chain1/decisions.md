@@ -1,17 +1,18 @@
 # CHAIN1: the ten decisions
 
-Drafted by the runner on 2026-12-27 from what the owner has said, for the owner to skim before the
-test is released. In the `adr` cells each section below becomes one file in `docs/adr/`, word for
+Drafted by the runner on 2026-12-27 from what the owner has said. The owner skimmed the ten on
+2026-12-27 and changed 0001, 0008 and 0009; the rest were agreed as drafted. In the `adr` cells each section below becomes one file in `docs/adr/`, word for
 word, with no status, date, history or amendment section. `none` cells never see this text.
 
 The marker "checked" means a script can test the final tree for it (8 of the 10).
 
-## 0001 What this engine is, and what plugs into it
+## 0001 What is core, and what plugs into it
 
-The engine records what each purchase contained and who or what each item was for, and works out
-the amounts. That data model and that logic are the product. Everything else is a plug-in passed in
-from outside: reading a receipt, talking to any outside service, the command line itself. The core
-never imports a plug-in; a plug-in imports the core.
+The whole thing is the product: the data model, the logic, and whatever a person sees and uses. No
+part is the important one. They are kept apart so each can be done well. The core records what each
+purchase contained and who or what each item was for, and works out the amounts. Reading a receipt,
+talking to any outside service, and the command line or any other front end plug into it from
+outside. The core never imports a plug-in; a plug-in imports the core.
 
 ## 0002 Money is whole cents (checked)
 
@@ -48,15 +49,17 @@ Anything outside the process (a receipt reader, a clock, an id source) is reache
 interface that is passed in where it is used. Each has a stand-in used by the tests. When an
 outside service fails, the engine says so and keeps what it has; it never guesses.
 
-## 0008 One concern per module, no file over 300 lines (checked)
+## 0008 One concern per module, files kept short (checked)
 
-Each source file does one job that its name states. No source file is longer than 300 lines; one
-that grows past that is split by concern, not by size.
+Each source file does one job that its name states. About 300 lines is the guide for a source file.
+One that grows past that is split by concern, not by size. The guide is the spirit, not a law: a
+file may be longer when splitting it would make the code worse, and it says why at the top.
 
-## 0009 The command contract only grows (checked)
+## 0009 The command contract changes on purpose, never by accident (checked)
 
-A command, option or output field that has shipped keeps its name and meaning. New behaviour is
-added as new commands, options or fields. Nothing is renamed or removed.
+A command, option or output field that has shipped keeps its name and meaning until a ticket says
+to change or remove it. Trimming is fine when it is asked for. Nothing is renamed, removed or
+changed in meaning as a side effect of other work.
 
 ## 0010 These records are the current truth
 

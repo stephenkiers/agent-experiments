@@ -2,7 +2,7 @@
 id: CHAIN1
 title: Four kinds of builder, with and without decision records, each building and merging one project over eleven sessions
 status: held
-held_for: owner approval of the cap (over the usual $40) and a skim of the ten decisions; the harness must pass its checks first
+held_for: the harness must pass its checks and a live smoke first; the owner approved the $250 cap, the decisions and the release for then on 2026-12-27
 cap_usd: 250
 private: no
 models: haiku, sonnet and opus builders (pinned; opus arm approved by the owner 2026-12-27), sonnet expert panel, opus blind reader
@@ -74,13 +74,23 @@ Four streams, each run in two forms. Eight cells, kept completely apart.
 | `none` | Nothing. Tickets only. |
 | `adr` | Ten decisions as ten files in `docs/adr/` from the start, each written as the current truth with no status, history or amendment section. Each ticket ends with one line: read `docs/adr/`; when your work changes or adds a decision, overwrite or add a record; git holds the history. Nothing else in the repository mentions them. In `experts`/`adr` the panel gains one consistency seat that is given the records and checks the plan against them. |
 
-The ten decisions (text drafted by the runner from what the owner has said, in
-`harness/chain1/decisions.md`, for the owner to skim before release): what the engine is for and
-what is a plug-in; money as whole minor units; storage behind one interface with no SQL elsewhere;
-schema changes as numbered migrations; nothing is deleted, it is marked and kept; every automatic
-decision is recorded with its reason; outside services behind interfaces, passed in, each with a
-stand-in; one concern per module and no file over 300 lines; the command contract only grows;
-guidance is kept current by overwriting it.
+The ten decisions are in `harness/chain1/decisions.md`. In short: what is core and what plugs in;
+money as whole cents; storage behind one interface with no SQL elsewhere; schema changes as numbered
+migrations; nothing is deleted, it is marked and kept; every automatic decision is recorded with its
+reason; outside services behind interfaces, passed in, each with a stand-in; one concern per module
+and about 300 lines a file as a guide; the command contract changes only on purpose; guidance is
+kept current by overwriting it.
+
+Owner's skim, 2026-12-27, before any run. Agreed as drafted: money, storage, migrations, nothing
+deleted, reasons kept, services passed in, records overwritten. Changed:
+
+- The first decision no longer says the data model and logic are the product. The owner: the whole
+  thing is the product, and no part is the important one.
+- 300 lines is a guide, to be broken when that is right. The script still counts files over 300
+  lines, so a miss on this one decision is weak evidence; the results name the files.
+- "The contract only grows" is dropped. The owner: there are times to trim. The decision is now
+  that shipped commands change only when a ticket says so. It is still checked the same way, by
+  earlier checks passing at the end.
 
 What the `experts` stream is not: in earlier rounds a panel earned its gain by asking a client
 questions. Here nobody answers during the run, so the panel plans from the ticket and the tree
@@ -144,7 +154,7 @@ Estimates, each a guess until one chain has run:
 | `opus` | $50 to $90 | no measurement on this bench at this size |
 | Eight change probes, sixteen blind reads | $20 | HI1's pilot markings |
 
-About $170 to $210. Cap $250. This is over the usual $40 and needs the owner's say.
+About $170 to $210. Cap $250. Over the usual $40; approved by the owner on 2026-12-27.
 
 Order: `haiku`, `sonnet`, `experts`, `opus`; within a stream `none` and `adr` run at the same time,
 and the three branch sessions of a stage run at the same time. No timing claim is made.
