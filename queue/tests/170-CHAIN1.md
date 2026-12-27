@@ -159,6 +159,27 @@ About $170 to $210. Cap $250. Over the usual $40; approved by the owner on 2026-
 Order: `haiku`, `sonnet`, `experts`, `opus`; within a stream `none` and `adr` run at the same time,
 and the three branch sessions of a stage run at the same time. No timing claim is made.
 
+## Harness ready, 2026-12-27 (before any counted run)
+
+- Written: `harness/chain1/` (38 tests pass), `agent-facing/chain1/` (contract, nine tickets, the
+  probe), `hidden/chain1/` (reference build, checks, seeded faults).
+- Checks: 90, not the "about 72" above: 81 over T1 to T9 and 9 for the probe.
+  `hidden/chain1/faults/verify.py`: 90 of 90 pass on the reference, 90 of 90 fail on their own
+  fault. Predictions 3 and 4 keep their margins in checks (4 and 6) and their percentages.
+- Live smoke, not counted, $1.16 under its own ledger name (`runs/chain1-smoke/`): one Haiku T1
+  with records (9 of 9 checks, two records added, questions parked); one Haiku chain with no
+  guidance through T2 to T4 on branches and the first merge (25 of 26 after the merge); one
+  `experts`/`adr` T1 (panel $0.51, builder $0.45).
+- Seen in the smoke, before the run: Haiku sessions cost $0.02 to $0.05, far under the $0.45
+  guessed, and Haiku passed nearly every check. Predictions 3 and 4 are left as written.
+- The command contract tells every cell that what an earlier ticket set out keeps working unless a
+  ticket says otherwise. The hidden checks need that. So decision 0009 reaches the `none` cells
+  too, and only seven of the eight checkable decisions can separate `none` from `adr`.
+- Listed in `hidden/chain1/README.md`: behaviour the tickets state that no check covers.
+- Not exercised live before the run: a whole chain end to end, the probe, the blind read, and
+  `run_all.py`. The first stream of the night (`haiku`, a few dollars) is their first real use; a
+  fault there stops the night before the dearer streams.
+
 ## Predictions
 
 Written 2026-12-27, before the harness exists. The owner's are in the owner's words as far as they

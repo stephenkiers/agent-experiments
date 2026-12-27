@@ -1,0 +1,5 @@
+- **0007 (outside services are passed in):** The points give stand-ins for storage, the clock and the id source, but none for the receipt reader. The `plain` reader must be passed into receipt import through its interface, and tests need a stand-in reader, including one that fails and leaves nothing stored; a name-keyed registry with only `plain` doesn't by itself provide that.
+- **0002 (money is whole cents):** No point requires the currency code to be stored beside each amount. Developer 4's share records carry their own cents and a target but no currency, so line and share amounts need it too.
+- **0003 (storage behind one interface):** The Postgres schema-isolation tests (Developers 2, 3 and 5) need SQL and a database client to create and drop schemas. The points must put that helper inside the storage folder, since the record allows neither anywhere else.
+
+The ticket changes no recorded decision, so no record needs rewriting.
