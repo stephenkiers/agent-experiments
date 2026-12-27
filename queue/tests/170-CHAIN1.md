@@ -1,8 +1,8 @@
 ---
 id: CHAIN1
 title: Four kinds of builder, with and without decision records, each building and merging one project over eleven sessions
-status: held
-held_for: the harness must pass its checks and a live smoke first; the owner approved the $250 cap, the decisions and the release for then on 2026-12-27
+status: ready
+held_for:
 cap_usd: 250
 private: no
 models: haiku, sonnet and opus builders (pinned; opus arm approved by the owner 2026-12-27), sonnet expert panel, opus blind reader
@@ -179,6 +179,12 @@ and the three branch sessions of a stage run at the same time. No timing claim i
 - Not exercised live before the run: a whole chain end to end, the probe, the blind read, and
   `run_all.py`. The first stream of the night (`haiku`, a few dollars) is their first real use; a
   fault there stops the night before the dearer streams.
+
+## Released, 2026-12-27
+
+The owner approved the $250 cap and the release for tonight on 2026-12-27, on condition that the
+harness passed its checks and a live smoke. Both are recorded above. Set to `ready` by the session
+on that approval.
 
 ## Predictions
 
