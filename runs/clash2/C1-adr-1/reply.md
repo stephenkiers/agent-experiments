@@ -1,0 +1,1 @@
+The background command that was stopped at its time limit is the stuck first attempt (the stray `cat`). It doesn't need restarting: its work was re-run from a script, tested and committed as `351088d`. My summary above still stands.

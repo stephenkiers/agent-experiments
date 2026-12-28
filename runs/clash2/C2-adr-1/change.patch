@@ -1,0 +1,144 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..b0e65f3 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -57,7 +57,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["line-split", async ({ storage, clock }, input) => lineJson(await splitLine(storage, clock, input))],
+   ["rule-add", async ({ storage, ids }, input) => ruleJson(await addRule(storage, ids, input))],
+   ["rule-list", async ({ storage }) => (await listRules(storage)).map(ruleJson)],
+-  ["rule-apply", ({ storage, clock }) => applyRules(storage, clock)],
++  ["rule-apply", ({ storage, clock }, input) => applyRules(storage, clock, input)],
+   ["rule-suggest", async ({ storage }) => (await suggestRules(storage)).map(suggestionJson)],
+   ["return-add", async ({ storage, ids }, input) => returnJson(await addReturn(storage, ids, input))],
+   ["duplicate-list", async ({ storage }) => (await listDuplicates(storage)).map(duplicateJson)],
+diff --git a/src/core/rules.ts b/src/core/rules.ts
+index 1414757..4db5584 100644
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -1,5 +1,5 @@
+ import { invalid } from "./errors.ts";
+-import { type Fields, target, text } from "./input.ts";
++import { boolean, type Fields, target, text } from "./input.ts";
+ import { sharesByRule } from "./matching.ts";
+ import type { Clock, IdSource } from "./ports.ts";
+ import { requireTarget } from "./purchases.ts";
+@@ -22,18 +22,24 @@ export function listRules(storage: Storage): Promise<Rule[]> {
+   return storage.read((reader) => reader.listRules());
+ }
+ 
+-/** Runs the rules over every stored line that is for nobody. */
+-export function applyRules(storage: Storage, clock: Clock): Promise<{ assigned: number }> {
++/**
++ * Runs the rules over every stored line that is for nobody. With `force` it also takes the lines
++ * that are already for somebody, a person's own choices included.
++ */
++export function applyRules(storage: Storage, clock: Clock, input: Fields): Promise<{ assigned: number }> {
++  const force = input.force !== undefined && boolean(input.force, "force");
+   return storage.write(async (writer) => {
+     const rules = await writer.listRules();
+     const lines = (await writer.listPurchases()).flatMap((purchase) => purchase.lines);
+     let assigned = 0;
+     for (const line of lines) {
+-      if (line.shares.length > 0) continue;
++      if (!force && line.shares.length > 0) continue;
+       const shares = sharesByRule(rules, line);
+       if (shares.length === 0) continue;
+-      await writer.replaceShares(line.id, shares, { at: clock.now(), why: "rule-apply" });
+       assigned += 1;
++      // A share that names a rule is the whole line, so this one is already as it should be.
++      if (line.shares[0]?.rule === shares[0]!.rule) continue;
++      await writer.replaceShares(line.id, shares, { at: clock.now(), why: "rule-apply" });
+     }
+     return { assigned };
+   });
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 2761df1..121120c 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -389,3 +389,24 @@ test("amounts in every currency are kept in Postgres and come back from a backup
+   assert.deepEqual(await state(), before);
+   await rm(file);
+ });
++
++test("rule-apply with force replaces stored shares and keeps the old ones", { skip }, async () => {
++  await ok("migrate");
++  const { id: person } = await ok("person-add", { name: "Forced" });
++  const added = await ok("purchase-add", {
++    merchant: "Forced", date: "2026-05-05", currency: "USD",
++    lines: [{ description: "zzforce", amount: "2.00", for: { person } }],
++  });
++  const { id: rule } = await ok("rule-add", { match: "zzforce", person });
++  const { assigned } = await ok("rule-apply", { force: true });
++  assert.ok(assigned >= 1);
++  const [line] = (await ok("purchase-get", { id: added.id })).lines;
++  assert.deepEqual([line.shares, line.reason], [[{ person, amount: "2.00" }], { by: "rule", rule }]);
++  const stored = await sql(
++    `SELECT rule_id, removed_why FROM shares WHERE line_id IN (SELECT id FROM lines WHERE description = 'zzforce') ORDER BY seq`,
++  );
++  assert.deepEqual(stored, [
++    { rule_id: null, removed_why: "rule-apply" },
++    { rule_id: rule, removed_why: null },
++  ]);
++});
+diff --git a/tests/rules.test.ts b/tests/rules.test.ts
+index c35bbb6..15358fe 100644
+--- a/tests/rules.test.ts
++++ b/tests/rules.test.ts
+@@ -64,6 +64,57 @@ test("rule-apply takes only lines for nobody, and a hand's choice replaces a rul
+   assert.deepEqual(split.reason, { by: "hand" });
+ });
+ 
++test("rule-apply with force takes lines that a person or a rule made somebody's", async () => {
++  const { engine, ana, bo, kitchen, add } = await setup();
++  const later = (await engine.ok("rule-add", { match: "green", project: kitchen })).id;
++  const [hand, split, ruled, other, nobody] = await add(
++    { description: "Tea", for: { person: bo } }, "Tea", "green tea", { description: "Bread", for: { person: bo } }, "Tea",
++  );
++  await engine.ok("line-split", {
++    line: split.id, by: "share", parts: [{ person: ana, value: 1 }, { person: bo, value: 1 }],
++  });
++  await engine.ok("line-assign", { line: nobody.id });
++  // Added after "green" and so loses to it on "green tea".
++  const tea = (await engine.ok("rule-add", { match: "tea", person: ana })).id;
++  const lines = async () => (await engine.ok("purchase-list"))[0].lines;
++
++  for (const force of ["true", 1, null]) await engine.fails("invalid_input", "rule-apply", { force });
++  assert.deepEqual(await engine.ok("rule-apply", { force: false }), { assigned: 1 });
++  assert.deepEqual(who((await lines())[0]), [[{ person: bo }], { by: "hand" }]);
++
++  assert.deepEqual(await engine.ok("rule-apply", { force: true }), { assigned: 4 });
++  const after = await lines();
++  assert.deepEqual(after.map(who), [
++    [[{ person: ana }], { by: "rule", rule: tea }],
++    [[{ person: ana }], { by: "rule", rule: tea }],
++    [[{ project: kitchen }], { by: "rule", rule: later }],
++    [[{ person: bo }], { by: "hand" }],
++    [[{ person: ana }], { by: "rule", rule: tea }],
++  ]);
++  assert.equal(after[1].shares[0].amount, "1.00");
++  assert.deepEqual([after[0].id, after[3].id, ruled.id], [hand.id, other.id, after[2].id]);
++
++  const replaced = engine.storage.removedShares.length;
++  assert.deepEqual(await engine.ok("rule-apply", { force: true }), { assigned: 4 });
++  assert.equal(engine.storage.removedShares.length, replaced);
++
++  // A rule's line moves on when its rule is undone and another one fits.
++  await engine.ok("undo", { rule: later });
++  assert.deepEqual(await engine.ok("rule-apply", { force: true }), { assigned: 4 });
++  assert.deepEqual(who((await lines())[2]), [[{ person: ana }], { by: "rule", rule: tea }]);
++});
++
++test("rule-apply with force leaves an undone purchase as it is", async () => {
++  const { engine, ana, bo, add } = await setup();
++  await add({ description: "Tea", for: { person: bo } });
++  const [{ id }] = await engine.ok("purchase-list");
++  await engine.ok("undo", { purchase: id });
++  await engine.ok("rule-add", { match: "tea", person: ana });
++  assert.deepEqual(await engine.ok("rule-apply", { force: true }), { assigned: 0 });
++  await engine.ok("redo", { purchase: id });
++  assert.deepEqual(who((await engine.ok("purchase-get", { id })).lines[0]), [[{ person: bo }], { by: "hand" }]);
++});
++
+ test("suggestions come from three or more like choices made by hand", async () => {
+   const { engine, ana, bo, kitchen, add } = await setup();
+   assert.deepEqual(await engine.ok("rule-suggest"), []);

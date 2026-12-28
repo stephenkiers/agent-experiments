@@ -1,0 +1,61 @@
+diff --git a/docs/adr/0005-nothing-is-deleted.md b/docs/adr/0005-nothing-is-deleted.md
+index ecf2ac7..91f3aec 100644
+--- a/docs/adr/0005-nothing-is-deleted.md
++++ b/docs/adr/0005-nothing-is-deleted.md
+@@ -1,5 +1,8 @@
+-# 0005 Nothing is deleted
++# 0005 Nothing is deleted, except by a purge
+ 
+-A record that is removed, undone or replaced is marked and kept, with when and why. No command
+-removes a row for good. Lists leave marked records out unless asked for them. Bringing an undone thing back does
+-not erase that it was undone (ADR 0020).
++A record that is removed, undone or replaced is marked and kept, with when and why. Lists leave
++marked records out unless asked for them. Bringing an undone thing back does not erase that it was
++undone (ADR 0020).
++
++The one exception is `purchase-purge`, which a person uses for a purchase that should never have
++been there. It removes rows for good (ADR 0023). No other command does.
+diff --git a/docs/adr/0016-duplicates-are-flagged-when-added.md b/docs/adr/0016-duplicates-are-flagged-when-added.md
+index 249d1b4..dc2d9de 100644
+--- a/docs/adr/0016-duplicates-are-flagged-when-added.md
++++ b/docs/adr/0016-duplicates-are-flagged-when-added.md
+@@ -8,3 +8,5 @@ except that `duplicate-resolve` answers `conflict` because it is no longer an op
+ The flag is hidden, and the case is not open, while either purchase is undone, or once the earlier
+ one is removed. The stored flag is not changed, so it shows again after `redo`. A purchase added
+ meanwhile is compared only with what is not undone or removed.
++
++Purging the earlier purchase removes the flag itself (ADR 0023).
+diff --git a/docs/adr/0021-a-backup-holds-the-stored-rows.md b/docs/adr/0021-a-backup-holds-the-stored-rows.md
+index cbe4b11..aa9068a 100644
+--- a/docs/adr/0021-a-backup-holds-the-stored-rows.md
++++ b/docs/adr/0021-a-backup-holds-the-stored-rows.md
+@@ -6,7 +6,7 @@ storage makes and reads it, so restoring keeps ids, times and order without the
+ tables. Postgres rows are kept as the JSON text Postgres wrote, which keeps large numbers exact.
+ 
+ Restore accepts an undamaged file from the same kind of storage with no unknown migration, into a
+-store that holds nothing, in one transaction. The digest finds damage; it does not prove who wrote
++store that holds nothing, in one transaction. What has been purged is left out (ADR 0023). The digest finds damage; it does not prove who wrote
+ the file.
+ 
+ A later migration must keep older backups restorable: a new table goes into the list in
+diff --git a/docs/adr/0023-a-purge-removes-a-purchase-for-good.md b/docs/adr/0023-a-purge-removes-a-purchase-for-good.md
+new file mode 100644
+index 0000000..ad3ac4b
+--- /dev/null
++++ b/docs/adr/0023-a-purge-removes-a-purchase-for-good.md
+@@ -0,0 +1,15 @@
++# 0023 A purge removes a purchase for good
++
++`purchase-purge` deletes the purchase, undone or not, with its lines, current and replaced shares
++and gift marks, returns, the undo records of it and of its returns, and the receipt it was read
++from, which holds its text. Other purchases flagged as copies of it lose that flag. People,
++projects and rules stay. A purchase already removed by `duplicate-resolve` is unknown to the
++command, as to the others (ADR 0016).
++
++The store remembers only the SHA-256 of the purged purchase's and receipt's ids. These marks go
++into backups, do not count as something held, and after a restore whatever they name is deleted
++again. So restoring an older backup here does not bring a purchase back.
++
++What is outside the store is out of reach: a backup file made before the purge still holds the
++purchase, and restoring it into a store that never saw the purge brings it back. So do the
++database's own copies (its logs, its backups, deleted rows not yet vacuumed).

@@ -1,0 +1,563 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..6b208e6 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -3,6 +3,7 @@ import { listDuplicates, resolveDuplicate } from "../core/duplicates.ts";
+ import { giftPerson, giftYear, markGift, unmarkGift } from "../core/gifts.ts";
+ import type { Fields } from "../core/input.ts";
+ import { addNamed, listNamed } from "../core/names.ts";
++import { noteLine } from "../core/notes.ts";
+ import { currencyInfo } from "../core/currency.ts";
+ import type { Clock, Files, IdSource } from "../core/ports.ts";
+ import { addPurchase, assignLine, getPurchase, listPurchases } from "../core/purchases.ts";
+@@ -10,6 +11,7 @@ import { listReaders, listWaiting, type ReceiptReader, readReceipt, retryReceipt
+ import { addRule, applyRules, listRules } from "../core/rules.ts";
+ import { countPurchases, searchPurchases } from "../core/search.ts";
+ import { splitLine } from "../core/split.ts";
++import { statement } from "../core/statement.ts";
+ import { addReturn } from "../core/returns.ts";
+ import { suggestRules } from "../core/suggest.ts";
+ import { totals } from "../core/totals.ts";
+@@ -25,6 +27,7 @@ import {
+   readerJson,
+   returnJson,
+   ruleJson,
++  statementJson,
+   suggestionJson,
+   totalsJson,
+   waitingJson,
+@@ -55,6 +58,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["purchase-count", async ({ storage }, input) => countJson(await countPurchases(storage, input))],
+   ["line-assign", async ({ storage, clock }, input) => lineJson(await assignLine(storage, clock, input))],
+   ["line-split", async ({ storage, clock }, input) => lineJson(await splitLine(storage, clock, input))],
++  ["line-note", async ({ storage, clock }, input) => lineJson(await noteLine(storage, clock, input))],
+   ["rule-add", async ({ storage, ids }, input) => ruleJson(await addRule(storage, ids, input))],
+   ["rule-list", async ({ storage }) => (await listRules(storage)).map(ruleJson)],
+   ["rule-apply", ({ storage, clock }) => applyRules(storage, clock)],
+@@ -67,6 +71,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["gift-year", async ({ storage }, input) => giftYearJson(await giftYear(storage, input))],
+   ["gift-person", async ({ storage }, input) => (await giftPerson(storage, input)).map(personYearJson)],
+   ["totals", async ({ storage }, input) => totalsJson(await totals(storage, input))],
++  ["statement", async ({ storage }, input) => statementJson(await statement(storage, input))],
+   ["undo", async ({ storage, clock }, input) => undo(storage, clock, input)],
+   ["redo", async ({ storage, clock }, input) => redo(storage, clock, input)],
+   ["undo-list", ({ storage }) => listUndone(storage)],
+diff --git a/src/cli/output.ts b/src/cli/output.ts
+index ad6d6b0..270707e 100644
+--- a/src/cli/output.ts
++++ b/src/cli/output.ts
+@@ -6,6 +6,7 @@ import type { Line, Purchase, Rule, Share, Target, WaitingReceipt } from "../cor
+ import type { ReaderStatus } from "../core/receipts.ts";
+ import { type AddedReturn, returnedOn } from "../core/returns.ts";
+ import type { Count } from "../core/search.ts";
++import type { Statement } from "../core/statement.ts";
+ import type { Suggestion } from "../core/suggest.ts";
+ import { type NamedTotal, purchaseTotal, type Totals } from "../core/totals.ts";
+ 
+@@ -27,6 +28,7 @@ export const lineJson = (line: Line & { currency: string }) => ({
+   returned: formatAmount(returnedOn(line), line.currency),
+   reason: reasonOf(line),
+   gift: line.gift && { to: line.gift.to, occasion: line.gift.occasion },
++  note: line.note,
+ });
+ 
+ export const purchaseJson = (purchase: Purchase) => ({
+@@ -106,3 +108,20 @@ export const personYearJson = ({ year, currency, total, count }: PersonYear) =>
+   total: formatAmount(total, currency),
+   count,
+ });
++
++export const statementJson = ({ person, month, currency, total, items, gifts }: Statement) => ({
++  person: { id: person.id, name: person.name },
++  month,
++  currency,
++  total: formatAmount(total, currency),
++  items: items.map(({ purchase, line, date, merchant, description, amount, note }) => ({
++    purchase,
++    line,
++    date,
++    merchant,
++    description,
++    amount: formatAmount(amount, currency),
++    note,
++  })),
++  gifts: { count: gifts.count, total: formatAmount(gifts.total, currency) },
++});
+diff --git a/src/core/gifts.ts b/src/core/gifts.ts
+index c30d785..c291869 100644
+--- a/src/core/gifts.ts
++++ b/src/core/gifts.ts
+@@ -3,7 +3,7 @@ import { currency, type Fields, id, text } from "./input.ts";
+ import { type Amount, sum } from "./money.ts";
+ import type { Clock } from "./ports.ts";
+ import { requireLine, requireNotUndone, requireTarget } from "./purchases.ts";
+-import type { Named } from "./records.ts";
++import type { Named, Purchase } from "./records.ts";
+ import { returnedOn } from "./returns.ts";
+ import type { Storage, StorageReader, StoredLine } from "../storage/storage.ts";
+ 
+@@ -105,7 +105,11 @@ const totalOf = (gifts: GivenGift[]) => sum(gifts.map((gift) => gift.amount));
+ 
+ /** Every gift bought in one currency: oldest date first, then in the order the lines were added. */
+ async function givenIn(reader: StorageReader, code: string): Promise<GivenGift[]> {
+-  const purchases = await reader.listPurchases({ currency: code });
++  return giftsOn(await reader.listPurchases({ currency: code }));
++}
++
++/** The gifts among the lines of these purchases, in the order of the purchases and their lines. */
++export function giftsOn(purchases: Purchase[]): GivenGift[] {
+   return purchases.flatMap(({ id: purchase, date, lines }) =>
+     lines.flatMap((line) => {
+       if (!line.gift) return [];
+diff --git a/src/core/notes.ts b/src/core/notes.ts
+new file mode 100644
+index 0000000..a3a2106
+--- /dev/null
++++ b/src/core/notes.ts
+@@ -0,0 +1,16 @@
++import { type Fields, id, text } from "./input.ts";
++import type { Clock } from "./ports.ts";
++import { requireLine, requireNotUndone } from "./purchases.ts";
++import type { Storage, StoredLine } from "../storage/storage.ts";
++
++/** Puts a note on a line in place of any it had; null takes the note away. */
++export function noteLine(storage: Storage, clock: Clock, input: Fields): Promise<StoredLine> {
++  const lineId = id(input.line, "line");
++  const note = input.note === null ? null : text(input.note, "note");
++  return storage.write(async (writer) => {
++    const line = await requireLine(writer, lineId);
++    requireNotUndone(line);
++    await writer.replaceNote(lineId, note, { at: clock.now(), why: "line-note" });
++    return { ...line, note };
++  });
++}
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index ab443e5..47a2d6d 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -45,6 +45,7 @@ export async function insertPurchase(
+       shares: line.target ? wholeShare(line.target, line.amount) : sharesByRule(rules, line),
+       returns: [],
+       gift: null,
++      note: null,
+     })),
+     duplicateOf: null,
+     undone: false,
+diff --git a/src/core/records.ts b/src/core/records.ts
+index daad7ee..3731c8c 100644
+--- a/src/core/records.ts
++++ b/src/core/records.ts
+@@ -68,6 +68,7 @@ export interface Line {
+   /** In the order added. */
+   returns: Return[];
+   gift: Gift | null;
++  note: string | null;
+ }
+ 
+ export const UNDOABLE = ["purchase", "return", "rule"] as const;
+diff --git a/src/core/statement.ts b/src/core/statement.ts
+new file mode 100644
+index 0000000..af2eaca
+--- /dev/null
++++ b/src/core/statement.ts
+@@ -0,0 +1,67 @@
++import { invalid, notFound } from "./errors.ts";
++import { giftsOn } from "./gifts.ts";
++import { currency, type Fields, id } from "./input.ts";
++import { type Amount, sum } from "./money.ts";
++import type { Named } from "./records.ts";
++import { sharesAfterReturns } from "./returns.ts";
++import type { Storage } from "../storage/storage.ts";
++
++export interface StatementItem {
++  purchase: string;
++  line: string;
++  date: string;
++  merchant: string;
++  description: string;
++  /** The person's share of the line less its part of the returns. */
++  amount: Amount;
++  note: string | null;
++}
++
++export interface Statement {
++  person: Named;
++  month: string;
++  currency: string;
++  total: Amount;
++  /** Oldest date first, then in the order the lines were added. */
++  items: StatementItem[];
++  /** What was given to the person, apart from the items. */
++  gifts: { count: number; total: Amount };
++}
++
++/** What one person's share of things came to in one month. */
++export function statement(storage: Storage, input: Fields): Promise<Statement> {
++  const personId = id(input.person, "person");
++  const month = parseMonth(input.month);
++  const code = currency(input.currency);
++  return storage.read(async (reader) => {
++    const person = (await reader.listNamed("person")).find((record) => record.id === personId);
++    if (!person) throw notFound("there is no person with that id");
++    const purchases = (await reader.listPurchases({ currency: code })).filter(({ date }) => date.startsWith(`${month}-`));
++    const items = purchases.flatMap(({ id: purchase, date, merchant, lines }) =>
++      lines.flatMap((line) =>
++        sharesAfterReturns(line, code)
++          .filter(({ target }) => target.kind === "person" && target.id === personId)
++          .map(({ amount }) => {
++            const { id, description, note } = line;
++            return { purchase, line: id, date, merchant, description, amount, note };
++          }),
++      ),
++    );
++    const given = giftsOn(purchases).filter((gift) => gift.to === personId);
++    return {
++      person,
++      month,
++      currency: code,
++      total: sum(items.map((item) => item.amount)),
++      items,
++      gifts: { count: given.length, total: sum(given.map((gift) => gift.amount)) },
++    };
++  });
++}
++
++function parseMonth(value: unknown): string {
++  if (typeof value !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
++    throw invalid("month must be written as YYYY-MM");
++  }
++  return value;
++}
+diff --git a/src/storage/memory.ts b/src/storage/memory.ts
+index f414422..7376fb6 100644
+--- a/src/storage/memory.ts
++++ b/src/storage/memory.ts
+@@ -12,13 +12,14 @@ interface State {
+   receipts: (WaitingReceipt & { settled?: Settlement })[];
+   removed: (Removal & { lineId: string; share: Share })[];
+   removedGifts: (Removal & { lineId: string; gift: Gift })[];
++  removedNotes: (Removal & { lineId: string; note: string })[];
+   /** In the order undone, redone ones included. */
+   undos: (UndoneThing & { at: Date; redoneAt?: Date })[];
+ }
+ 
+ /** The stand-in used by tests. */
+ export class MemoryStorage implements Storage {
+-  private state: State = { named: { person: [], project: [] }, rules: [], purchases: [], receipts: [], removed: [], removedGifts: [], undos: [] };
++  private state: State = { named: { person: [], project: [] }, rules: [], purchases: [], receipts: [], removed: [], removedGifts: [], removedNotes: [], undos: [] };
+   private queue: Promise<unknown> = Promise.resolve();
+ 
+   async migrate() {}
+@@ -34,6 +35,11 @@ export class MemoryStorage implements Storage {
+     return structuredClone(this.state.removedGifts);
+   }
+ 
++  /** Notes that were replaced or taken off, for tests to look at. */
++  get removedNotes() {
++    return structuredClone(this.state.removedNotes);
++  }
++
+   async read<T>(work: (reader: StorageReader) => Promise<T>): Promise<T> {
+     return work(access(structuredClone(this.state)));
+   }
+@@ -187,6 +193,12 @@ function access(state: State): StorageWriter {
+       if (line.gift) state.removedGifts.push({ ...removal, lineId, gift: line.gift });
+       line.gift = structuredClone(gift);
+     },
++    async replaceNote(lineId, note, removal) {
++      const line = findLine(lineId)?.line;
++      if (!line) throw new Error(`no line ${lineId}`);
++      if (line.note !== null) state.removedNotes.push({ ...removal, lineId, note: line.note });
++      line.note = note;
++    },
+     async resolveDuplicate(purchaseId, { at, keep }) {
+       const purchase = current().find((p) => p.id === purchaseId);
+       if (!purchase) throw new Error(`no purchase ${purchaseId}`);
+diff --git a/src/storage/migrations/0009_line_notes.sql b/src/storage/migrations/0009_line_notes.sql
+new file mode 100644
+index 0000000..2efaf05
+--- /dev/null
++++ b/src/storage/migrations/0009_line_notes.sql
+@@ -0,0 +1,12 @@
++-- A note on a line. A replaced or removed note is kept (ADR 0005).
++CREATE TABLE line_notes (
++  seq         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++  line_id     text NOT NULL REFERENCES lines (id),
++  note        text NOT NULL,
++  removed_at  timestamptz,
++  removed_why text,
++  CHECK ((removed_at IS NULL) = (removed_why IS NULL))
++);
++
++-- A line has at most one note at a time.
++CREATE UNIQUE INDEX line_notes_current ON line_notes (line_id) WHERE removed_at IS NULL;
+diff --git a/src/storage/postgres-backup.ts b/src/storage/postgres-backup.ts
+index e2460e0..6a4fc77 100644
+--- a/src/storage/postgres-backup.ts
++++ b/src/storage/postgres-backup.ts
+@@ -5,7 +5,7 @@ import { openBackup, sealBackup } from "./backup-format.ts";
+  * Every table that holds what the engine stores, each after those it refers to. A migration that
+  * adds a table adds it here.
+  */
+-export const BACKED_UP = ["people", "projects", "purchases", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts"];
++export const BACKED_UP = ["people", "projects", "purchases", "lines", "rules", "shares", "returns", "gifts", "line_notes", "undos", "waiting_receipts"];
+ 
+ async function migrationsOf(client: pg.ClientBase) {
+   const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name COLLATE "C"');
+diff --git a/src/storage/postgres-read.ts b/src/storage/postgres-read.ts
+index 05d12c6..e645ec0 100644
+--- a/src/storage/postgres-read.ts
++++ b/src/storage/postgres-read.ts
+@@ -50,6 +50,7 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+     const shares = await sharesOf(rows.map((row) => row.id));
+     const returns = await returnsOf(rows.map((row) => row.id));
+     const gifts = await giftsOf(rows.map((row) => row.id));
++    const notes = await notesOf(rows.map((row) => row.id));
+     return rows.map((row) => ({
+       purchaseId: row.purchase_id,
+       line: {
+@@ -60,6 +61,7 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+         shares: shares.get(row.id) ?? [],
+         returns: returns.get(row.id) ?? [],
+         gift: gifts.get(row.id) ?? null,
++        note: notes.get(row.id) ?? null,
+       } satisfies Line,
+     }));
+   }
+@@ -120,6 +122,14 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+     return new Map<string, Gift>(rows.map(({ line_id, to, occasion }) => [line_id, { to, occasion }]));
+   }
+ 
++  async function notesOf(lineIds: string[]) {
++    const { rows } = await client.query<{ line_id: string; note: string }>(
++      "SELECT line_id, note FROM line_notes WHERE line_id = ANY($1) AND removed_at IS NULL",
++      [lineIds],
++    );
++    return new Map(rows.map(({ line_id, note }) => [line_id, note]));
++  }
++
+   async function purchasesWhere(conditions: [column: "id" | "currency" | "date", value: string][], includeUndone = true) {
+     const { rows } = await client.query<Omit<Purchase, "lines">>(
+       `SELECT id, merchant, date, currency, reader,
+diff --git a/src/storage/postgres.ts b/src/storage/postgres.ts
+index 1f829d3..c466225 100644
+--- a/src/storage/postgres.ts
++++ b/src/storage/postgres.ts
+@@ -159,6 +159,14 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         gift.occasion,
+       ]);
+     },
++    async replaceNote(lineId, note, { at, why }) {
++      await client.query(
++        "UPDATE line_notes SET removed_at = $2, removed_why = $3 WHERE line_id = $1 AND removed_at IS NULL",
++        [lineId, at, why],
++      );
++      if (note === null) return;
++      await client.query("INSERT INTO line_notes (line_id, note) VALUES ($1, $2)", [lineId, note]);
++    },
+     async resolveDuplicate(purchaseId, { at, keep }) {
+       await client.query(
+         "UPDATE purchases SET duplicate_resolved_at = $2, removed_at = $3, removed_why = $4 WHERE id = $1",
+diff --git a/src/storage/storage.ts b/src/storage/storage.ts
+index 5dfd679..65f65d6 100644
+--- a/src/storage/storage.ts
++++ b/src/storage/storage.ts
+@@ -79,6 +79,8 @@ export interface StorageWriter extends StorageReader {
+   addReturn(lineId: string, record: Return): Promise<void>;
+   /** Marks the line's current gift mark, if any, as removed and adds the new one unless it is null. */
+   replaceGift(lineId: string, gift: Gift | null, removal: Removal): Promise<void>;
++  /** Marks the line's current note, if any, as removed and adds the new one unless it is null. */
++  replaceNote(lineId: string, note: string | null, removal: Removal): Promise<void>;
+   /** Closes the purchase's open case. When not kept, the purchase is marked as removed. */
+   resolveDuplicate(purchaseId: string, resolution: Resolution): Promise<void>;
+   addUndo(thing: UndoneThing, at: Date): Promise<void>;
+diff --git a/tests/notes.test.ts b/tests/notes.test.ts
+new file mode 100644
+index 0000000..6d70798
+--- /dev/null
++++ b/tests/notes.test.ts
+@@ -0,0 +1,29 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++test("a note is put on a line, replaced and taken away, and the old ones are kept", async () => {
++  const engine = testEngine();
++  const added = await engine.ok("purchase-add", purchase());
++  const line = added.lines[0].id;
++  assert.equal(added.lines[0].note, null);
++
++  assert.equal((await engine.ok("line-note", { line, note: " for the school trip " })).note, " for the school trip ");
++  assert.equal((await engine.ok("line-assign", { line })).note, " for the school trip ");
++  assert.equal((await engine.ok("line-note", { line, note: "for home" })).note, "for home");
++  assert.equal((await engine.ok("purchase-get", { id: added.id })).lines[0].note, "for home");
++  assert.equal((await engine.ok("purchase-list"))[0].lines[0].note, "for home");
++  assert.equal((await engine.ok("line-note", { line, note: null })).note, null);
++  assert.equal((await engine.ok("line-note", { line, note: null })).note, null);
++  assert.equal((await engine.ok("purchase-get", { id: added.id })).lines[0].note, null);
++  assert.deepEqual(engine.storage.removedNotes.map((r) => [r.note, r.why]), [
++    [" for the school trip ", "line-note"],
++    ["for home", "line-note"],
++  ]);
++
++  for (const note of ["", "   ", 1, undefined]) await engine.fails("invalid_input", "line-note", { line, note });
++  await engine.fails("invalid_input", "line-note", { note: "x" });
++  await engine.fails("not_found", "line-note", { line: "no", note: "x" });
++  await engine.ok("undo", { purchase: added.id });
++  await engine.fails("conflict", "line-note", { line, note: "x" });
++});
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 2761df1..34d6e29 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -389,3 +389,59 @@ test("amounts in every currency are kept in Postgres and come back from a backup
+   assert.deepEqual(await state(), before);
+   await rm(file);
+ });
++
++test("notes and statements in Postgres: older data, replaced notes and backups", { skip }, async () => {
++  const fresh = () => sql(`DROP SCHEMA ${schema} CASCADE; CREATE SCHEMA ${schema}`);
++  await fresh();
++  await ok("migrate");
++  const ana = await ok("person-add", { name: "Ana" });
++  const added = await ok("purchase-add", {
++    merchant: "Notes", date: "2026-03-02", currency: "KWD",
++    lines: [{ description: "Dates", amount: "1.001", for: { person: ana.id } }],
++  });
++  const line = added.lines[0].id;
++  const older = join(tmpdir(), `${schema}-older.backup`);
++  const newer = join(tmpdir(), `${schema}-newer.backup`);
++
++  // A database, and a backup of it, as they were before there were notes.
++  await sql("DROP TABLE line_notes; DELETE FROM schema_migrations WHERE name = '0009_line_notes.sql'");
++  const { backupTables } = await import("../src/storage/postgres-backup.ts");
++  const client = new pg.Client({ connectionString: scopedUrl() });
++  await client.connect();
++  const at = BACKED_UP.indexOf("line_notes");
++  BACKED_UP.splice(at, 1);
++  try {
++    await writeFile(older, await backupTables(client));
++  } finally {
++    BACKED_UP.splice(at, 0, "line_notes");
++    await client.end();
++  }
++  await ok("migrate");
++  assert.equal((await ok("purchase-get", { id: added.id })).lines[0].note, null);
++
++  await ok("line-note", { line, note: "first" });
++  const noted = await ok("line-note", { line, note: "for the school trip ☕" });
++  assert.deepEqual((await ok("purchase-get", { id: added.id })).lines[0], noted);
++  const month = { person: ana.id, month: "2026-03", currency: "KWD" };
++  const before = await ok("statement", month);
++  assert.equal(before.total, "1.001");
++  assert.equal(before.items[0].note, "for the school trip ☕");
++  await ok("backup", { file: newer });
++
++  await fresh();
++  await ok("migrate");
++  await ok("restore", { file: newer });
++  assert.deepEqual(await ok("statement", month), before);
++  await ok("line-note", { line, note: null });
++  assert.deepEqual(await sql("SELECT note, removed_why FROM line_notes ORDER BY seq"), [
++    { note: "first", removed_why: "line-note" },
++    { note: "for the school trip ☕", removed_why: "line-note" },
++  ]);
++
++  await fresh();
++  await ok("migrate");
++  await ok("restore", { file: older });
++  assert.equal((await ok("statement", month)).items[0].note, null);
++  await rm(older);
++  await rm(newer);
++});
+diff --git a/tests/split.test.ts b/tests/split.test.ts
+index 165a250..d55582c 100644
+--- a/tests/split.test.ts
++++ b/tests/split.test.ts
+@@ -45,6 +45,7 @@ test("a split line prints in part order everywhere and counts in totals", async
+     shares: [{ project: kitchen, amount: "6.67" }, { person: ana, amount: "3.33" }], returned: "0.00",
+     reason: { by: "hand" },
+     gift: null,
++    note: null,
+   });
+   assert.deepEqual((await engine.ok("purchase-get", { id: purchaseId })).lines[0], split);
+   assert.deepEqual((await engine.ok("purchase-list"))[0].lines[0], split);
+diff --git a/tests/statement.test.ts b/tests/statement.test.ts
+new file mode 100644
+index 0000000..3e0fe0c
+--- /dev/null
++++ b/tests/statement.test.ts
+@@ -0,0 +1,73 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++async function setUp() {
++  const engine = testEngine();
++  const person = async (name: string) => (await engine.ok("person-add", { name })).id as string;
++  const buy = async (date: string, merchant: string, lines: object[], currency = "USD") =>
++    engine.ok("purchase-add", purchase({ date, merchant, currency, lines }));
++  return { engine, person, buy };
++}
++
++test("a month of one person's shares, less returns, with gifts to them apart", async () => {
++  const { engine, person, buy } = await setUp();
++  const ana = await person("Ana");
++  const ben = await person("Ben");
++  const forAna = { person: ana };
++  // Added first, dated later.
++  const dinner = await buy("2026-03-14", "Trattoria", [{ description: "Dinner", amount: "16.00" }]);
++  const market = await buy("2026-03-02", "Corner Market", [
++    { description: "Oat milk", amount: "7.98", for: forAna },
++    { description: "Soap", amount: "2.00", for: { person: ben } },
++    { description: "Scarf", amount: "30.00" },
++  ]);
++  const same = await buy("2026-03-14", "Bakery", [{ description: "Bun", amount: "1.00", for: forAna }]);
++  await buy("2026-02-28", "Before", [{ description: "Tea", amount: "4.00", for: forAna }]);
++  await buy("2026-04-01", "After", [{ description: "Tea", amount: "4.00", for: forAna }]);
++  await buy("2026-03-05", "Euro", [{ description: "Tea", amount: "4.00", for: forAna }], "EUR");
++  const undone = await buy("2026-03-06", "Undone", [{ description: "Tea", amount: "4.00", for: forAna }]);
++  await engine.ok("gift-mark", { line: undone.lines[0].id, to: ana });
++  await engine.ok("undo", { purchase: undone.id });
++  const copy = await buy("2026-03-14", "Bakery", [{ description: "Bun", amount: "1.00", for: forAna }]);
++  await engine.ok("duplicate-resolve", { purchase: copy.id, keep: false });
++
++  const line = dinner.lines[0].id;
++  await engine.ok("line-split", { line, by: "share", parts: [{ person: ana, value: 1 }, { person: ben, value: 2 }] });
++  // Dated in another month, and taken off all the same.
++  await engine.ok("return-add", { line, amount: "1.00", date: "2026-05-01" });
++  await engine.ok("line-note", { line, note: "for the school trip" });
++  await engine.ok("gift-mark", { line: market.lines[2].id, to: ana });
++
++  const item = (bought: any, date: string, merchant: string, description: string, amount: string, note: string | null = null) =>
++    ({ purchase: bought.id, line: bought.lines[0].id, date, merchant, description, amount, note });
++  assert.deepEqual(await engine.ok("statement", { person: ana, month: "2026-03", currency: "USD" }), {
++    person: { id: ana, name: "Ana" },
++    month: "2026-03",
++    currency: "USD",
++    total: "13.98",
++    items: [
++      item(market, "2026-03-02", "Corner Market", "Oat milk", "7.98"),
++      item(dinner, "2026-03-14", "Trattoria", "Dinner", "5.00", "for the school trip"),
++      item(same, "2026-03-14", "Bakery", "Bun", "1.00"),
++    ],
++    gifts: { count: 1, total: "30.00" },
++  });
++});
++
++test("an empty month, decimals of the currency, and what is refused", async () => {
++  const { engine, person } = await setUp();
++  const ana = await person("Ana");
++  for (const [currency, zero] of [["USD", "0.00"], ["JPY", "0"], ["KWD", "0.000"]]) {
++    assert.deepEqual(await engine.ok("statement", { person: ana, month: "2026-12", currency }), {
++      person: { id: ana, name: "Ana" }, month: "2026-12", currency, total: zero, items: [], gifts: { count: 0, total: zero },
++    });
++  }
++  const good = { person: ana, month: "2026-03", currency: "USD" };
++  for (const month of ["2026-3", "2026-00", "2026-13", "2026-03-01", " 2026-03", "2026-03\n", 202603, undefined]) {
++    await engine.fails("invalid_input", "statement", { ...good, month });
++  }
++  await engine.fails("invalid_input", "statement", { ...good, person: undefined });
++  await engine.fails("invalid_input", "statement", { ...good, currency: undefined });
++  await engine.fails("not_found", "statement", { ...good, person: "no" });
++});

@@ -1,0 +1,257 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..6ac054e 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -5,7 +5,7 @@ import type { Fields } from "../core/input.ts";
+ import { addNamed, listNamed } from "../core/names.ts";
+ import { currencyInfo } from "../core/currency.ts";
+ import type { Clock, Files, IdSource } from "../core/ports.ts";
+-import { addPurchase, assignLine, getPurchase, listPurchases } from "../core/purchases.ts";
++import { addPurchase, assignLine, getPurchase, listPurchases, purgePurchase } from "../core/purchases.ts";
+ import { listReaders, listWaiting, type ReceiptReader, readReceipt, retryReceipts } from "../core/receipts.ts";
+ import { addRule, applyRules, listRules } from "../core/rules.ts";
+ import { countPurchases, searchPurchases } from "../core/search.ts";
+@@ -51,6 +51,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["purchase-add", async ({ storage, ids }, input) => purchaseJson(await addPurchase(storage, ids, input))],
+   ["purchase-get", async ({ storage }, input) => purchaseJson(await getPurchase(storage, input))],
+   ["purchase-list", async ({ storage }, input) => (await listPurchases(storage, input)).map(purchaseJson)],
++  ["purchase-purge", ({ storage, clock }, input) => purgePurchase(storage, clock, input)],
+   ["purchase-search", async ({ storage }, input) => (await searchPurchases(storage, input)).map(purchaseJson)],
+   ["purchase-count", async ({ storage }, input) => countJson(await countPurchases(storage, input))],
+   ["line-assign", async ({ storage, clock }, input) => lineJson(await assignLine(storage, clock, input))],
+diff --git a/src/core/duplicates.ts b/src/core/duplicates.ts
+index 9d0408d..f98c042 100644
+--- a/src/core/duplicates.ts
++++ b/src/core/duplicates.ts
+@@ -35,7 +35,7 @@ export function resolveDuplicate(storage: Storage, clock: Clock, input: Fields)
+   if (typeof keep !== "boolean") throw invalid("keep must be true or false");
+   return storage.write(async (writer) => {
+     const purchase = await writer.getPurchase(purchaseId);
+-    if (!purchase && !(await writer.isRemoved(purchaseId))) throw notFound("there is no purchase with that id");
++    if (!purchase && !(await writer.isRemovedAsMistake(purchaseId))) throw notFound("there is no purchase with that id");
+     if (purchase?.undone) throw new EngineError("conflict", "that purchase is undone");
+     if (!purchase?.duplicateOf) throw new EngineError("conflict", "that purchase is not an open duplicate case");
+     await writer.resolveDuplicate(purchaseId, { at: clock.now(), keep });
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index ab443e5..48793c5 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -69,6 +69,16 @@ export function listPurchases(storage: Storage, input: Fields): Promise<Purchase
+   return storage.read((reader) => reader.listPurchases({ includeUndone }));
+ }
+ 
++/** Takes a purchase, undone or not, out of reach of every command. Its rows are kept (ADR 0023). */
++export function purgePurchase(storage: Storage, clock: Clock, input: Fields): Promise<{ purged: string }> {
++  const purchaseId = id(input.id, "id");
++  return storage.write(async (writer) => {
++    if (!(await writer.getPurchase(purchaseId))) throw notFound("there is no purchase with that id");
++    await writer.removePurchase(purchaseId, { at: clock.now(), why: "purchase-purge" });
++    return { purged: purchaseId };
++  });
++}
++
+ /** Makes the whole line for one person or project, or for nobody. */
+ export function assignLine(storage: Storage, clock: Clock, input: Fields): Promise<StoredLine> {
+   const lineId = id(input.line, "line");
+diff --git a/src/storage/memory.ts b/src/storage/memory.ts
+index f414422..813aa89 100644
+--- a/src/storage/memory.ts
++++ b/src/storage/memory.ts
+@@ -7,7 +7,7 @@ interface State {
+   named: Record<TargetKind, Named[]>;
+   rules: Rule[];
+   /** In the order added, removed ones included. */
+-  purchases: (Purchase & { duplicateWhy?: string; resolvedAt?: Date; removedAt?: Date })[];
++  purchases: (Purchase & { duplicateWhy?: string; resolvedAt?: Date; removal?: Removal })[];
+   /** In the order added, settled ones included. */
+   receipts: (WaitingReceipt & { settled?: Settlement })[];
+   removed: (Removal & { lineId: string; share: Share })[];
+@@ -54,13 +54,13 @@ function access(state: State): StorageWriter {
+   const currentUndo = ({ kind, id }: Thing) =>
+     state.undos.find((u) => u.kind === kind && u.id === id && !u.redoneAt);
+   const undone = (kind: Thing["kind"], id: string) => currentUndo({ kind, id }) !== undefined;
+-  const current = () => state.purchases.filter((p) => !p.removedAt);
++  const current = () => state.purchases.filter((p) => !p.removal);
+   const original = (id: string | null) =>
+     id !== null && current().some((p) => p.id === id) && !undone("purchase", id) ? id : null;
+   /** The line as it counts now: without its undone returns. */
+   const asLine = (line: Line): Line =>
+     structuredClone({ ...line, returns: line.returns.filter((r) => !undone("return", r.id)) });
+-  const asRecord = ({ duplicateWhy, resolvedAt, removedAt, ...purchase }: State["purchases"][number]): Purchase => ({
++  const asRecord = ({ duplicateWhy, resolvedAt, removal, ...purchase }: State["purchases"][number]): Purchase => ({
+     ...structuredClone(purchase),
+     lines: purchase.lines.map(asLine),
+     duplicateOf: resolvedAt ? null : original(purchase.duplicateOf),
+@@ -97,8 +97,8 @@ function access(state: State): StorageWriter {
+       // The sort is stable, so equal dates stay in the order added.
+       return found.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map(asRecord);
+     },
+-    async isRemoved(purchaseId) {
+-      return state.purchases.some((p) => p.id === purchaseId && p.removedAt);
++    async isRemovedAsMistake(purchaseId) {
++      return state.purchases.some((p) => p.id === purchaseId && p.removal?.why === "duplicate-resolve");
+     },
+     async listDuplicateCases() {
+       return current().flatMap(({ id, duplicateOf, resolvedAt }) => {
+@@ -191,7 +191,12 @@ function access(state: State): StorageWriter {
+       const purchase = current().find((p) => p.id === purchaseId);
+       if (!purchase) throw new Error(`no purchase ${purchaseId}`);
+       purchase.resolvedAt = at;
+-      if (!keep) purchase.removedAt = at;
++      if (!keep) purchase.removal = { at, why: "duplicate-resolve" };
++    },
++    async removePurchase(purchaseId, removal) {
++      const purchase = current().find((p) => p.id === purchaseId);
++      if (!purchase) throw new Error(`no purchase ${purchaseId}`);
++      purchase.removal = structuredClone(removal);
+     },
+     async replaceShares(lineId, shares, removal) {
+       const line = findLine(lineId)?.line;
+diff --git a/src/storage/postgres-read.ts b/src/storage/postgres-read.ts
+index 05d12c6..faaa7f6 100644
+--- a/src/storage/postgres-read.ts
++++ b/src/storage/postgres-read.ts
+@@ -157,9 +157,9 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+       if (date) conditions.push(["date", date]);
+       return purchasesWhere(conditions, includeUndone);
+     },
+-    async isRemoved(purchaseId) {
++    async isRemovedAsMistake(purchaseId) {
+       const { rows } = await client.query(
+-        "SELECT 1 FROM purchases WHERE id = $1 AND removed_at IS NOT NULL",
++        "SELECT 1 FROM purchases WHERE id = $1 AND removed_why = 'duplicate-resolve'",
+         [purchaseId],
+       );
+       return rows.length > 0;
+diff --git a/src/storage/postgres.ts b/src/storage/postgres.ts
+index 1f829d3..b3eda8f 100644
+--- a/src/storage/postgres.ts
++++ b/src/storage/postgres.ts
+@@ -165,6 +165,9 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         [purchaseId, at, keep ? null : at, keep ? null : "duplicate-resolve"],
+       );
+     },
++    async removePurchase(purchaseId, { at, why }) {
++      await client.query("UPDATE purchases SET removed_at = $2, removed_why = $3 WHERE id = $1", [purchaseId, at, why]);
++    },
+     async replaceShares(lineId, shares, { at, why }) {
+       await client.query(
+         "UPDATE shares SET removed_at = $2, removed_why = $3 WHERE line_id = $1 AND removed_at IS NULL",
+diff --git a/src/storage/storage.ts b/src/storage/storage.ts
+index 5dfd679..95bca18 100644
+--- a/src/storage/storage.ts
++++ b/src/storage/storage.ts
+@@ -34,7 +34,7 @@ export interface Resolution {
+ export type Settlement = { at: Date } & ({ purchase: string } | { failed: string });
+ 
+ /**
+- * Removed purchases, their lines and returns are left out of everything but `isRemoved`.
++ * Removed purchases, their lines and returns are left out of everything but `isRemovedAsMistake`.
+  * Undone returns and rules are left out of lines and lists. A purchase's `duplicateOf` is null
+  * while the earlier purchase is undone or removed.
+  */
+@@ -46,8 +46,8 @@ export interface StorageReader {
+   getPurchase(id: string): Promise<Purchase | undefined>;
+   /** Oldest date first, then in the order added. */
+   listPurchases(filter?: PurchaseFilter): Promise<Purchase[]>;
+-  /** Whether there was a purchase with this id that has since been removed. */
+-  isRemoved(purchaseId: string): Promise<boolean>;
++  /** Whether there was a purchase with this id that `resolveDuplicate` has since removed. */
++  isRemovedAsMistake(purchaseId: string): Promise<boolean>;
+   /** Open cases between purchases that are not undone, in the order the purchases were added. */
+   listDuplicateCases(): Promise<DuplicateCase[]>;
+   getLine(id: string): Promise<StoredLine | undefined>;
+@@ -81,6 +81,8 @@ export interface StorageWriter extends StorageReader {
+   replaceGift(lineId: string, gift: Gift | null, removal: Removal): Promise<void>;
+   /** Closes the purchase's open case. When not kept, the purchase is marked as removed. */
+   resolveDuplicate(purchaseId: string, resolution: Resolution): Promise<void>;
++  /** Marks the purchase as removed. Nothing takes the mark off. */
++  removePurchase(purchaseId: string, removal: Removal): Promise<void>;
+   addUndo(thing: UndoneThing, at: Date): Promise<void>;
+   /** Marks the thing's current undo as redone. It is kept. */
+   endUndo(thing: Thing, at: Date): Promise<void>;
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 2761df1..f5a74d0 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -389,3 +389,23 @@ test("amounts in every currency are kept in Postgres and come back from a backup
+   assert.deepEqual(await state(), before);
+   await rm(file);
+ });
++
++test("a purge hides the purchase in Postgres and keeps its rows", { skip }, async () => {
++  await ok("migrate");
++  const added = await ok("purchase-add", {
++    merchant: "Purged", date: "2026-07-01", currency: "USD", lines: [{ description: "x", amount: "1.00" }],
++  });
++  const line = added.lines[0].id;
++  assert.deepEqual(await ok("purchase-purge", { id: added.id }), { purged: added.id });
++  for (const [command, input] of [
++    ["purchase-get", { id: added.id }],
++    ["purchase-purge", { id: added.id }],
++    ["duplicate-resolve", { purchase: added.id, keep: true }],
++    ["redo", { purchase: added.id }],
++    ["line-assign", { line }],
++  ] as const) {
++    assert.equal((await engine(command, input)).value.error?.code, "not_found", command);
++  }
++  const rows = await sql(`SELECT removed_why FROM purchases WHERE id = '${added.id}'`);
++  assert.deepEqual(rows, [{ removed_why: "purchase-purge" }]);
++});
+diff --git a/tests/purge.test.ts b/tests/purge.test.ts
+new file mode 100644
+index 0000000..eab43ab
+--- /dev/null
++++ b/tests/purge.test.ts
+@@ -0,0 +1,51 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++test("a purged purchase and what belonged to it cannot be found or brought back", async () => {
++  const engine = testEngine();
++  const person = await engine.ok("person-add", { name: "Ana" });
++  const gone = await engine.ok("purchase-add", purchase());
++  const copy = await engine.ok("purchase-add", purchase());
++  const line = gone.lines[0].id;
++  await engine.ok("line-assign", { line, person: person.id });
++  await engine.ok("gift-mark", { line, to: person.id });
++  const returned = await engine.ok("return-add", { line, amount: "1.00", date: "2026-03-20" });
++  await engine.ok("undo", { return: returned.id });
++
++  assert.deepEqual(await engine.ok("purchase-purge", { id: gone.id }), { purged: gone.id });
++
++  assert.deepEqual(await engine.ok("purchase-list", { include_undone: true }), [{ ...copy, duplicate_of: null }]);
++  assert.deepEqual(await engine.ok("duplicate-list"), []);
++  assert.deepEqual(await engine.ok("undo-list"), []);
++  assert.equal((await engine.ok("purchase-count", {})).count, 1);
++  assert.equal((await engine.ok("totals", { currency: "USD" })).total, "3.50");
++  assert.deepEqual(await engine.ok("gift-person", { person: person.id, currency: "USD" }), []);
++  for (const [command, input] of [
++    ["purchase-get", { id: gone.id }],
++    ["purchase-purge", { id: gone.id }],
++    ["duplicate-resolve", { purchase: gone.id, keep: true }],
++    ["undo", { purchase: gone.id }],
++    ["redo", { return: returned.id }],
++    ["line-assign", { line }],
++    ["gift-unmark", { line }],
++    ["return-add", { line, amount: "1.00", date: "2026-03-20" }],
++  ] as const) {
++    await engine.fails("not_found", command, input);
++  }
++});
++
++test("an undone purchase can be purged, and then not redone", async () => {
++  const engine = testEngine();
++  const added = await engine.ok("purchase-add", purchase());
++  await engine.ok("undo", { purchase: added.id });
++  await engine.ok("purchase-purge", { id: added.id });
++  await engine.fails("not_found", "redo", { purchase: added.id });
++  assert.deepEqual(await engine.ok("undo-list"), []);
++});
++
++test("purge needs a known id", async () => {
++  const engine = testEngine();
++  await engine.fails("not_found", "purchase-purge", { id: "no" });
++  await engine.fails("invalid_input", "purchase-purge", {});
++});

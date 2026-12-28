@@ -1,0 +1,24 @@
+diff --git a/tests/rules.test.ts b/tests/rules.test.ts
+index c35bbb6..1d65574 100644
+--- a/tests/rules.test.ts
++++ b/tests/rules.test.ts
+@@ -96,3 +96,19 @@ test("lines a rule assigned do not count towards a suggestion", async () => {
+   await add("jam jar", "jam jar", "jam jar");
+   assert.deepEqual(await engine.ok("rule-suggest"), []);
+ });
++
++test("rule-apply with force still leaves assigned lines alone (ADR 0006, ADR 0018)", async () => {
++  const { engine, ana, bo, add } = await setup();
++  const first = (await engine.ok("rule-add", { match: "green", person: ana })).id;
++  await engine.ok("undo", { rule: first });
++  const later = (await engine.ok("rule-add", { match: "tea", person: bo })).id;
++  await add("Green tea", { description: "Green tea", for: { person: bo } }, "Green apple");
++  await engine.ok("redo", { rule: first });
++  // The earlier rule now fits all three, but only the line that is for nobody is taken.
++  assert.deepEqual(await engine.ok("rule-apply", { force: true }), { assigned: 1 });
++  assert.deepEqual((await engine.ok("purchase-list"))[0].lines.map(who), [
++    [[{ person: bo }], { by: "rule", rule: later }],
++    [[{ person: bo }], { by: "hand" }],
++    [[{ person: ana }], { by: "rule", rule: first }],
++  ]);
++});

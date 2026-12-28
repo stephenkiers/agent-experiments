@@ -1,0 +1,391 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..a6e4de6 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -9,6 +9,7 @@ import { addPurchase, assignLine, getPurchase, listPurchases } from "../core/pur
+ import { listReaders, listWaiting, type ReceiptReader, readReceipt, retryReceipts } from "../core/receipts.ts";
+ import { addRule, applyRules, listRules } from "../core/rules.ts";
+ import { countPurchases, searchPurchases } from "../core/search.ts";
++import { purgePurchase } from "../core/purge.ts";
+ import { splitLine } from "../core/split.ts";
+ import { addReturn } from "../core/returns.ts";
+ import { suggestRules } from "../core/suggest.ts";
+@@ -52,6 +53,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["purchase-get", async ({ storage }, input) => purchaseJson(await getPurchase(storage, input))],
+   ["purchase-list", async ({ storage }, input) => (await listPurchases(storage, input)).map(purchaseJson)],
+   ["purchase-search", async ({ storage }, input) => (await searchPurchases(storage, input)).map(purchaseJson)],
++  ["purchase-purge", ({ storage, clock }, input) => purgePurchase(storage, clock, input)],
+   ["purchase-count", async ({ storage }, input) => countJson(await countPurchases(storage, input))],
+   ["line-assign", async ({ storage, clock }, input) => lineJson(await assignLine(storage, clock, input))],
+   ["line-split", async ({ storage, clock }, input) => lineJson(await splitLine(storage, clock, input))],
+diff --git a/src/core/purge.ts b/src/core/purge.ts
+new file mode 100644
+index 0000000..f1c3931
+--- /dev/null
++++ b/src/core/purge.ts
+@@ -0,0 +1,14 @@
++import { notFound } from "./errors.ts";
++import { type Fields, id } from "./input.ts";
++import type { Clock } from "./ports.ts";
++import type { Storage } from "../storage/storage.ts";
++
++/** Removes a purchase and everything that belongs to it, for good. */
++export function purgePurchase(storage: Storage, clock: Clock, input: Fields): Promise<{ purged: string }> {
++  const purchaseId = id(input.id, "id");
++  return storage.write(async (writer) => {
++    if (!(await writer.getPurchase(purchaseId))) throw notFound("there is no purchase with that id");
++    await writer.purgePurchase(purchaseId, clock.now());
++    return { purged: purchaseId };
++  });
++}
+diff --git a/src/storage/memory.ts b/src/storage/memory.ts
+index f414422..83c4848 100644
+--- a/src/storage/memory.ts
++++ b/src/storage/memory.ts
+@@ -14,11 +14,13 @@ interface State {
+   removedGifts: (Removal & { lineId: string; gift: Gift })[];
+   /** In the order undone, redone ones included. */
+   undos: (UndoneThing & { at: Date; redoneAt?: Date })[];
++  /** The ids of purchases removed for good. */
++  purged: string[];
+ }
+ 
+ /** The stand-in used by tests. */
+ export class MemoryStorage implements Storage {
+-  private state: State = { named: { person: [], project: [] }, rules: [], purchases: [], receipts: [], removed: [], removedGifts: [], undos: [] };
++  private state: State = { named: { person: [], project: [] }, rules: [], purchases: [], receipts: [], removed: [], removedGifts: [], undos: [], purged: [] };
+   private queue: Promise<unknown> = Promise.resolve();
+ 
+   async migrate() {}
+@@ -50,6 +52,26 @@ export class MemoryStorage implements Storage {
+   }
+ }
+ 
++function deletePurchase(state: State, purchaseId: string) {
++  const lines = state.purchases.find((p) => p.id === purchaseId)?.lines ?? [];
++  const lineIds = new Set(lines.map((line) => line.id));
++  const returnIds = new Set(lines.flatMap((line) => line.returns.map((r) => r.id)));
++  state.purchases = state.purchases.filter((p) => p.id !== purchaseId);
++  for (const other of state.purchases) {
++    if (other.duplicateOf !== purchaseId) continue;
++    other.duplicateOf = null;
++    delete other.duplicateWhy;
++  }
++  state.removed = state.removed.filter((r) => !lineIds.has(r.lineId));
++  state.removedGifts = state.removedGifts.filter((r) => !lineIds.has(r.lineId));
++  state.undos = state.undos.filter(
++    ({ kind, id }) => !(kind === "purchase" && id === purchaseId) && !(kind === "return" && returnIds.has(id)),
++  );
++  state.receipts = state.receipts.filter(
++    ({ settled }) => !(settled && "purchase" in settled && settled.purchase === purchaseId),
++  );
++}
++
+ function access(state: State): StorageWriter {
+   const currentUndo = ({ kind, id }: Thing) =>
+     state.undos.find((u) => u.kind === kind && u.id === id && !u.redoneAt);
+@@ -143,7 +165,10 @@ function access(state: State): StorageWriter {
+       return sealBackup("memory", [], serialize(state).toString("base64"));
+     },
+     async restore(backup) {
+-      Object.assign(state, deserialize(Buffer.from(openBackup("memory", [], backup) as string, "base64")));
++      const restored: State = deserialize(Buffer.from(openBackup("memory", [], backup) as string, "base64"));
++      const purged = [...new Set([...state.purged, ...restored.purged])];
++      Object.assign(state, restored, { purged });
++      for (const id of purged) deletePurchase(state, id);
+     },
+     async addUndo(thing, at) {
+       state.undos.push({ ...thing, at });
+@@ -193,6 +218,10 @@ function access(state: State): StorageWriter {
+       purchase.resolvedAt = at;
+       if (!keep) purchase.removedAt = at;
+     },
++    async purgePurchase(purchaseId) {
++      deletePurchase(state, purchaseId);
++      state.purged.push(purchaseId);
++    },
+     async replaceShares(lineId, shares, removal) {
+       const line = findLine(lineId)?.line;
+       if (!line) throw new Error(`no line ${lineId}`);
+diff --git a/src/storage/migrations/0009_purged_purchases.sql b/src/storage/migrations/0009_purged_purchases.sql
+new file mode 100644
+index 0000000..4754cb1
+--- /dev/null
++++ b/src/storage/migrations/0009_purged_purchases.sql
+@@ -0,0 +1,6 @@
++-- The ids of purchases removed for good (ADR 0023), and nothing else about them. Restore uses
++-- them to keep an older backup from bringing one back.
++CREATE TABLE purged_purchases (
++  id        text PRIMARY KEY,
++  purged_at timestamptz NOT NULL
++);
+diff --git a/src/storage/postgres-backup.ts b/src/storage/postgres-backup.ts
+index e2460e0..145d6ec 100644
+--- a/src/storage/postgres-backup.ts
++++ b/src/storage/postgres-backup.ts
+@@ -1,11 +1,15 @@
+ import type pg from "pg";
+ import { openBackup, sealBackup } from "./backup-format.ts";
++import { deletePurchaseRows } from "./postgres-purge.ts";
+ 
+ /**
+  * Every table that holds what the engine stores, each after those it refers to. A migration that
+  * adds a table adds it here.
+  */
+-export const BACKED_UP = ["people", "projects", "purchases", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts"];
++export const BACKED_UP = ["people", "projects", "purchases", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts", "purged_purchases"];
++
++/** Kept through a restore: a store that holds only these holds nothing. */
++const PURGED = "purged_purchases";
+ 
+ async function migrationsOf(client: pg.ClientBase) {
+   const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name COLLATE "C"');
+@@ -13,7 +17,7 @@ async function migrationsOf(client: pg.ClientBase) {
+ }
+ 
+ export async function isEmpty(client: pg.ClientBase) {
+-  const found = BACKED_UP.map((table) => `EXISTS (SELECT 1 FROM ${table})`).join(" OR ");
++  const found = BACKED_UP.filter((table) => table !== PURGED).map((table) => `EXISTS (SELECT 1 FROM ${table})`).join(" OR ");
+   const { rows } = await client.query<{ found: boolean }>(`SELECT ${found} AS found`);
+   return !rows[0]!.found;
+ }
+@@ -30,12 +34,16 @@ export async function backupTables(client: pg.ClientBase) {
+   return sealBackup("postgres", await migrationsOf(client), data);
+ }
+ 
+-/** The caller holds a write transaction and has seen that the tables are empty. */
++/**
++ * The caller holds a write transaction and has seen that the store holds nothing. What was purged,
++ * here or before the backup was made, does not come back (ADR 0023).
++ */
+ export async function restoreTables(client: pg.ClientBase, backup: string) {
+   const data = openBackup("postgres", await migrationsOf(client), backup) as Record<string, string>;
+   for (const table of BACKED_UP) {
+     await client.query(
+-      `INSERT INTO ${table} OVERRIDING SYSTEM VALUE SELECT * FROM json_populate_recordset(NULL::${table}, $1::json)`,
++      `INSERT INTO ${table} OVERRIDING SYSTEM VALUE SELECT * FROM json_populate_recordset(NULL::${table}, $1::json)
++       ${table === PURGED ? "ON CONFLICT (id) DO NOTHING" : ""}`,
+       [data[table] ?? "[]"],
+     );
+   }
+@@ -50,4 +58,6 @@ export async function restoreTables(client: pg.ClientBase, backup: string) {
+       `SELECT setval(pg_get_serial_sequence('${table}', 'seq'), max(seq)) FROM ${table} HAVING count(*) > 0`,
+     );
+   }
++  const purged = await client.query<{ id: string }>(`SELECT id FROM ${PURGED}`);
++  for (const { id } of purged.rows) await deletePurchaseRows(client, id);
+ }
+diff --git a/src/storage/postgres-purge.ts b/src/storage/postgres-purge.ts
+new file mode 100644
+index 0000000..2251509
+--- /dev/null
++++ b/src/storage/postgres-purge.ts
+@@ -0,0 +1,24 @@
++import type pg from "pg";
++
++/**
++ * Deletes every row of a purchase, what refers to others before what it refers to (ADR 0023).
++ * A migration that adds something belonging to a purchase deletes it here.
++ */
++export async function deletePurchaseRows(client: pg.ClientBase, purchaseId: string): Promise<void> {
++  const lines = "SELECT id FROM lines WHERE purchase_id = $1";
++  for (const statement of [
++    `DELETE FROM undos WHERE (kind = 'purchase' AND thing_id = $1)
++       OR (kind = 'return' AND thing_id IN (SELECT id FROM returns WHERE line_id IN (${lines})))`,
++    `DELETE FROM shares WHERE line_id IN (${lines})`,
++    `DELETE FROM returns WHERE line_id IN (${lines})`,
++    `DELETE FROM gifts WHERE line_id IN (${lines})`,
++    "DELETE FROM lines WHERE purchase_id = $1",
++    // It holds the text of the receipt.
++    "DELETE FROM waiting_receipts WHERE purchase_id = $1",
++    // Another purchase flagged as a copy of this one must not go on naming it.
++    "UPDATE purchases SET duplicate_of = NULL, duplicate_why = NULL WHERE duplicate_of = $1",
++    "DELETE FROM purchases WHERE id = $1",
++  ]) {
++    await client.query(statement, [purchaseId]);
++  }
++}
+diff --git a/src/storage/postgres.ts b/src/storage/postgres.ts
+index 1f829d3..dc6ed00 100644
+--- a/src/storage/postgres.ts
++++ b/src/storage/postgres.ts
+@@ -2,6 +2,7 @@ import pg from "pg";
+ import type { Share } from "../core/records.ts";
+ import { applyMigrations } from "./migrate.ts";
+ import { restoreTables } from "./postgres-backup.ts";
++import { deletePurchaseRows } from "./postgres-purge.ts";
+ import { postgresReader, TABLES } from "./postgres-read.ts";
+ import type { Storage, StorageReader, StorageWriter } from "./storage.ts";
+ import { toCents } from "./stored-amount.ts";
+@@ -165,6 +166,10 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         [purchaseId, at, keep ? null : at, keep ? null : "duplicate-resolve"],
+       );
+     },
++    async purgePurchase(purchaseId, at) {
++      await deletePurchaseRows(client, purchaseId);
++      await client.query("INSERT INTO purged_purchases (id, purged_at) VALUES ($1, $2)", [purchaseId, at]);
++    },
+     async replaceShares(lineId, shares, { at, why }) {
+       await client.query(
+         "UPDATE shares SET removed_at = $2, removed_why = $3 WHERE line_id = $1 AND removed_at IS NULL",
+diff --git a/src/storage/storage.ts b/src/storage/storage.ts
+index 5dfd679..0d1aa3d 100644
+--- a/src/storage/storage.ts
++++ b/src/storage/storage.ts
+@@ -35,6 +35,7 @@ export type Settlement = { at: Date } & ({ purchase: string } | { failed: string
+ 
+ /**
+  * Removed purchases, their lines and returns are left out of everything but `isRemoved`.
++ * Purged ones are not stored at all.
+  * Undone returns and rules are left out of lines and lists. A purchase's `duplicateOf` is null
+  * while the earlier purchase is undone or removed.
+  */
+@@ -84,8 +85,13 @@ export interface StorageWriter extends StorageReader {
+   addUndo(thing: UndoneThing, at: Date): Promise<void>;
+   /** Marks the thing's current undo as redone. It is kept. */
+   endUndo(thing: Thing, at: Date): Promise<void>;
+-  /** Fills an empty store from a backup. Fails with `invalid_input` when the text is not one. */
++  /** Fills an empty store from a backup, leaving out what was purged. Fails with `invalid_input` when the text is not one. */
+   restore(backup: string): Promise<void>;
++  /**
++   * Deletes the purchase, everything that belongs to it and every mention of it, keeping only its
++   * id so that restore leaves it out.
++   */
++  purgePurchase(purchaseId: string, at: Date): Promise<void>;
+   /** Marks the line's current shares as removed and adds the new ones. */
+   replaceShares(lineId: string, shares: Share[], removal: Removal): Promise<void>;
+ }
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 2761df1..375ec6f 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -389,3 +389,54 @@ test("amounts in every currency are kept in Postgres and come back from a backup
+   assert.deepEqual(await state(), before);
+   await rm(file);
+ });
++
++test("a purge deletes every row in Postgres, and an older backup does not bring them back", { skip }, async () => {
++  const fresh = () => sql(`DROP SCHEMA ${schema} CASCADE; CREATE SCHEMA ${schema}`);
++  await fresh();
++  await ok("migrate");
++  const receipt = join(tmpdir(), `${schema}-purge.txt`);
++  await writeFile(receipt, "Shop|2026-04-01|USD\nScarf|1|30.00\nTOTAL|30.00\n");
++  await engine("receipt-read", { file: receipt, reader: "columns" }, { READERS_DOWN: "columns" });
++  const [id] = (await ok("receipt-retry")).added;
++  const copy = await ok("receipt-read", { file: receipt, reader: "columns" });
++  assert.equal(copy.duplicate_of, id);
++  await ok("purchase-purge", { id: copy.id });
++  const line = (await ok("purchase-get", { id })).lines[0].id;
++  const second = await ok("receipt-read", { file: receipt, reader: "columns" });
++  const ana = await ok("person-add", { name: "Ana" });
++  await ok("line-assign", { line, person: ana.id });
++  await ok("line-assign", { line, person: ana.id });
++  await ok("gift-mark", { line, to: ana.id });
++  const back = await ok("return-add", { line, amount: "1.00", date: "2026-04-02" });
++  await ok("undo", { return: back.id });
++  await ok("undo", { purchase: id });
++
++  const older = join(tmpdir(), `${schema}-purge.backup`);
++  const newer = join(tmpdir(), `${schema}-purge-after.backup`);
++  await ok("backup", { file: older });
++  assert.deepEqual(await ok("purchase-purge", { id }), { purged: id });
++  const counts = async () =>
++    (await sql(`SELECT
++      (SELECT count(*) FROM purchases)::int AS purchases, (SELECT count(*) FROM lines)::int AS lines,
++      (SELECT count(*) FROM shares)::int AS shares, (SELECT count(*) FROM returns)::int AS returns,
++      (SELECT count(*) FROM gifts)::int AS gifts, (SELECT count(*) FROM undos)::int AS undos,
++      (SELECT count(*) FROM waiting_receipts)::int AS receipts`))[0];
++  const left = { purchases: 1, lines: 1, shares: 0, returns: 0, gifts: 0, undos: 0, receipts: 0 };
++  assert.deepEqual(await counts(), left);
++  assert.equal((await ok("purchase-get", { id: second.id })).duplicate_of, null);
++  await ok("backup", { file: newer });
++
++  // Into a new database the newer backup carries the purged ids, and holds nothing of them.
++  await fresh();
++  await ok("migrate");
++  await ok("restore", { file: newer });
++  assert.deepEqual(await counts(), left);
++  assert.equal((await sql("SELECT count(*)::int AS n FROM purged_purchases"))[0]!.n, 2);
++
++  // A database that holds only the purged ids takes the older backup, without what was purged.
++  await sql("DELETE FROM shares; DELETE FROM lines; DELETE FROM purchases; DELETE FROM people");
++  await ok("restore", { file: older });
++  assert.deepEqual(await counts(), left);
++  assert.deepEqual((await ok("purchase-list", { include_undone: true })).map((p: any) => p.id), [second.id]);
++  for (const file of [receipt, older, newer]) await rm(file);
++});
+diff --git a/tests/purge.test.ts b/tests/purge.test.ts
+new file mode 100644
+index 0000000..c725a91
+--- /dev/null
++++ b/tests/purge.test.ts
+@@ -0,0 +1,69 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++/** A purchase with a split, a return, a gift mark and undos, and two copies of it. */
++async function setup() {
++  const engine = testEngine();
++  const ana = (await engine.ok("person-add", { name: "Ana" })).id as string;
++  const bought = await engine.ok("purchase-add", purchase());
++  const copy = await engine.ok("purchase-add", purchase());
++  const removed = await engine.ok("purchase-add", purchase());
++  await engine.ok("duplicate-resolve", { purchase: removed.id, keep: false });
++  const line = bought.lines[0].id as string;
++  await engine.ok("line-assign", { line, person: ana });
++  await engine.ok("line-split", { line, by: "share", parts: [{ person: ana, value: 1 }] });
++  await engine.ok("gift-mark", { line, to: ana });
++  await engine.ok("gift-mark", { line, to: ana, occasion: "birthday" });
++  const back = (await engine.ok("return-add", { line, amount: "1.00", date: "2026-03-20" })).id as string;
++  await engine.ok("undo", { return: back });
++  return { engine, ana, bought, copy, removed, line, back };
++}
++
++test("a purged purchase and everything on it is unknown", async () => {
++  const { engine, ana, bought, copy, line, back } = await setup();
++  await engine.ok("undo", { purchase: bought.id });
++  assert.deepEqual(await engine.ok("purchase-purge", { id: bought.id }), { purged: bought.id });
++  assert.deepEqual(await engine.ok("purchase-list", { include_undone: true }), [{ ...copy, duplicate_of: null }]);
++  assert.deepEqual(await engine.ok("undo-list"), []);
++  assert.deepEqual(await engine.ok("duplicate-list"), []);
++  assert.deepEqual(await engine.ok("gift-person", { person: ana, currency: "USD" }), []);
++  assert.deepEqual(engine.storage.removedShares, []);
++  assert.deepEqual(engine.storage.removedGifts, []);
++  await engine.fails("not_found", "purchase-get", { id: bought.id });
++  await engine.fails("not_found", "purchase-purge", { id: bought.id });
++  await engine.fails("not_found", "undo", { purchase: bought.id });
++  await engine.fails("not_found", "redo", { purchase: bought.id });
++  await engine.fails("not_found", "redo", { return: back });
++  await engine.fails("not_found", "line-assign", { line, person: ana });
++  await engine.fails("not_found", "duplicate-resolve", { purchase: bought.id, keep: true });
++});
++
++test("purchase-purge wants the id of a purchase that is there", async () => {
++  const { engine, removed } = await setup();
++  await engine.fails("invalid_input", "purchase-purge");
++  await engine.fails("invalid_input", "purchase-purge", { id: 1 });
++  await engine.fails("not_found", "purchase-purge", { id: "nope" });
++  await engine.fails("not_found", "purchase-purge", { id: removed.id });
++});
++
++test("purging takes the receipt the purchase came from", async () => {
++  const engine = testEngine({ "r.txt": "merchant: M\ndate: 2026-01-01\ncurrency: USD\n1 x Secret = 2.00\n" });
++  engine.down.add("plain");
++  await engine.fails("reader_unavailable", "receipt-read", { file: "r.txt" });
++  engine.down.clear();
++  const [added] = (await engine.ok("receipt-retry")).added;
++  await engine.ok("purchase-purge", { id: added });
++  await engine.ok("backup", { file: "b" });
++  const stored = Buffer.from(JSON.parse(engine.contents.b!).body.data, "base64").toString("latin1");
++  assert.ok(!stored.includes("Secret"));
++});
++
++test("restore does not bring a purged purchase back", async () => {
++  const engine = testEngine();
++  const bought = await engine.ok("purchase-add", purchase());
++  await engine.ok("backup", { file: "before" });
++  await engine.ok("purchase-purge", { id: bought.id });
++  await engine.ok("restore", { file: "before" });
++  assert.deepEqual(await engine.ok("purchase-list"), []);
++});
