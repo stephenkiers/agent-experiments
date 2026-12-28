@@ -603,4 +603,4 @@ it does.** All eight chains passed 79 to 81 of 81 new checks with no regressions
 A fresh Sonnet change passed 9 of 9 on every tree and cost $0.36 to $0.64, so the tidier trees were not cheaper to
 change at this size. Records added 21% to 68% to a chain's cost; the panel cost 2.5 times Sonnet alone. Two of
 four chains left the money record stale after the ticket that reversed it. The checks are at their ceiling, the
-readers could see the records, and one stream is built by the readers' model. $71.89 of $250.
+readers' copies had the records folder removed but kept comments naming records, and one stream is built by the readers' model. $71.89 of $250.

@@ -150,8 +150,12 @@ $9.47. The smoke before release cost $1.16 under its own name and is not counted
   says that noise is large; this run cannot say.
 - **The checks are at their ceiling.** 79 to 81 of 81 in every cell. They cannot rank the cells.
 - **The blind readers are Opus, and one stream is built by Opus.** That stream read best.
-- **The readers could see `docs/adr/` in the `adr` trees.** The read is blind to the cell's name,
-  not to the records being there. Some of the gain may be the reader liking the records.
+- **The readers did not see `docs/adr/`, but the blinding leaks.** The folder was taken out of each
+  reader's copy, with `.git`, `QUESTIONS.md`, `PLAN.md` and `TICKET.md`. Builders' own comments that
+  name a record were left in: 1 file in `opus`/`adr` and `experts`/`adr`, 7 in `sonnet`/`adr`, 35 in
+  `haiku`/`adr`, none in any `none` tree (`adr_mentions` in each `blind/reader-*.json`). The shape
+  of the tree also gives the form away. (Corrected 2026-12-28: this file first said the readers
+  could see the folder. That was wrong; `harness/chain1/blind.py` strips it.)
 - **The decision checks are text checks.** 0007 is "no" in all eight cells because no stand-in file
   was found by name; that is likely the check, not the trees. 0002 is "no" for `sonnet`/`adr` and
   `opus`/`adr` on a `numeric` column that is held to whole numbers. 0008 is "no" for three `adr`
