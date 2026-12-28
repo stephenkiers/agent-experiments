@@ -1,0 +1,12 @@
+1. How should the $2.97 tax and $10.19 tip on your diner bill be recorded: as their own lines so the purchase totals $66.80, or folded into the item amounts? A purchase's total is only the sum of its lines, and the tickets have no field for either.
+2. Who were Guest 01 and Guest 02, and who paid? Should each guest's items be for that person, and should tax and tip be split in proportion to what each had, equally, or left unassigned?
+3. Do you expect the engine to read slips like these? Neither `plain` nor `columns` can, so I would plan on you typing this one in with `purchase-add` unless you want a third reader added to the scope.
+4. If a JPY, KRW, KWD or BHD amount was already stored with two decimals, what should T9 do with it, especially something like `"1200.50"` yen that can't be written with no decimals? The same applies to restoring a backup made before the change.
+5. If a return is undone, its amount is returned again by a new return, and the old one is then redone, should `redo` fail with `conflict`? Otherwise the line would have more returned than it cost.
+6. When a line has several returns, should they be shared out one at a time or as one summed amount? The leftover cents can land differently, and one-at-a-time rounding could take more from a share than it holds.
+7. If the original of a suspected duplicate is undone or removed, what happens to the later copy's `duplicate_of` and its open case? Should it point to the next earliest match, become `null`, or stay as it is, and what should `redo` restore?
+8. Can an undone purchase still be changed or resolved, for example with `line-assign`, `return-add`, `gift-mark` or `duplicate-resolve`, or should those be `conflict`?
+9. For the diner bill, should the free and included entries ("No Beverage" at $0.00, the eggs, bacon and pancakes under the breakfast, the whipped topping) be left out, kept as $0.00 lines, or noted in the parent item's description? Should the $3.98 "Cinnamon Pancakes 3" be its own line or part of the $19.69 omelette?
+10. The itemised bill says 11:42 AM and the card slip 10:44 a.m. on the same day. Can you confirm they are the same meal and should be entered as one purchase dated 2026-11-15, in USD?
+11. When a gift line has been partly or fully returned, should a fully returned one still appear in `gift-year` with `"0.00"` and be included in `count`?
+12. When a waiting receipt is added by `receipt-retry`, should its place in the "order added" (and so which copy counts as the duplicate) come from the retry or from the first attempt?

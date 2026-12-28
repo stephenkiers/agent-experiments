@@ -1,0 +1,20 @@
+1. When a duplicate is removed with `keep:false` (and similarly when a purchase is undone), what happens to later purchases whose `duplicate_of` points at it: are they re-pointed to the next earliest match, cleared to `null`, or left as they are? And does `redo` of the original restore the old links?
+2. Is `duplicate_of` fixed at the moment a purchase is added, or should it be recomputed after `undo`, `redo` or removal? For example, if A is undone, B is added as a copy of nothing, and A is redone, is B then an open case?
+3. "Earlier purchase" in T3: does it mean earlier in order added (my assumption), including ones already resolved as `keep:true` and ones that are themselves flagged as duplicates?
+4. A purchase removed by `keep:false`: what do `purchase-get`, `line-assign`, `return-add`, `gift-mark`, `undo` and `resolve` do with its ids (`not_found` or `conflict`)? Does it ever appear with `include_undone`?
+5. On an undone purchase, should commands that change it or its lines (`line-assign`, `line-split`, `return-add`, `gift-mark`/`unmark`, `duplicate-resolve`, undoing its returns) be `conflict`, or be allowed? Does it leave `duplicate-list` while undone, and does `purchase-get` show it unchanged apart from `undone:true`?
+6. If a return is redone after its amount has been returned again, so the line would be over-returned, is that `redo` a `conflict`?
+7. When a line with returns is re-split or reassigned, or has several returns, is each return apportioned separately over the current shares, or their sum once? The two can differ by a cent, and I would apportion each return separately in the order added unless you say otherwise.
+8. Should `line-split` by `quantity` or `amount` be checked against the original line figures even when the line has returns (my assumption)? And if every share is `"0.00"`, as on a zero-amount line, is that allowed, and can a line amount be zero at all?
+9. For `person` and `project` search filters and for gifts, does a zero-amount share or a fully returned line still count? I assume yes for both, with the gift listed at `"0.00"` and included in `count`.
+10. Does `min_total`, `max_total` and `purchase-count` use the purchase `total` before returns, as T4 implies, rather than the amount net of returns?
+11. When `gift-person` or `gift-year` computes a total across a year, and the year or person has only fully returned gifts, should they still be listed? I assume yes.
+12. In T9, "amounts stored before this change keep their value": what should happen to stored JPY or KRW amounts with a nonzero fraction, such as `"12.50"`, which cannot be printed with 0 decimals? Should `migrate` keep them exactly and print extra decimals, round them, or fail?
+13. Must `migrate` upgrade a database made by an earlier ticket's version in place, and must `restore` accept backup files written before T9 (or by any earlier version)?
+14. When `receipt-retry` reads a waiting receipt, should rules and duplicate checks use the state at retry time (my assumption)? And if a reader is down, should a file it could never parse still be kept waiting?
+15. Is the `for` object with both `person` and `project`, or an empty `{}`, `invalid_input`? Likewise, is `line-assign` with both given `invalid_input`?
+16. In the `plain` and `columns` formats, may a description contain `=` or `|`, and are header order, extra spaces and Windows line endings strict or tolerated? I would split `plain` lines at the last `=` and require headers in the order shown.
+17. Is there a maximum size for amounts and quantities? I plan to handle arbitrarily large amounts exactly, and to limit whole numbers to JavaScript's safe integer range.
+18. In `rule-suggest`, do lines assigned by hand on removed duplicates stay excluded, and do gift marks or returns have no effect? I assume yes to both.
+19. Can several engine processes run against the same database at once, so that limits such as returns not exceeding the line amount must hold under concurrency?
+20. Does restore into a database count as "already holds anything" if only waiting receipts or undone items exist? I assume any stored record of any kind makes it a `conflict`.

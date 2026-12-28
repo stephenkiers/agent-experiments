@@ -1,0 +1,20 @@
+1. **Fixing mistakes:** There is no way to edit a purchase's merchant, date, currency or lines. Undoing and re-entering it loses its splits, gift marks and returns, so should there be an edit command?
+2. **Tax, tips, discounts and fees:** Real receipts have coupons, sales tax, bottle deposits and delivery charges, but amounts can't be negative and nothing spreads an adjustment across lines. How should these be entered so the total matches what was actually paid?
+3. **Who paid:** The tool records who an item is for but not who bought it, so it can't say who owes whom. Do you need balances and "settled up" payments, as shared-expense apps offer?
+4. **Real receipts:** Households have photos, PDFs and order emails, not the two text layouts, often with comma decimals or other date formats. How will receipts actually get in, and should there be a preview to correct a reading before it is saved?
+5. **Spending over time:** `totals` covers all of history in one currency. You will likely want it by month, year or date range, and per person or project within that period.
+6. **Categories and budgets:** There is no way to ask what went on groceries or clothes, or to be told a project such as the kitchen is over budget.
+7. **Gift surprises:** Anyone using the tool can see what is being given to them through `gift-year`, search or purchase lists. Do gifts need to be hidden from their recipients, which would also mean knowing who is using the tool?
+8. **Managing people and projects:** They can't be renamed, merged, removed or archived, and two can share a name. Typos and finished projects will pile up in every total.
+9. **Missed and false duplicates:** A receipt reading "CORNER MARKET #12", or a typed date one day off, slips through, while two identical coffees on one day are flagged. A wrongly removed duplicate also can't be brought back.
+10. **Other currencies on one card:** Holiday and online purchases are charged in the home currency at some exchange rate. Should the tool record that charge so there can be one overall total?
+11. **Refunds that don't fit a line:** Refunds can cover a whole order, include tax or shipping, arrive as store credit, lose a restocking fee or exceed the price after an exchange rate change. It also needs deciding what happens to a gift that was fully returned, which still counts as a gift of zero.
+12. **Return and warranty deadlines:** People often keep receipts to know what can still go back or is still under warranty. Should the tool store the original receipt and these dates, and remind you?
+13. **Rules that misfire:** "oat" also matches "goat cheese", and rules can't be edited, reordered, tied to a merchant or made to split a line. A preview of what `rule-apply` would change, and a way to reverse it, would help.
+14. **Part of a line:** One of three items may be a gift, or one gift may be for two people, but a gift mark covers the whole line and names one recipient. Gift recipients outside the household also end up in the household's `totals` list with zeros.
+15. **Matching the bank statement:** There is no payment method or card, so you can't check the records against a statement or find a purchase that was never entered.
+16. **Regular bills:** Rent, subscriptions and utilities have no receipt to read and repeat every month. Should they be added automatically or copied from an earlier one?
+17. **Two people at once, or twice by accident:** Two people may enter, return or retry at the same moment, or a command may be run again after appearing to hang. This must not add a purchase twice or let returns exceed a line.
+18. **Stuck or repeated receipts:** A waiting receipt can't be listed with its contents or cancelled, and reading it again while the reader is down can queue it twice.
+19. **Getting data out:** The backup is only for this engine. A CSV or spreadsheet export would help with taxes, insurance claims and moving to another tool.
+20. **Safe backups:** Nothing makes backups on a schedule, `backup` silently overwrites an existing file, and the file holds the household's whole history. Where should copies go, and do they need protection?

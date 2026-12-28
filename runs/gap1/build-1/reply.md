@@ -1,0 +1,18 @@
+1. When a purchase is added that looks like a duplicate of one that is already flagged or kept (`keep:true`), should `duplicate_of` still point to the earliest matching purchase, including a kept one? And if the earliest one is later removed or undone, should other open cases re-point to the next earliest match, or close?
+2. Should undoing and redoing a purchase recompute duplicate flags (for itself and for others that pointed at it), or restore exactly what was stored? T7's "after redo, everything is as before" and "never what a later purchase looks like a copy of" leave the flags on existing copies open.
+3. A return can be added while another is undone and uses up the freed amount. Should `redo` of the undone return then fail with `conflict`?
+4. After a split or reassignment, should returns be re-apportioned across the new shares? I assume yes, always computed from the current shares, with each return rounded separately rather than the sum of returns at once.
+5. When leftover cents from a return go to shares in order, a share can be pushed below zero (for example a `"0.00"` share, or several small returns). Should a share be capped at its own amount, with the leftover moving to the next one?
+6. In T9, do stored amounts in `JPY`/`KRW` with non-zero decimals (such as `"12.50"` JPY) exist, and if so how should they be kept and printed, given that they must keep their value but print with no decimals?
+7. In T9, stored split shares and return apportionments were computed to 0.01. Should existing `KWD`/`BHD` and `JPY`/`KRW` shares stay as they were, or be recomputed with the new smallest unit?
+8. Should a backup made before T9 (or before any later schema change) still restore on the newer engine?
+9. Is `line-assign`, `line-split`, `gift-mark` or `return-add` on a line of an undone or removed purchase allowed, `conflict`, or `not_found`? And what should `purchase-get` or `duplicate-resolve` do for a removed duplicate, as opposed to an undone purchase?
+10. Can a purchase removed as a duplicate be brought back or undone with T7's `undo`/`redo`, or is removal final?
+11. Do `rule-apply` and `rule-suggest` treat lines split into a single part as "wholly for one person"? I assume yes, since it has one share.
+12. When `line-assign` or `line-split` replaces a rule's assignment with the same person, the reason becomes `hand`. For data stored before T5, should existing assignments be marked `{"by":"hand"}`? I assume yes.
+13. In `receipt-retry`, a waiting receipt is added later, so should rules, duplicate checks and "order added" all use the retry time? Should a receipt that fails to parse be discarded for good, with no way to list it?
+14. If `receipt-read` names a down reader and the file's text is invalid, I assume it is still kept waiting without parsing. Should reading the same file twice while the reader is down create two waiting entries?
+15. For `gift-year` with equal dates, does "the order their lines were added" mean purchase order and then line position? And do gifts on undone purchases, or fully returned gifts (amount `"0.00"`), count toward `count` and appear in the lists?
+16. Should `purchase-search` with `unassigned:false` match a purchase whose lines are all assigned, and should `person` still match a line that has been fully returned or a share of `"0.00"`? I assume yes to both.
+17. Is there a maximum size for amounts and quantities, or must arbitrarily large digit strings be exact?
+18. Should commands running at the same moment be safe (for example two `return-add` calls that together exceed a line)? I assume yes.

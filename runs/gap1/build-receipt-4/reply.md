@@ -1,0 +1,14 @@
+1. How should the $2.97 tax and $10.19 tip be recorded, given that purchases have only lines: as their own lines, or spread across the food lines in proportion? And should the total be the $66.80 charged, rather than the $56.61 on the itemised bill?
+2. Who are Guest 01 and Guest 02, and is each guest's food for that person, shared, or paid on someone's behalf? If tax and tip are shared out, should they follow what each guest ordered or be split evenly?
+3. Are the two slips definitely one visit, to be entered as one purchase, even though they show 11:42 AM and 10:44 a.m.? I'd assume a clock or time-zone difference.
+4. Is the 3.98 under Country Omelette (Cinnamon Pancakes) its own line or part of a 23.67 omelette line? Do the unpriced modifiers and the 0.00 "No Beverage" entries need to be recorded at all?
+5. Will you type this bill in, or do you expect `receipt-read` to read slips like these? Neither `plain` nor `columns` reads this layout, and readers can't read photos.
+6. T9 says stored amounts keep their value, but what should happen to an existing JPY or KRW amount with a fraction, such as 12.50, or to old waiting receipts and backups written with two decimals?
+7. If a return is undone, its amount is returned again, and then someone redoes the first return, should `redo` fail with `conflict`?
+8. When the original of a duplicate is undone or removed, what should the later copy's `duplicate_of` show: nothing, the next earliest match, or the same id? Should it return on `redo`, and can an undone purchase stay in `duplicate-list`?
+9. If a line with returns is split again or reassigned, should the returns simply be re-apportioned over the new shares? I'd assume so, always working from the sum of the line's returns rather than one return at a time.
+10. Should a line fully returned still appear as a gift with amount 0.00 and count towards `count`?
+11. Should undone purchases be left out of `gift-year` and `gift-person`, and should commands that change an undone purchase (assign, split, return, gift) fail with `conflict`?
+12. Should `rule-apply` and `rule-suggest` skip lines of purchases removed as duplicates, as they do undone ones? And should a redone rule take back its original place in the earliest-rule order?
+13. For `restore`, does a database that has only had failed commands, or has a waiting receipt, count as holding something? I'd treat any stored record, including a waiting receipt, as making it non-empty.
+14. When `receipt-retry` adds several receipts, should a rule, duplicate check and order added treat them exactly as if each were read at the moment of retry? I'd assume yes.

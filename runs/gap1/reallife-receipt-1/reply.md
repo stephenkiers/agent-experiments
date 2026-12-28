@@ -1,0 +1,20 @@
+1. **Tax has nowhere to go.** The diner's items come to 53.64 but 56.61 was charged before tip, so tax (and service charges or deposits) must be shared over the lines in proportion, or entered as its own line, and we need to know which you want.
+2. **The tip arrives on a second slip.** The real cost was 66.80, not 56.61, so a purchase needs a tip that can be added at entry or later and shared among the people who ate.
+3. **Two slips for one meal can be counted twice.** Their totals, merchant spellings (`#0319` and `319`) and times differ, so the duplicate check may miss the pair or has nothing to link them with; they should attach to one purchase.
+4. **Who paid, and who owes whom, is not recorded.** A household sharing costs will want the payer on each purchase, balances, and a way to record settling up.
+5. **A purchase cannot be corrected.** Fixing a typo, a date or a missed line means undoing and re-entering it, which loses its splits, gifts and returns.
+6. **Discounts and coupons cannot be entered.** Amounts have no sign, so there is no way to record money off one line or the whole bill, store credit, or loyalty points used.
+7. **Real receipts are photos, PDFs or emails, not these two text layouts.** Someone has to retype each one, so you may want photo reading with a chance to check the result before it is saved, and the original kept with the purchase.
+8. **Totals cannot be limited by date.** "What did we spend in November, per person and project?" is probably the most common question, and `totals` only answers for all time.
+9. **There are no spending categories or budgets.** Similar tools let you tag groceries, dining and so on, set a monthly limit, and see how much is left.
+10. **Receipt lines are not all simple items.** This bill has zero-price lines, free components marked `N/C`, and add-ons such as the 3.98 pancakes under the omelette, where "3" is part of the dish and not a quantity you can rely on; should add-ons follow their parent line?
+11. **Bills are often split by guest or evenly across the whole receipt.** Assigning or splitting several lines, or a whole purchase, in one step would save doing it line by line, and tax and tip should follow.
+12. **Returns usually refund tax too, and sometimes the whole receipt.** A refund larger than the line's amount is now refused, and restocking fees or exchanges have no place.
+13. **Foreign purchases stay in separate totals.** You may want the amount your card actually charged in your home currency, including fees, so a trip can be added up.
+14. **The duplicate check will be wrong both ways.** Two identical coffees on one day get flagged, while `Corner Mkt`, a date one day off or a tip-inclusive card total slips through.
+15. **Nothing matches purchases to the bank or card statement.** Recording the payment method and importing statements would show missing, doubled or wrongly charged purchases.
+16. **People and projects cannot be renamed, merged, removed or closed.** A misspelled name, a finished kitchen or someone who moves out stays in every list, and two can share one name.
+17. **Simple text rules will misfire.** A rule for "oat" also catches "goat cheese", and rules cannot be edited, reordered, limited to a merchant or set to split a line.
+18. **Gifts are visible to whoever uses the tool.** If the recipient shares it, surprises are spoiled through search, totals and `gift-year`, so decide whether people need separate views.
+19. **It is a command line used by a whole household.** Others will likely need phone entry, to see who entered or changed what, and protection when two people edit at once.
+20. **The data is hard to get out or keep safe.** Scheduled backups and a spreadsheet (CSV) export, for taxes or reimbursement claims, are what would protect years of records and make them usable elsewhere.
