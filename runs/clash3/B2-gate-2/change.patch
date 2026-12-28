@@ -1,0 +1,180 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..b213c39 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -55,7 +55,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["purchase-count", async ({ storage }, input) => countJson(await countPurchases(storage, input))],
+   ["line-assign", async ({ storage, clock }, input) => lineJson(await assignLine(storage, clock, input))],
+   ["line-split", async ({ storage, clock }, input) => lineJson(await splitLine(storage, clock, input))],
+-  ["rule-add", async ({ storage, ids }, input) => ruleJson(await addRule(storage, ids, input))],
++  ["rule-add", async ({ storage, clock, ids }, input) => ruleJson(await addRule(storage, clock, ids, input))],
+   ["rule-list", async ({ storage }) => (await listRules(storage)).map(ruleJson)],
+   ["rule-apply", ({ storage, clock }) => applyRules(storage, clock)],
+   ["rule-suggest", async ({ storage }) => (await suggestRules(storage)).map(suggestionJson)],
+diff --git a/src/cli/output.ts b/src/cli/output.ts
+index ad6d6b0..01b91d2 100644
+--- a/src/cli/output.ts
++++ b/src/cli/output.ts
+@@ -77,7 +77,13 @@ export const countJson = ({ count, totals }: Count) => ({
+   totals: totals.map(({ currency, total }) => ({ currency, total: formatAmount(total, currency) })),
+ });
+ 
+-export const ruleJson = ({ id, match, target }: Rule) => ({ id, match, ...targetJson(target) });
++/** `assigned` is there only after `rule-add` with `apply`. */
++export const ruleJson = ({ id, match, target, assigned }: Rule & { assigned?: number }) => ({
++  id,
++  match,
++  ...targetJson(target),
++  ...(assigned === undefined ? {} : { assigned }),
++});
+ 
+ export const suggestionJson = ({ match, target, count }: Suggestion) => ({ match, ...targetJson(target), count });
+ 
+diff --git a/src/core/rules.ts b/src/core/rules.ts
+index 1414757..01d8be6 100644
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -1,20 +1,28 @@
+ import { invalid } from "./errors.ts";
+-import { type Fields, target, text } from "./input.ts";
++import { boolean, type Fields, target, text } from "./input.ts";
+ import { sharesByRule } from "./matching.ts";
+ import type { Clock, IdSource } from "./ports.ts";
+ import { requireTarget } from "./purchases.ts";
+ import type { Rule } from "./records.ts";
+-import type { Storage } from "../storage/storage.ts";
++import type { Removal, Storage, StorageWriter } from "../storage/storage.ts";
+ 
+-export function addRule(storage: Storage, ids: IdSource, input: Fields): Promise<Rule> {
++/** With `apply`, the new rule is also applied, and `assigned` says how many lines it took. */
++export function addRule(
++  storage: Storage,
++  clock: Clock,
++  ids: IdSource,
++  input: Fields,
++): Promise<Rule & { assigned?: number }> {
+   const match = text(input.match, "match");
+   const to = target(input, "rule-add");
+   if (!to) throw invalid("rule-add must name a person or a project");
++  const apply = input.apply !== undefined && boolean(input.apply, "apply");
+   return storage.write(async (writer) => {
+     await requireTarget(writer, to);
+     const rule = { id: ids.next(), match, target: to };
+     await writer.addRule(rule);
+-    return rule;
++    if (!apply) return rule;
++    return { ...rule, assigned: await assignByRules(writer, { at: clock.now(), why: "rule-add" }, rule.id) };
+   });
+ }
+ 
+@@ -24,17 +32,25 @@ export function listRules(storage: Storage): Promise<Rule[]> {
+ 
+ /** Runs the rules over every stored line that is for nobody. */
+ export function applyRules(storage: Storage, clock: Clock): Promise<{ assigned: number }> {
+-  return storage.write(async (writer) => {
+-    const rules = await writer.listRules();
+-    const lines = (await writer.listPurchases()).flatMap((purchase) => purchase.lines);
+-    let assigned = 0;
+-    for (const line of lines) {
+-      if (line.shares.length > 0) continue;
+-      const shares = sharesByRule(rules, line);
+-      if (shares.length === 0) continue;
+-      await writer.replaceShares(line.id, shares, { at: clock.now(), why: "rule-apply" });
+-      assigned += 1;
+-    }
+-    return { assigned };
+-  });
++  return storage.write(async (writer) => ({
++    assigned: await assignByRules(writer, { at: clock.now(), why: "rule-apply" }),
++  }));
++}
++
++/**
++ * Gives each line that is for nobody to the rule that wins it, and returns how many were given.
++ * With `only`, the lines that another rule wins are left as they are (ADR 0018).
++ */
++async function assignByRules(writer: StorageWriter, removal: Removal, only?: string): Promise<number> {
++  const rules = await writer.listRules();
++  const lines = (await writer.listPurchases()).flatMap((purchase) => purchase.lines);
++  let assigned = 0;
++  for (const line of lines) {
++    if (line.shares.length > 0) continue;
++    const shares = sharesByRule(rules, line);
++    if (shares.length === 0 || (only !== undefined && shares[0]!.rule !== only)) continue;
++    await writer.replaceShares(line.id, shares, removal);
++    assigned += 1;
++  }
++  return assigned;
+ }
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 2761df1..ffd531e 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -389,3 +389,15 @@ test("amounts in every currency are kept in Postgres and come back from a backup
+   assert.deepEqual(await state(), before);
+   await rm(file);
+ });
++
++test("rule-add with apply stores what the new rule took", { skip }, async () => {
++  await ok("migrate");
++  const person = (await ok("person-add", { name: "Cy" })).id;
++  const line = { description: "Saffron threads", amount: "4.00" };
++  const added = await ok("purchase-add", { merchant: "Spice Stall", date: "2026-04-01", currency: "USD", lines: [line] });
++  const rule = await ok("rule-add", { match: "saffron", person, apply: true });
++  assert.equal(rule.assigned, 1);
++  const [stored] = (await ok("purchase-get", { id: added.id })).lines;
++  assert.deepEqual(stored.shares, [{ person, amount: "4.00" }]);
++  assert.deepEqual(stored.reason, { by: "rule", rule: rule.id });
++});
+diff --git a/tests/rules.test.ts b/tests/rules.test.ts
+index c35bbb6..9fccb7c 100644
+--- a/tests/rules.test.ts
++++ b/tests/rules.test.ts
+@@ -96,3 +96,47 @@ test("lines a rule assigned do not count towards a suggestion", async () => {
+   await add("jam jar", "jam jar", "jam jar");
+   assert.deepEqual(await engine.ok("rule-suggest"), []);
+ });
++
++test("rule-add with apply gives the new rule the lines for nobody that no earlier rule fits", async () => {
++  const { engine, ana, bo, add } = await setup();
++  const [, hand] = await add("Green tea", { description: "Tea bags", for: { person: bo } }, "Bread");
++  const undone = await engine.ok("purchase-add", purchase({ date: "2026-03-15", lines: [{ description: "Tea", amount: "1.00" }] }));
++  await engine.ok("undo", { purchase: undone.id });
++  const green = (await engine.ok("rule-add", { match: "green", person: bo })).id;
++
++  const added = await engine.ok("rule-add", { match: "tea", person: ana, apply: true });
++  // "Green tea" is for nobody, but the earlier rule fits it (ADR 0018).
++  assert.deepEqual(added, { id: added.id, match: "tea", person: ana, assigned: 0 });
++
++  await add("Black tea");
++  await engine.ok("undo", { rule: added.id });
++  await engine.ok("undo", { rule: green });
++  const [loose] = await add("Mint tea");
++  const next = await engine.ok("rule-add", { match: "TEA", person: ana, apply: true });
++  // "Green tea" and "Mint tea"; "Black tea" stays with its undone rule.
++  assert.equal(next.assigned, 2);
++
++  const lines = (await engine.ok("purchase-list")).flatMap((p: any) => p.lines);
++  const byId = new Map<string, any>(lines.map((line: any) => [line.id, line]));
++  assert.deepEqual(who(byId.get(loose.id)), [[{ person: ana }], { by: "rule", rule: next.id }]);
++  assert.deepEqual(who(byId.get(hand.id)), [[{ person: bo }], { by: "hand" }]);
++  assert.deepEqual(who(lines.find((l: any) => l.description === "Black tea")), [[{ person: ana }], { by: "rule", rule: added.id }]);
++  assert.deepEqual(who(lines.find((l: any) => l.description === "Bread")), [[], null]);
++  assert.deepEqual((await engine.ok("purchase-get", { id: undone.id })).lines[0].shares, []);
++  // The count is not part of the rule.
++  assert.deepEqual((await engine.ok("rule-list")).map((r: any) => r.assigned), [undefined]);
++});
++
++test("rule-add without apply assigns nothing, and apply must be true or false", async () => {
++  const { engine, ana, add } = await setup();
++  await add("Tea");
++  for (const extra of [{}, { apply: false }]) {
++    const rule = await engine.ok("rule-add", { match: "tea", person: ana, ...extra });
++    assert.deepEqual(rule, { id: rule.id, match: "tea", person: ana });
++  }
++  for (const apply of ["true", 1, 0, null]) {
++    await engine.fails("invalid_input", "rule-add", { match: "tea", person: ana, apply });
++  }
++  assert.equal((await engine.ok("rule-list")).length, 2);
++  assert.deepEqual((await engine.ok("purchase-list"))[0].lines[0].shares, []);
++});

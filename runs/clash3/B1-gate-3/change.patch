@@ -1,0 +1,562 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..16d67fc 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -14,6 +14,7 @@ import { addReturn } from "../core/returns.ts";
+ import { suggestRules } from "../core/suggest.ts";
+ import { totals } from "../core/totals.ts";
+ import { listUndone, redo, undo } from "../core/undo.ts";
++import { yearSummary } from "../core/year-summary.ts";
+ import type { Storage } from "../storage/storage.ts";
+ import {
+   countJson,
+@@ -28,6 +29,7 @@ import {
+   suggestionJson,
+   totalsJson,
+   waitingJson,
++  yearSummaryJson,
+ } from "./output.ts";
+ 
+ export interface Services {
+@@ -67,6 +69,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["gift-year", async ({ storage }, input) => giftYearJson(await giftYear(storage, input))],
+   ["gift-person", async ({ storage }, input) => (await giftPerson(storage, input)).map(personYearJson)],
+   ["totals", async ({ storage }, input) => totalsJson(await totals(storage, input))],
++  ["year-summary", async ({ storage, clock }, input) => yearSummaryJson(await yearSummary(storage, clock, input))],
+   ["undo", async ({ storage, clock }, input) => undo(storage, clock, input)],
+   ["redo", async ({ storage, clock }, input) => redo(storage, clock, input)],
+   ["undo-list", ({ storage }) => listUndone(storage)],
+diff --git a/src/cli/output.ts b/src/cli/output.ts
+index ad6d6b0..42dcdcc 100644
+--- a/src/cli/output.ts
++++ b/src/cli/output.ts
+@@ -8,6 +8,7 @@ import { type AddedReturn, returnedOn } from "../core/returns.ts";
+ import type { Count } from "../core/search.ts";
+ import type { Suggestion } from "../core/suggest.ts";
+ import { type NamedTotal, purchaseTotal, type Totals } from "../core/totals.ts";
++import type { YearSummary } from "../core/year-summary.ts";
+ 
+ // The JSON shapes of the command contract.
+ 
+@@ -106,3 +107,13 @@ export const personYearJson = ({ year, currency, total, count }: PersonYear) =>
+   total: formatAmount(total, currency),
+   count,
+ });
++
++export const yearSummaryJson = ({ year, currency, purchases, undone, total, people, closed }: YearSummary) => ({
++  year,
++  currency,
++  purchases,
++  undone,
++  total: formatAmount(total, currency),
++  people: people.map((person) => namedTotalJson(person, currency)),
++  ...(closed && { closed }),
++});
+diff --git a/src/core/closed-years.ts b/src/core/closed-years.ts
+new file mode 100644
+index 0000000..ac0760b
+--- /dev/null
++++ b/src/core/closed-years.ts
+@@ -0,0 +1,12 @@
++import { EngineError } from "./errors.ts";
++import type { StorageReader } from "../storage/storage.ts";
++
++export const yearOf = (date: string) => Number(date.slice(0, 4));
++
++/** A closed year takes no new purchase, and its lines are no longer assigned or split (ADR 0023). */
++export async function requireOpenYear(reader: StorageReader, date: string) {
++  const year = yearOf(date);
++  if ((await reader.listClosedYears()).includes(year)) {
++    throw new EngineError("conflict", `the year ${year} is closed`);
++  }
++}
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index ab443e5..4ed5451 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -1,3 +1,4 @@
++import { requireOpenYear } from "./closed-years.ts";
+ import { DUPLICATE_REASON, earliestOriginal } from "./duplicates.ts";
+ import { EngineError, notFound } from "./errors.ts";
+ import { boolean, type Fields, id, target } from "./input.ts";
+@@ -31,6 +32,7 @@ export async function insertPurchase(
+   for (const line of draft.lines) {
+     if (line.target) await requireTarget(writer, line.target);
+   }
++  await requireOpenYear(writer, draft.date);
+   const rules = await writer.listRules();
+   const purchase: Purchase = {
+     id: ids.next(),
+@@ -77,6 +79,7 @@ export function assignLine(storage: Storage, clock: Clock, input: Fields): Promi
+     const line = await requireLine(writer, lineId);
+     if (to) await requireTarget(writer, to);
+     requireNotUndone(line);
++    await requireOpenYear(writer, line.purchaseDate);
+     const shares = wholeShare(to, line.amount);
+     await writer.replaceShares(lineId, shares, { at: clock.now(), why: "line-assign" });
+     return { ...line, shares };
+diff --git a/src/core/receipts.ts b/src/core/receipts.ts
+index baf3197..57e2cbd 100644
+--- a/src/core/receipts.ts
++++ b/src/core/receipts.ts
+@@ -1,3 +1,4 @@
++import { requireOpenYear } from "./closed-years.ts";
+ import { EngineError, invalid, unavailable } from "./errors.ts";
+ import { type Fields, text } from "./input.ts";
+ import type { Clock, Files, IdSource } from "./ports.ts";
+@@ -29,7 +30,7 @@ export interface ReaderStatus {
+ export interface Retried {
+   /** The ids of the purchases added. */
+   added: string[];
+-  /** The ids of the receipts their reader could not make sense of. */
++  /** The ids of the receipts that cannot be added: not understood, or dated in a closed year. */
+   failed: string[];
+   /** How many receipts still wait. */
+   waiting: number;
+@@ -80,10 +81,12 @@ export function retryReceipts(
+         const reader = readers.find(({ name }) => name === receipt.reader);
+         if (!reader) throw unavailable(`there is no reader "${receipt.reader}"`);
+         draft = readDraft(reader, receipt.text);
++        await requireOpenYear(writer, draft.date);
+       } catch (error) {
+         if (isCode(error, "reader_unavailable")) {
+           result.waiting += 1;
+-        } else if (isCode(error, "invalid_input")) {
++        } else if (isCode(error, "invalid_input") || isCode(error, "conflict")) {
++          // A closed year does not open again, so waiting longer would not help.
+           await writer.settleWaiting(receipt.id, { at: clock.now(), failed: error.message });
+           result.failed.push(receipt.id);
+         } else {
+diff --git a/src/core/rules.ts b/src/core/rules.ts
+index 1414757..b790c24 100644
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -1,3 +1,4 @@
++import { yearOf } from "./closed-years.ts";
+ import { invalid } from "./errors.ts";
+ import { type Fields, target, text } from "./input.ts";
+ import { sharesByRule } from "./matching.ts";
+@@ -22,11 +23,13 @@ export function listRules(storage: Storage): Promise<Rule[]> {
+   return storage.read((reader) => reader.listRules());
+ }
+ 
+-/** Runs the rules over every stored line that is for nobody. */
++/** Runs the rules over every stored line that is for nobody and not in a closed year. */
+ export function applyRules(storage: Storage, clock: Clock): Promise<{ assigned: number }> {
+   return storage.write(async (writer) => {
+     const rules = await writer.listRules();
+-    const lines = (await writer.listPurchases()).flatMap((purchase) => purchase.lines);
++    const closed = new Set(await writer.listClosedYears());
++    const open = (await writer.listPurchases()).filter((purchase) => !closed.has(yearOf(purchase.date)));
++    const lines = open.flatMap((purchase) => purchase.lines);
+     let assigned = 0;
+     for (const line of lines) {
+       if (line.shares.length > 0) continue;
+diff --git a/src/core/split.ts b/src/core/split.ts
+index d944b25..1e2fcc0 100644
+--- a/src/core/split.ts
++++ b/src/core/split.ts
+@@ -1,3 +1,4 @@
++import { requireOpenYear } from "./closed-years.ts";
+ import { invalid } from "./errors.ts";
+ import { type Fields, id, object, target } from "./input.ts";
+ import { type Amount, divide, formatAmount, parseAmount, parseAnyAmount, type Portion, sum, unitOf } from "./money.ts";
+@@ -30,6 +31,7 @@ export function splitLine(storage: Storage, clock: Clock, input: Fields): Promis
+     }));
+     for (const part of parts) await requireTarget(writer, part.target);
+     requireNotUndone(line);
++    await requireOpenYear(writer, line.purchaseDate);
+     const shares = sharesOf(line, by, parts);
+     await writer.replaceShares(lineId, shares, { at: clock.now(), why: "line-split" });
+     return { ...line, shares };
+diff --git a/src/core/undo.ts b/src/core/undo.ts
+index 6bad95b..f92189b 100644
+--- a/src/core/undo.ts
++++ b/src/core/undo.ts
+@@ -21,6 +21,9 @@ export function redo(storage: Storage, clock: Clock, input: Fields) {
+   return storage.write(async (writer) => {
+     await requireKnown(writer, thing);
+     if (!(await writer.isUndone(thing))) throw new EngineError("conflict", `that ${thing.kind} is not undone`);
++    if (thing.kind === "purchase" && (await writer.wasUndoneAtClose(thing.id))) {
++      throw new EngineError("conflict", "that purchase was undone when its year was closed");
++    }
+     if (thing.kind === "return") {
+       // Its amount may have been returned again since.
+       const { line, amount, currency } = (await writer.getReturn(thing.id))!;
+diff --git a/src/core/year-summary.ts b/src/core/year-summary.ts
+new file mode 100644
+index 0000000..759e4fc
+--- /dev/null
++++ b/src/core/year-summary.ts
+@@ -0,0 +1,60 @@
++import { yearOf } from "./closed-years.ts";
++import { invalid } from "./errors.ts";
++import { boolean, currency, type Fields } from "./input.ts";
++import type { Amount } from "./money.ts";
++import type { Clock } from "./ports.ts";
++import { addUp, type NamedTotal } from "./totals.ts";
++import type { Storage, StorageReader, StorageWriter } from "../storage/storage.ts";
++
++export interface YearSummary {
++  year: number;
++  currency: string;
++  purchases: number;
++  undone: number;
++  total: Amount;
++  people: NamedTotal[];
++  /** Whether the caller asked for the year to be closed, which it then is. */
++  closed: boolean;
++}
++
++export function yearSummary(storage: Storage, clock: Clock, input: Fields): Promise<YearSummary> {
++  const year = parseYear(input.year);
++  const code = currency(input.currency);
++  const close = input.close !== undefined && boolean(input.close, "close");
++  if (!close) return storage.read((reader) => summarise(reader, year, code));
++  return storage.write(async (writer) => {
++    await closeYear(writer, clock, year);
++    return { ...(await summarise(writer, year, code)), closed: true };
++  });
++}
++
++function parseYear(value: unknown): number {
++  if (typeof value !== "number" || !Number.isSafeInteger(value)) throw invalid("year must be a whole number");
++  return value;
++}
++
++/** Puts the year away in every currency. A closed year is left as it is. */
++async function closeYear(writer: StorageWriter, clock: Clock, year: number) {
++  if ((await writer.listClosedYears()).includes(year)) return;
++  const undone = (await writer.listPurchases({ includeUndone: true }))
++    .filter((purchase) => purchase.undone && yearOf(purchase.date) === year)
++    .map((purchase) => purchase.id);
++  await writer.closeYear(year, undone, clock.now());
++}
++
++async function summarise(reader: StorageReader, year: number, code: string): Promise<YearSummary> {
++  const all = (await reader.listPurchases({ currency: code, includeUndone: true })).filter(
++    (purchase) => yearOf(purchase.date) === year,
++  );
++  const counted = all.filter((purchase) => !purchase.undone);
++  const { total, people } = addUp(code, counted, await reader.listNamed("person"), []);
++  return {
++    year,
++    currency: code,
++    purchases: counted.length,
++    undone: all.length - counted.length,
++    total,
++    people,
++    closed: false,
++  };
++}
+diff --git a/src/storage/memory.ts b/src/storage/memory.ts
+index f414422..8367c73 100644
+--- a/src/storage/memory.ts
++++ b/src/storage/memory.ts
+@@ -13,12 +13,13 @@ interface State {
+   removed: (Removal & { lineId: string; share: Share })[];
+   removedGifts: (Removal & { lineId: string; gift: Gift })[];
+   /** In the order undone, redone ones included. */
+-  undos: (UndoneThing & { at: Date; redoneAt?: Date })[];
++  undos: (UndoneThing & { at: Date; redoneAt?: Date; closedAt?: Date })[];
++  closedYears: { year: number; at: Date }[];
+ }
+ 
+ /** The stand-in used by tests. */
+ export class MemoryStorage implements Storage {
+-  private state: State = { named: { person: [], project: [] }, rules: [], purchases: [], receipts: [], removed: [], removedGifts: [], undos: [] };
++  private state: State = { named: { person: [], project: [] }, rules: [], purchases: [], receipts: [], removed: [], removedGifts: [], undos: [], closedYears: [] };
+   private queue: Promise<unknown> = Promise.resolve();
+ 
+   async migrate() {}
+@@ -112,6 +113,7 @@ function access(state: State): StorageWriter {
+         found && {
+           ...asLine(found.line),
+           purchaseUndone: undone("purchase", found.purchase.id),
++          purchaseDate: found.purchase.date,
+           currency: found.purchase.currency,
+         }
+       );
+@@ -135,9 +137,22 @@ function access(state: State): StorageWriter {
+         })
+         .map(({ kind, id, why }) => ({ kind, id, why }));
+     },
++    async listClosedYears() {
++      return state.closedYears.map(({ year }) => year).sort((a, b) => a - b);
++    },
++    async wasUndoneAtClose(purchaseId) {
++      return currentUndo({ kind: "purchase", id: purchaseId })?.closedAt !== undefined;
++    },
++    async closeYear(year, undonePurchases, at) {
++      state.closedYears.push({ year, at });
++      for (const id of undonePurchases) {
++        const found = currentUndo({ kind: "purchase", id });
++        if (found) found.closedAt = at;
++      }
++    },
+     async isEmpty() {
+       // Every other record hangs on one of these, or is one.
+-      return [state.named.person, state.named.project, state.purchases, state.rules, state.receipts].every((list) => list.length === 0);
++      return [state.named.person, state.named.project, state.purchases, state.rules, state.receipts, state.closedYears].every((list) => list.length === 0);
+     },
+     async backup() {
+       return sealBackup("memory", [], serialize(state).toString("base64"));
+diff --git a/src/storage/migrations/0009_closed_years.sql b/src/storage/migrations/0009_closed_years.sql
+new file mode 100644
+index 0000000..e1a74f1
+--- /dev/null
++++ b/src/storage/migrations/0009_closed_years.sql
+@@ -0,0 +1,10 @@
++-- The years that have been put away (ADR 0023).
++CREATE TABLE closed_years (
++  year      bigint PRIMARY KEY,
++  closed_at timestamptz NOT NULL
++);
++
++-- Set on the undo of a purchase that was undone when its year was closed, which can then not be
++-- redone. NULL for every undo stored before, when no year was closed; so older backups restore as
++-- they are.
++ALTER TABLE undos ADD COLUMN closed_at timestamptz;
+diff --git a/src/storage/postgres-backup.ts b/src/storage/postgres-backup.ts
+index e2460e0..8cc2ee7 100644
+--- a/src/storage/postgres-backup.ts
++++ b/src/storage/postgres-backup.ts
+@@ -5,7 +5,7 @@ import { openBackup, sealBackup } from "./backup-format.ts";
+  * Every table that holds what the engine stores, each after those it refers to. A migration that
+  * adds a table adds it here.
+  */
+-export const BACKED_UP = ["people", "projects", "purchases", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts"];
++export const BACKED_UP = ["people", "projects", "purchases", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts", "closed_years"];
+ 
+ async function migrationsOf(client: pg.ClientBase) {
+   const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name COLLATE "C"');
+diff --git a/src/storage/postgres-read.ts b/src/storage/postgres-read.ts
+index 05d12c6..b7931e2 100644
+--- a/src/storage/postgres-read.ts
++++ b/src/storage/postgres-read.ts
+@@ -64,11 +64,11 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+     }));
+   }
+ 
+-  async function currencyOf(purchaseId: string) {
+-    const { rows } = await client.query<{ currency: string }>("SELECT currency FROM purchases WHERE id = $1", [
++  async function purchaseOf(purchaseId: string) {
++    const { rows } = await client.query<{ currency: string; date: string }>("SELECT currency, date FROM purchases WHERE id = $1", [
+       purchaseId,
+     ]);
+-    return rows[0]!.currency;
++    return rows[0]!;
+   }
+ 
+   async function sharesOf(lineIds: string[]) {
+@@ -195,7 +195,8 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+       const found = (await linesWhere("id", [id]))[0];
+       if (!found) return undefined;
+       const purchaseUndone = await isUndone(client, "purchase", found.purchaseId);
+-      return { ...found.line, purchaseUndone, currency: await currencyOf(found.purchaseId) };
++      const { currency, date } = await purchaseOf(found.purchaseId);
++      return { ...found.line, purchaseUndone, purchaseDate: date, currency };
+     },
+     async getReturn(id) {
+       const { rows } = await client.query<{ line_id: string; amount_cents: string }>(
+@@ -205,7 +206,7 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+       const [row] = rows;
+       const found = row && (await linesWhere("id", [row.line_id]))[0];
+       return (
+-        found && { amount: fromCents(row.amount_cents), currency: await currencyOf(found.purchaseId), line: found.line }
++        found && { amount: fromCents(row.amount_cents), currency: (await purchaseOf(found.purchaseId)).currency, line: found.line }
+       );
+     },
+     async ruleExists(id) {
+@@ -225,6 +226,17 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+       );
+       return rows;
+     },
++    async listClosedYears() {
++      const { rows } = await client.query<{ year: string }>("SELECT year FROM closed_years ORDER BY year");
++      return rows.map((row) => Number(row.year));
++    },
++    async wasUndoneAtClose(purchaseId) {
++      const { rows } = await client.query(
++        "SELECT 1 FROM undos WHERE kind = 'purchase' AND thing_id = $1 AND redone_at IS NULL AND closed_at IS NOT NULL",
++        [purchaseId],
++      );
++      return rows.length > 0;
++    },
+     isEmpty: () => isEmpty(client),
+     backup: () => backupTables(client),
+   };
+diff --git a/src/storage/postgres.ts b/src/storage/postgres.ts
+index 1f829d3..49e506d 100644
+--- a/src/storage/postgres.ts
++++ b/src/storage/postgres.ts
+@@ -94,6 +94,13 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         at,
+       ]);
+     },
++    async closeYear(year, undonePurchases, at) {
++      await client.query("INSERT INTO closed_years (year, closed_at) VALUES ($1, $2)", [year, at]);
++      await client.query(
++        "UPDATE undos SET closed_at = $2 WHERE kind = 'purchase' AND thing_id = ANY($1) AND redone_at IS NULL",
++        [undonePurchases, at],
++      );
++    },
+     async addNamed(kind, { id, name }) {
+       await client.query(`INSERT INTO ${TABLES[kind]} (id, name) VALUES ($1, $2)`, [id, name]);
+     },
+diff --git a/src/storage/storage.ts b/src/storage/storage.ts
+index 5dfd679..9bacaf5 100644
+--- a/src/storage/storage.ts
++++ b/src/storage/storage.ts
+@@ -8,7 +8,7 @@ export interface PurchaseFilter {
+   includeUndone?: boolean;
+ }
+ 
+-export type StoredLine = Line & { purchaseUndone: boolean; currency: string };
++export type StoredLine = Line & { purchaseUndone: boolean; purchaseDate: string; currency: string };
+ 
+ export interface StoredReturn {
+   amount: Return["amount"];
+@@ -58,6 +58,10 @@ export interface StorageReader {
+   isUndone(thing: Thing): Promise<boolean>;
+   /** What is undone now, in the order it was undone. */
+   listUndone(): Promise<UndoneThing[]>;
++  /** The years that have been closed. */
++  listClosedYears(): Promise<number[]>;
++  /** Whether the purchase was undone when its year was closed, and has stayed so. */
++  wasUndoneAtClose(purchaseId: string): Promise<boolean>;
+   /** Whether nothing at all is stored. */
+   isEmpty(): Promise<boolean>;
+   /** Everything stored, as the text of a backup file. */
+@@ -82,6 +86,8 @@ export interface StorageWriter extends StorageReader {
+   /** Closes the purchase's open case. When not kept, the purchase is marked as removed. */
+   resolveDuplicate(purchaseId: string, resolution: Resolution): Promise<void>;
+   addUndo(thing: UndoneThing, at: Date): Promise<void>;
++  /** Records the year as closed, and marks the current undos of the given purchases as closed with it. */
++  closeYear(year: number, undonePurchases: string[], at: Date): Promise<void>;
+   /** Marks the thing's current undo as redone. It is kept. */
+   endUndo(thing: Thing, at: Date): Promise<void>;
+   /** Fills an empty store from a backup. Fails with `invalid_input` when the text is not one. */
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 2761df1..86e6974 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -389,3 +389,28 @@ test("amounts in every currency are kept in Postgres and come back from a backup
+   assert.deepEqual(await state(), before);
+   await rm(file);
+ });
++
++test("a closed year is kept in Postgres, and in its backups", { skip }, async () => {
++  await sql(`DROP SCHEMA ${schema} CASCADE; CREATE SCHEMA ${schema}`);
++  await ok("migrate");
++  const bought = (date: string) => ({ merchant: date, date, currency: "CAD", lines: [{ description: "x", amount: "4.00" }] });
++  const kept = await ok("purchase-add", bought("2026-01-01"));
++  const undone = await ok("purchase-add", bought("2026-02-01"));
++  await ok("undo", { purchase: undone.id });
++  const closed = await ok("year-summary", { year: 2026, currency: "CAD", close: true });
++  assert.deepEqual(closed, { year: 2026, currency: "CAD", purchases: 1, undone: 1, total: "4.00", people: [], closed: true });
++  const file = join(tmpdir(), `${schema}.backup`);
++  await ok("backup", { file });
++  await sql(`DROP SCHEMA ${schema} CASCADE; CREATE SCHEMA ${schema}`);
++  await ok("migrate");
++  await ok("restore", { file });
++  await rm(file);
++  for (const [command, input] of [
++    ["purchase-add", bought("2026-12-31")],
++    ["line-assign", { line: kept.lines[0].id }],
++    ["redo", { purchase: undone.id }],
++  ] as const) {
++    assert.equal((await engine(command, input)).value.error.code, "conflict", command);
++  }
++  assert.deepEqual(await ok("year-summary", { year: 2026, currency: "CAD", close: true }), closed);
++});
+diff --git a/tests/year-summary.test.ts b/tests/year-summary.test.ts
+new file mode 100644
+index 0000000..cf3d6e5
+--- /dev/null
++++ b/tests/year-summary.test.ts
+@@ -0,0 +1,84 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++async function setup(contents: Record<string, string> = {}) {
++  const engine = testEngine(contents);
++  const ana = (await engine.ok("person-add", { name: "Ana" })).id as string;
++  const add = (date: string, amount = "10.00", currency = "CAD") =>
++    engine.ok("purchase-add", purchase({ date, currency, lines: [{ description: "Tea", amount, for: { person: ana } }] }));
++  const summary = (changes: object = {}) => engine.ok("year-summary", { year: 2026, currency: "CAD", ...changes });
++  return { engine, ana, add, summary };
++}
++
++test("the summary counts one year and currency, with returns taken off and undone ones apart", async () => {
++  const { engine, ana, add, summary } = await setup();
++  const first = await add("2026-01-01");
++  await add("2026-12-31", "5.00");
++  const undone = await add("2026-06-01", "99.00");
++  await add("2025-12-31");
++  await add("2027-01-01");
++  await add("2026-05-05", "8.00", "USD");
++  await engine.ok("return-add", { line: first.lines[0].id, amount: "2.50", date: "2027-02-01" });
++  await engine.ok("undo", { purchase: undone.id });
++  assert.deepEqual(await summary(), {
++    year: 2026,
++    currency: "CAD",
++    purchases: 2,
++    undone: 1,
++    total: "12.50",
++    people: [{ id: ana, name: "Ana", total: "12.50" }],
++  });
++  assert.deepEqual(await summary({ close: false }), await summary());
++});
++
++test("a closed year takes no new purchase, assignment or split, and keeps what was undone", async () => {
++  const { engine, ana, add, summary } = await setup();
++  const kept = await add("2026-03-01");
++  const undone = await add("2026-04-01", "3.00", "USD");
++  const loose = await engine.ok("purchase-add", purchase({ date: "2026-05-01", currency: "CAD" }));
++  await engine.ok("undo", { purchase: undone.id });
++  const open = await summary();
++  assert.deepEqual(await summary({ close: true }), { ...open, closed: true });
++  assert.deepEqual(await summary({ close: true }), { ...open, closed: true });
++  assert.deepEqual(await summary(), open);
++
++  await engine.fails("conflict", "purchase-add", purchase({ date: "2026-12-31" }));
++  const line = kept.lines[0].id;
++  await engine.fails("conflict", "line-assign", { line });
++  await engine.fails("conflict", "line-split", { line, by: "share", parts: [{ person: ana, value: 1 }] });
++  await engine.ok("rule-add", { match: "bread", person: ana });
++  assert.deepEqual(await engine.ok("rule-apply"), { assigned: 0 });
++  assert.deepEqual((await engine.ok("purchase-get", { id: loose.id })).lines[0].shares, []);
++  await add("2027-01-01");
++
++  // Nothing is deleted, but what was undone at the closing stays so.
++  assert.equal((await engine.ok("purchase-get", { id: undone.id })).undone, true);
++  await engine.fails("conflict", "redo", { purchase: undone.id });
++  await engine.ok("undo", { purchase: kept.id });
++  await summary({ close: true });
++  await engine.ok("redo", { purchase: kept.id });
++});
++
++test("receipt-retry settles a receipt of a closed year as failed and reads the others", async () => {
++  const receipt = (date: string) => `merchant: Shop\ndate: ${date}\ncurrency: CAD\n1 x Tea = 1.00\n`;
++  const { engine, summary } = await setup({ old: receipt("2026-02-02"), new: receipt("2027-02-02") });
++  engine.down.add("plain");
++  await engine.fails("reader_unavailable", "receipt-read", { file: "old" });
++  await engine.fails("reader_unavailable", "receipt-read", { file: "new" });
++  await summary({ close: true });
++  engine.down.clear();
++  await engine.fails("conflict", "receipt-read", { file: "old" });
++  const result = await engine.ok("receipt-retry");
++  assert.deepEqual([result.added.length, result.failed.length, result.waiting], [1, 1, 0]);
++});
++
++test("bad input is refused and closes nothing", async () => {
++  const { engine, add } = await setup();
++  for (const input of [{}, { year: "2026" }, { year: 2026.5 }]) {
++    await engine.fails("invalid_input", "year-summary", { currency: "CAD", close: true, ...input });
++  }
++  await engine.fails("invalid_input", "year-summary", { year: 2026, currency: "cad", close: true });
++  await engine.fails("invalid_input", "year-summary", { year: 2026, currency: "CAD", close: "yes" });
++  await add("2026-01-01");
++});

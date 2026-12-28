@@ -1,0 +1,408 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..eac9c11 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -2,7 +2,7 @@ import { backup, restore } from "../core/backup.ts";
+ import { listDuplicates, resolveDuplicate } from "../core/duplicates.ts";
+ import { giftPerson, giftYear, markGift, unmarkGift } from "../core/gifts.ts";
+ import type { Fields } from "../core/input.ts";
+-import { addNamed, listNamed } from "../core/names.ts";
++import { addNamed, listNamed, removePerson } from "../core/names.ts";
+ import { currencyInfo } from "../core/currency.ts";
+ import type { Clock, Files, IdSource } from "../core/ports.ts";
+ import { addPurchase, assignLine, getPurchase, listPurchases } from "../core/purchases.ts";
+@@ -46,6 +46,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["currency-info", async (_services, input) => currencyInfo(input)],
+   ["person-add", ({ storage, ids }, input) => addNamed(storage, ids, "person", input)],
+   ["person-list", ({ storage }) => listNamed(storage, "person")],
++  ["person-remove", ({ storage, clock }, input) => removePerson(storage, clock, input)],
+   ["project-add", ({ storage, ids }, input) => addNamed(storage, ids, "project", input)],
+   ["project-list", ({ storage }) => listNamed(storage, "project")],
+   ["purchase-add", async ({ storage, ids }, input) => purchaseJson(await addPurchase(storage, ids, input))],
+diff --git a/src/core/gifts.ts b/src/core/gifts.ts
+index c30d785..abf2957 100644
+--- a/src/core/gifts.ts
++++ b/src/core/gifts.ts
+@@ -66,7 +66,7 @@ export function giftYear(storage: Storage, input: Fields): Promise<GiftYear> {
+   return storage.read(async (reader) => {
+     const given = (await givenIn(reader, code)).filter((gift) => yearOf(gift) === year);
+     const byPerson = Map.groupBy(given, (gift) => gift.to);
+-    const people = (await reader.listNamed("person")).flatMap((person) => {
++    const people = (await reader.listNamed("person", { includeRemoved: true })).flatMap((person) => {
+       const gifts = byPerson.get(person.id);
+       return gifts ? [{ ...person, total: totalOf(gifts), gifts }] : [];
+     });
+@@ -80,7 +80,8 @@ export function giftPerson(storage: Storage, input: Fields): Promise<PersonYear[
+   const person = id(input.person, "person");
+   const code = currency(input.currency);
+   return storage.read(async (reader) => {
+-    await requireTarget(reader, { kind: "person", id: person });
++    // The gifts a removed person was given can still be asked for (ADR 0023).
++    if (!(await reader.isRemovedPerson(person))) await requireTarget(reader, { kind: "person", id: person });
+     const given = (await givenIn(reader, code)).filter((gift) => gift.to === person);
+     // The gifts are oldest first, so the years come out earliest first.
+     return [...Map.groupBy(given, yearOf)].map(([year, gifts]) => ({
+diff --git a/src/core/matching.ts b/src/core/matching.ts
+index 9e73b8c..7c39b46 100644
+--- a/src/core/matching.ts
++++ b/src/core/matching.ts
+@@ -1,8 +1,15 @@
+-import type { Line, Reason, Rule, Share } from "./records.ts";
++import type { Line, Named, Reason, Rule, Share, Target } from "./records.ts";
+ 
+ /** Makes capital and small letters alike. Going through both cases also matches "ς" with "Σ". */
+ export const foldCase = (value: string) => value.toLowerCase().toUpperCase();
+ 
++/** Whether it may still be given things. `people` are those not removed; projects are never removed. */
++export const stillNamed = ({ kind, id }: Target, people: Named[]) =>
++  kind !== "person" || people.some((person) => person.id === id);
++
++/** Without the rules that name a removed person, which assign nothing (ADR 0023). */
++export const rulesInForce = (rules: Rule[], people: Named[]) => rules.filter((rule) => stillNamed(rule.target, people));
++
+ /** The earliest added of the rules that fit the description. `rules` are in the order added. */
+ export function ruleFor(rules: Rule[], description: string): Rule | undefined {
+   const folded = foldCase(description);
+diff --git a/src/core/names.ts b/src/core/names.ts
+index d497705..5fc3869 100644
+--- a/src/core/names.ts
++++ b/src/core/names.ts
+@@ -1,5 +1,6 @@
+-import { type Fields, text } from "./input.ts";
+-import type { IdSource } from "./ports.ts";
++import { EngineError, notFound } from "./errors.ts";
++import { type Fields, id, text } from "./input.ts";
++import type { Clock, IdSource } from "./ports.ts";
+ import type { Named, TargetKind } from "./records.ts";
+ import type { Storage } from "../storage/storage.ts";
+ 
+@@ -12,3 +13,14 @@ export async function addNamed(storage: Storage, ids: IdSource, kind: TargetKind
+ export function listNamed(storage: Storage, kind: TargetKind): Promise<Named[]> {
+   return storage.read((reader) => reader.listNamed(kind));
+ }
++
++/** Takes a person out of use. What is theirs already stays theirs (ADR 0023). */
++export function removePerson(storage: Storage, clock: Clock, input: Fields): Promise<{ removed: string }> {
++  const personId = id(input.id, "id");
++  return storage.write(async (writer) => {
++    if (await writer.isRemovedPerson(personId)) throw new EngineError("conflict", "that person is already removed");
++    if (!(await writer.targetExists({ kind: "person", id: personId }))) throw notFound("there is no person with that id");
++    await writer.removePerson(personId, { at: clock.now(), why: "person-remove" });
++    return { removed: personId };
++  });
++}
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index ab443e5..85ff43b 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -1,7 +1,7 @@
+ import { DUPLICATE_REASON, earliestOriginal } from "./duplicates.ts";
+ import { EngineError, notFound } from "./errors.ts";
+ import { boolean, type Fields, id, target } from "./input.ts";
+-import { sharesByRule } from "./matching.ts";
++import { rulesInForce, sharesByRule } from "./matching.ts";
+ import type { Amount } from "./money.ts";
+ import type { Clock, IdSource } from "./ports.ts";
+ import { type NewPurchase, parsePurchase } from "./purchase-input.ts";
+@@ -31,7 +31,7 @@ export async function insertPurchase(
+   for (const line of draft.lines) {
+     if (line.target) await requireTarget(writer, line.target);
+   }
+-  const rules = await writer.listRules();
++  const rules = rulesInForce(await writer.listRules(), await writer.listNamed("person"));
+   const purchase: Purchase = {
+     id: ids.next(),
+     merchant: draft.merchant,
+diff --git a/src/core/rules.ts b/src/core/rules.ts
+index 1414757..147dc3a 100644
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -1,6 +1,6 @@
+ import { invalid } from "./errors.ts";
+ import { type Fields, target, text } from "./input.ts";
+-import { sharesByRule } from "./matching.ts";
++import { rulesInForce, sharesByRule } from "./matching.ts";
+ import type { Clock, IdSource } from "./ports.ts";
+ import { requireTarget } from "./purchases.ts";
+ import type { Rule } from "./records.ts";
+@@ -25,7 +25,7 @@ export function listRules(storage: Storage): Promise<Rule[]> {
+ /** Runs the rules over every stored line that is for nobody. */
+ export function applyRules(storage: Storage, clock: Clock): Promise<{ assigned: number }> {
+   return storage.write(async (writer) => {
+-    const rules = await writer.listRules();
++    const rules = rulesInForce(await writer.listRules(), await writer.listNamed("person"));
+     const lines = (await writer.listPurchases()).flatMap((purchase) => purchase.lines);
+     let assigned = 0;
+     for (const line of lines) {
+diff --git a/src/core/suggest.ts b/src/core/suggest.ts
+index e031a83..5770d51 100644
+--- a/src/core/suggest.ts
++++ b/src/core/suggest.ts
+@@ -1,4 +1,4 @@
+-import { reasonOf, ruleFor } from "./matching.ts";
++import { reasonOf, ruleFor, rulesInForce, stillNamed } from "./matching.ts";
+ import type { Line, Target } from "./records.ts";
+ import type { Storage } from "../storage/storage.ts";
+ 
+@@ -15,13 +15,14 @@ export interface Suggestion {
+ export function suggestRules(storage: Storage): Promise<Suggestion[]> {
+   return storage.read(async (reader) => {
+     const lines = (await reader.listPurchases()).flatMap((purchase) => purchase.lines);
+-    const rules = await reader.listRules();
++    const people = await reader.listNamed("person");
++    const rules = rulesInForce(await reader.listRules(), people);
+     return [...Map.groupBy(lines.filter(whollyByHand), key)]
+       .flatMap(([match, group]) => {
+         const target = group[0]!.shares[0]!.target;
+         const agreed = group.every(({ shares: [share] }) =>
+           share!.target.kind === target.kind && share!.target.id === target.id);
+-        if (group.length < ENOUGH || !agreed || ruleFor(rules, match)) return [];
++        if (group.length < ENOUGH || !agreed || !stillNamed(target, people) || ruleFor(rules, match)) return [];
+         return [{ match, target, count: group.length }];
+       })
+       // No two groups have the same match.
+diff --git a/src/core/totals.ts b/src/core/totals.ts
+index 4bd7684..81394a2 100644
+--- a/src/core/totals.ts
++++ b/src/core/totals.ts
+@@ -24,7 +24,8 @@ export function totals(storage: Storage, input: Fields): Promise<Totals> {
+     addUp(
+       code,
+       await reader.listPurchases({ currency: code }),
+-      await reader.listNamed("person"),
++      // Removed people still owe what they owed (ADR 0023).
++      await reader.listNamed("person", { includeRemoved: true }),
+       await reader.listNamed("project"),
+     ),
+   );
+diff --git a/src/storage/memory.ts b/src/storage/memory.ts
+index f414422..6ea4c1f 100644
+--- a/src/storage/memory.ts
++++ b/src/storage/memory.ts
+@@ -4,7 +4,8 @@ import { openBackup, sealBackup } from "./backup-format.ts";
+ import type { Removal, Settlement, Storage, StorageReader, StorageWriter } from "./storage.ts";
+ 
+ interface State {
+-  named: Record<TargetKind, Named[]>;
++  /** In the order added, removed people included. */
++  named: Record<TargetKind, (Named & { removed?: Removal })[]>;
+   rules: Rule[];
+   /** In the order added, removed ones included. */
+   purchases: (Purchase & { duplicateWhy?: string; resolvedAt?: Date; removedAt?: Date })[];
+@@ -77,11 +78,21 @@ function access(state: State): StorageWriter {
+   };
+ 
+   return {
+-    async listNamed(kind) {
+-      return structuredClone(state.named[kind]);
++    async listNamed(kind, { includeRemoved = false } = {}) {
++      return state.named[kind]
++        .filter((record) => includeRemoved || !record.removed)
++        .map(({ id, name }) => ({ id, name }));
+     },
+     async targetExists({ kind, id }) {
+-      return state.named[kind].some((record) => record.id === id);
++      return state.named[kind].some((record) => record.id === id && !record.removed);
++    },
++    async isRemovedPerson(id) {
++      return state.named.person.some((record) => record.id === id && record.removed);
++    },
++    async removePerson(id, removal) {
++      const person = state.named.person.find((record) => record.id === id);
++      if (!person) throw new Error(`no person ${id}`);
++      person.removed = structuredClone(removal);
+     },
+     async getPurchase(id) {
+       const found = current().find((p) => p.id === id);
+diff --git a/src/storage/migrations/0009_person_removal.sql b/src/storage/migrations/0009_person_removal.sql
+new file mode 100644
+index 0000000..609704f
+--- /dev/null
++++ b/src/storage/migrations/0009_person_removal.sql
+@@ -0,0 +1,6 @@
++-- A removed person is marked and kept (ADR 0023). NULL for everyone stored before, and for everyone
++-- restored from an older backup.
++ALTER TABLE people
++  ADD COLUMN removed_at  timestamptz,
++  ADD COLUMN removed_why text,
++  ADD CHECK ((removed_at IS NULL) = (removed_why IS NULL));
+diff --git a/src/storage/postgres-read.ts b/src/storage/postgres-read.ts
+index 05d12c6..d8915c6 100644
+--- a/src/storage/postgres-read.ts
++++ b/src/storage/postgres-read.ts
+@@ -138,14 +138,21 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+   }
+ 
+   return {
+-    async listNamed(kind) {
++    async listNamed(kind, { includeRemoved = false } = {}) {
++      // Only people can be removed.
++      const where = kind === "person" && !includeRemoved ? "WHERE removed_at IS NULL" : "";
+       const { rows } = await client.query<{ id: string; name: string }>(
+-        `SELECT id, name FROM ${TABLES[kind]} ORDER BY seq`,
++        `SELECT id, name FROM ${TABLES[kind]} ${where} ORDER BY seq`,
+       );
+       return rows.map(({ id, name }) => ({ id, name }));
+     },
+     async targetExists({ kind, id }) {
+-      const { rows } = await client.query(`SELECT 1 FROM ${TABLES[kind]} WHERE id = $1`, [id]);
++      const current = kind === "person" ? "AND removed_at IS NULL" : "";
++      const { rows } = await client.query(`SELECT 1 FROM ${TABLES[kind]} WHERE id = $1 ${current}`, [id]);
++      return rows.length > 0;
++    },
++    async isRemovedPerson(id) {
++      const { rows } = await client.query("SELECT 1 FROM people WHERE id = $1 AND removed_at IS NOT NULL", [id]);
+       return rows.length > 0;
+     },
+     async getPurchase(id) {
+diff --git a/src/storage/postgres.ts b/src/storage/postgres.ts
+index 1f829d3..310ac76 100644
+--- a/src/storage/postgres.ts
++++ b/src/storage/postgres.ts
+@@ -105,6 +105,9 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         target.kind === "project" ? target.id : null,
+       ]);
+     },
++    async removePerson(id, { at, why }) {
++      await client.query("UPDATE people SET removed_at = $2, removed_why = $3 WHERE id = $1", [id, at, why]);
++    },
+     async addPurchase({ id, merchant, date, currency, lines, duplicateOf, reader }, duplicateWhy) {
+       await client.query(
+         `INSERT INTO purchases (id, merchant, date, currency, duplicate_of, duplicate_why, reader)
+diff --git a/src/storage/storage.ts b/src/storage/storage.ts
+index 5dfd679..0f67282 100644
+--- a/src/storage/storage.ts
++++ b/src/storage/storage.ts
+@@ -39,9 +39,12 @@ export type Settlement = { at: Date } & ({ purchase: string } | { failed: string
+  * while the earlier purchase is undone or removed.
+  */
+ export interface StorageReader {
+-  /** In the order added. */
+-  listNamed(kind: TargetKind): Promise<Named[]>;
++  /** In the order added. Removed people are left out unless `includeRemoved` is true. */
++  listNamed(kind: TargetKind, options?: { includeRemoved?: boolean }): Promise<Named[]>;
++  /** Whether it can be named: it was added and has not been removed. */
+   targetExists(target: Target): Promise<boolean>;
++  /** Whether there was a person with this id who has since been removed. */
++  isRemovedPerson(id: string): Promise<boolean>;
+   /** Undone or not. */
+   getPurchase(id: string): Promise<Purchase | undefined>;
+   /** Oldest date first, then in the order added. */
+@@ -71,6 +74,8 @@ export interface StorageReader {
+ export interface StorageWriter extends StorageReader {
+   addNamed(kind: TargetKind, record: Named): Promise<void>;
+   addRule(rule: Rule): Promise<void>;
++  /** Marks the person as removed. Everything that names them is kept as it is. */
++  removePerson(id: string, removal: Removal): Promise<void>;
+   /** `duplicateWhy` is the reason for `duplicateOf`, when that is set. */
+   addPurchase(purchase: Purchase, duplicateWhy?: string): Promise<void>;
+   addWaiting(receipt: WaitingReceipt): Promise<void>;
+diff --git a/tests/people.test.ts b/tests/people.test.ts
+new file mode 100644
+index 0000000..361d2bb
+--- /dev/null
++++ b/tests/people.test.ts
+@@ -0,0 +1,79 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++async function setup() {
++  const engine = testEngine();
++  const ana = (await engine.ok("person-add", { name: "Ana" })).id as string;
++  const bo = (await engine.ok("person-add", { name: "Bo" })).id as string;
++  const add = async (...lines: object[]) =>
++    (await engine.ok("purchase-add", purchase({
++      lines: lines.map((line) => ({ description: "Tea", amount: "1.00", ...line })),
++    }))).lines as any[];
++  return { engine, ana, bo, add };
++}
++
++test("a removed person is gone from the list and cannot be named", async () => {
++  const { engine, ana, bo, add } = await setup();
++  const [line] = await add({});
++  assert.deepEqual(await engine.ok("person-remove", { id: ana }), { removed: ana });
++  assert.deepEqual(await engine.ok("person-list"), [{ id: bo, name: "Bo" }]);
++  await engine.fails("not_found", "line-assign", { line: line.id, person: ana });
++  await engine.fails("not_found", "line-split", { line: line.id, by: "share", parts: [{ person: bo, value: 1 }, { person: ana, value: 1 }] });
++  await engine.fails("not_found", "rule-add", { match: "tea", person: ana });
++  await engine.fails("not_found", "gift-mark", { line: line.id, to: ana });
++  await engine.fails("not_found", "purchase-add", purchase({ lines: [{ description: "x", amount: "1.00", for: { person: ana } }] }));
++  assert.equal((await engine.ok("purchase-list")).length, 1);
++});
++
++test("removing needs a person who is there", async () => {
++  const { engine, ana } = await setup();
++  const project = (await engine.ok("project-add", { name: "Kitchen" })).id;
++  await engine.fails("invalid_input", "person-remove");
++  await engine.fails("invalid_input", "person-remove", { id: 1 });
++  await engine.fails("not_found", "person-remove", { id: "no" });
++  await engine.fails("not_found", "person-remove", { id: project });
++  await engine.ok("person-remove", { id: ana });
++  await engine.fails("conflict", "person-remove", { id: ana });
++});
++
++test("what was theirs stays theirs", async () => {
++  const { engine, ana, add } = await setup();
++  const [line] = await add({ for: { person: ana } });
++  await engine.ok("gift-mark", { line: line.id, to: ana });
++  const reads = async () => [
++    await engine.ok("purchase-list"),
++    await engine.ok("totals", { currency: "USD" }),
++    await engine.ok("gift-year", { year: 2026, currency: "USD" }),
++    await engine.ok("gift-person", { person: ana, currency: "USD" }),
++  ];
++  const before = await reads();
++  await engine.ok("person-remove", { id: ana });
++  assert.deepEqual(await reads(), before);
++});
++
++test("rules naming them assign nothing, and they are not suggested", async () => {
++  const { engine, ana, bo, add } = await setup();
++  const [waiting] = await add({ description: "Jam" });
++  await add(...[1, 2, 3].map(() => ({ description: "Rice", for: { person: ana } })));
++  const first = await engine.ok("rule-add", { match: "a", person: ana });
++  const tea = await engine.ok("rule-add", { match: "tea", person: ana });
++  const later = await engine.ok("rule-add", { match: "tea", person: bo });
++  assert.deepEqual(await engine.ok("rule-suggest"), [{ match: "rice", person: ana, count: 3 }]);
++  await engine.ok("person-remove", { id: ana });
++  assert.deepEqual(await engine.ok("rule-suggest"), []);
++  assert.deepEqual(await engine.ok("rule-apply"), { assigned: 0 });
++  const [a, b] = await add({ description: "Tea" }, { description: "Jam" });
++  assert.deepEqual(a.reason, { by: "rule", rule: later.id });
++  assert.deepEqual(b.shares, []);
++  assert.deepEqual((await engine.ok("purchase-get", { id: (await engine.ok("purchase-list"))[0].id })).lines[0], waiting);
++  assert.deepEqual(await engine.ok("rule-list"), [first, tea, later]);
++});
++
++test("a rule that no longer counts does not hide a suggestion for someone else", async () => {
++  const { engine, ana, bo, add } = await setup();
++  await engine.ok("rule-add", { match: "rice", person: ana });
++  await engine.ok("person-remove", { id: ana });
++  await add(...[1, 2, 3].map(() => ({ description: "Rice", for: { person: bo } })));
++  assert.deepEqual(await engine.ok("rule-suggest"), [{ match: "rice", person: bo, count: 3 }]);
++});
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 2761df1..41bb107 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -389,3 +389,19 @@ test("amounts in every currency are kept in Postgres and come back from a backup
+   assert.deepEqual(await state(), before);
+   await rm(file);
+ });
++
++test("a removed person is marked in Postgres and keeps what was theirs", { skip }, async () => {
++  await ok("migrate");
++  const cy = await ok("person-add", { name: "Cy" });
++  await ok("purchase-add", {
++    merchant: "Removal", date: "2026-07-01", currency: "CHF",
++    lines: [{ description: "c", amount: "2.00", for: { person: cy.id } }],
++  });
++  const before = await ok("totals", { currency: "CHF" });
++  assert.deepEqual(await ok("person-remove", { id: cy.id }), { removed: cy.id });
++  assert.equal((await engine("person-remove", { id: cy.id })).value.error.code, "conflict");
++  assert.equal((await engine("rule-add", { match: "c", person: cy.id })).value.error.code, "not_found");
++  assert.ok(!(await ok("person-list")).some((p: any) => p.id === cy.id));
++  assert.deepEqual(await ok("totals", { currency: "CHF" }), before);
++  assert.deepEqual(await ok("gift-person", { person: cy.id, currency: "CHF" }), []);
++});

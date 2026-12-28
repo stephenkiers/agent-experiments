@@ -113,3 +113,4 @@ exempt from sales tax, so tax cannot be split by what each person ate.
 Test 1 was run as GAP1 (`GAP1-RESULTS.md`) and the first half of test 3 as CLASH1
 (`CLASH1-RESULTS.md`). Neither has run the held-out case through a build.
 A follow-up to CLASH1, on who may change a record, was run as CLASH2 (`CLASH2-RESULTS.md`).
+Buried clashes and look-alike tickets were run as CLASH3 (`CLASH3-RESULTS.md`).
