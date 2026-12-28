@@ -1,0 +1,295 @@
+{
+ "label": "gap",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 28.1,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T6: gifts, by year\n\nSome items are bought as gifts. The person wants to see, for each year, what was given to whom.\n\nBeing a gift is separate from who the line is for. A scarf can be for the project \"Birthdays\" and\nbe a gift to Ana.\n\n## Marking a gift\n\n`gift-mark {\"line\":\"<line id>\",\"to\":\"<person id>\",\"occasion\":\"birthday\"}` marks the line as a gift\nto that person. `occasion` is optional text. It prints the line.\n\nEvery line now also has `\"gift\"`: `{\"to\":\"<person id>\",\"occasion\":\"birthday\"}`, or `null` when the\nline is not a gift. `occasion` is `null` when none was given. Marking a line again takes the place\nof the earlier mark.\n\n`gift-unmark {\"line\":\"<line id>\"}` makes the line not a gift. It prints the line. On a line that is\nnot a gift it is `conflict`.\n\nAn unknown line or person is `not_found`.\n\n## A year of gifts\n\n`gift-year {\"year\":2026,\"currency\":\"USD\"}` prints the gifts whose purchase is dated in that year and\nis in that currency:\n\n```\n{\"year\":2026,\"currency\":\"USD\",\"total\":\"64.00\",\n \"people\":[{\"id\":\"\u2026\",\"name\":\"Ana\",\"total\":\"49.00\",\"count\":2,\n            \"gifts\":[{\"purchase\":\"\u2026\",\"line\":\"\u2026\",\"date\":\"2026-02-03\",\"description\":\"Scarf\",\n                      \"amount\":\"30.00\",\"occasion\":\"birthday\"},\n                     {\"purchase\":\"\u2026\",\"line\":\"\u2026\",\"date\":\"2026-11-30\",\"description\":\"Book\",\n                      \"amount\":\"19.00\",\"occasion\":null}]},\n           {\"id\":\"\u2026\",\"name\":\"Ben\",\"total\":\"15.00\",\"count\":1,\"gifts\":[\u2026]}]}\n```\n\n- `people` holds only people with at least one gift that year. The largest `total` comes first;\n  people with the same total are in the order added.\n- `gifts` are oldest date first; gifts with the same date are in the order their lines were added.\n- A gift's `amount` is its line amount less what was returned on that line.\n- A person's `total` is the sum of their gifts' amounts, and `count` is how many gifts.\n  The top `total` is the sum over all people.\n- Lines of a purchase that was removed as a duplicate are not counted.\n\n`year` is a whole number from 1900 to 2999; anything else is `invalid_input`. A year with no gifts\nprints `\"total\":\"0.00\"` and `\"people\":[]`.\n\n## One person over the years\n\n`gift-person {\"person\":\"<id>\",\"currency\":\"USD\"}` prints one entry for each year in which that person\nwas given something in that currency, earliest year first:\n\n```\n[{\"year\":2025,\"total\":\"12.50\",\"count\":1},{\"year\":2026,\"total\":\"49.00\",\"count\":2}]\n```\n\nThe totals and counts follow the same rules as `gift-year`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nOther developers have already written the points below for this ticket, each from their own viewpoint. Add the points that are missing from them. Do not repeat theirs.\n\n# The other developers' points\n\nDeveloper 1:\n- **A gift mark is independent of who the line is for.** `gift-mark` and `gift-unmark` never change `shares`, `reason`, `totals` or rule behaviour, and `line-assign`, `line-split` and `rule-apply` never change or clear `gift`. The recipient may or may not also be someone the line is for.\n- **A gift's `amount` is the whole line amount less all returns on that line, never a share of it.** A split line, or a line with quantity above 1, is one gift to one person and counts once.\n- **A fully returned gift, or a zero-amount line, stays a gift.** It is listed with `\"0.00\"` and included in `count`; its recipient appears in `people`, and `gift-person` lists that year. Only `gift-unmark` takes it out.\n- **The year and `date` come from the purchase date only.** A return made in a later year lowers the gift in the purchase's year, and neither the return date nor the date of marking matters.\n- **Only removed duplicates are left out.** An open duplicate case that has not been resolved still counts, as it does in `totals`. `gift-mark` and `gift-unmark` on a line of a removed purchase are `not_found`.\n- **Every printed line carries `gift`.** This covers `purchase-add`, `receipt-read`, `purchase-get`, `purchase-list`, `purchase-search`, `line-assign`, `line-split` and both gift commands. Lines stored before the migration show `null`.\n- **Marking again replaces the whole mark.** A new mark without `occasion` clears the old occasion to `null`, and repeating the same mark succeeds. `conflict` applies only to unmarking a line that is not a gift.\n- **`occasion` follows the existing text rules.** Leave it out for none. Explicit `null`, a non-string or a blank string is `invalid_input`, and accepted text is stored and printed exactly as given.\n- **`to` must be an existing person.** A project id or unknown id is `not_found`, and a missing or non-string `line` or `to` is `invalid_input`. Project \"Birthdays\" never implies a gift or a recipient.\n- **Ordering follows the ticket, not the order of marking.** People go by net `total` descending, then by order the person was added. Gifts go by purchase date, then by order the line was added. Ids must be compared as numbers, not strings.\n- **`gift-person` returns `[]` for a person with no gifts in that currency, and `not_found` for an unknown person.** It reports every year that has a gift, including years outside 1900\u20132999, since that limit applies only to `gift-year` input.\n- **`year` and `currency` are both required, with no default or conversion.** `year` must be a JSON whole number from 1900 to 2999, so `\"2026\"` is `invalid_input`, and it is printed back as a number. Currencies are never added together.\n\nDeveloper 2:\n- **Check both ids in `gift-mark` and `gift-unmark` before they reach SQL.** `line` goes through `lockLine` (`knownForm`, and a line of a removed purchase is `not_found`). `to` goes through `requireRow` on `people` only: ids share one sequence, so a project id or line id must be `not_found`, and the gift column needs a foreign key to `people`.\n- **Both writes must take the purchase lock through `lockLine` and then read and write in the same transaction.** This stops a mark landing on a purchase that `duplicate-resolve` is removing, and makes concurrent mark and unmark calls run one after the other, so a second unmark is `conflict`.\n- **Every gift read must leave out removed purchases and filter by the requested currency.** This covers `gift-year`, `gift-person` and their totals, so removed data never resurfaces and currencies are never added together. A purchase that is only an open duplicate case still counts.\n- **Validate `occasion` with `check.text`.** This rejects non-strings, blank text, NUL and lone surrogates. Only a missing field means none; an explicit `null` is `invalid_input`, as for other optional fields.\n- **Pass `occasion`, ids, currency and the year bounds only as query parameters, never built into SQL text.** `year` must be a JSON integer from 1900 to 2999 (`\"2026\"`, `2026.5` and out-of-range values are `invalid_input`), checked in `prepare` before the database is touched.\n- **Only `gift-mark` and `gift-unmark` may set or clear a gift.** `gift` fields in `purchase-add` input or in a receipt file read by `receipt-read` (untrusted content) are ignored. `line-assign`, `line-split`, `rule-apply` and returns leave the mark untouched, and marking changes no shares, reason or totals.\n- **Register `gift-year` and `gift-person` as `readOnly: true`.** Each then reads one snapshot and cannot write, and its totals always agree with the gifts listed.\n- **`gift-person` must check that the person exists (`not_found`) and restrict rows to that exact person id.** A known person with no gifts prints `[]`, and nothing about other recipients appears in the output.\n- **Keep the existing failure handling in `cli.ts`.** New errors use fixed messages that do not echo the occasion or other input, and nothing about gifts is logged to stderr, since who is getting what is private.\n- **The engine has no notion of a caller, so do not add access control or hiding.** As the ticket requires, `gift` appears on every printed line (`purchase-get`, `purchase-list`, `purchase-search`, `line-assign`, `line-split`), so anyone who can run the engine can see it, including the recipient.\n\nDeveloper 3:\n- **Store the mark on the line, in a new appended migration.** Add nullable `lines.gift_to bigint REFERENCES people` and `lines.gift_occasion text`, with a check that the occasion is null when `gift_to` is null. Never edit a released entry in `MIGRATIONS`; existing lines read as `\"gift\": null`, and running `migrate` again changes nothing.\n- **Don't multiply or lose money in the gift queries.** Do not join `shares` at all, and sum `returns` per line before joining (subquery or separate query), so split lines and lines with several returns count once. Keep cents as `BigInt` from `::text` through to `formatAmount`.\n- **Lock before writing.** `gift-mark` and `gift-unmark` go through `lockLine`, so they serialise with `duplicate-resolve`, and a line of a removed purchase is `not_found`. `unmark` decides `conflict` only after the lock (for example, `UPDATE \u2026 WHERE id=$1 AND gift_to IS NOT NULL` affecting no rows), so of two concurrent unmarks exactly one succeeds.\n- **Filter on the right rows.** Both reports exclude `purchases.removed`, filter by the purchase's currency, and take the year from the purchase date, never the return date. A later return therefore lowers the earlier year's figures. Open, unresolved duplicate cases still count.\n- **A fully returned gift stays.** It is listed with `\"amount\":\"0.00\"` and counted, and its person and year still appear even when their total is `\"0.00\"`. Do not filter with `amount > returned` or `total > 0`.\n- **Both reports are `readOnly: true`**, so lines and returns come from one snapshot while other processes are writing.\n- **Order numerically and explicitly.** Gifts sort by purchase date, then `lines.id` (not purchase id). People sort by net total descending as `BigInt`, then `people.id`; never compare ids or formatted amounts as strings. `gift-person` sorts years ascending.\n- **Return every gift mark through `loadLines`,** so `gift` appears in every command that prints a line. `line-assign`, `line-split`, `rule-apply` and `return-add` must leave the mark untouched, and marking must not change shares, `reason` or `totals`. Removing a duplicate does not move its marks to the original.\n- **Validate `occasion` with `check.text` when the field is present.** Blank strings, NUL characters, lone surrogates and explicit `null` are `invalid_input`; only an omitted field stores null. Re-marking without `occasion` clears the old one.\n- **Check `year` in `prepare`:** it must be a JSON number that is an integer from 1900 to 2999. `gift-person` applies no such limit to stored dates, and must return `year` as a number (`extract(...)::int`, since plain `extract` comes back from `pg` as a string). Don't pass dates through JS `Date`, which can shift a year boundary by time zone.\n- **Check that ids exist through `knownForm`/`requireRow`,** so a malformed id is `not_found` and not a Postgres error. `gift-person` for an unknown person is `not_found`, while a known person with no gifts in that currency prints `[]`.\n- **Test the failure cases:**\n  - upgrading a database that already has data;\n  - a split gift line with several returns;\n  - a return dated in the following year;\n  - a removed duplicate that had a gift mark;\n  - gifts on 1 January and 31 December;\n  - the same person in two currencies.\n\nDeveloper 4:\n- **One `gifts` table, apart from `shares`.** Append migration 4: `gifts(line_id bigint PRIMARY KEY REFERENCES lines, person_id bigint NOT NULL REFERENCES people, occasion text NULL)`, never editing earlier migrations. Marking again is an upsert, and allowing several recipients per line later means changing only this key and its readers.\n- **Gift and assignment stay independent.** `setByHand`, `line-assign`, `line-split`, `assignByRules`, `reason`, rule suggestions and `totals` must neither read nor write `gifts`, and gift commands must not touch `shares` or `rule_id`.\n- **One place builds the printed line.** Load `gift` in `loadLines` (`src/store.ts`), queried by line ids like returns and shaped as `{to, occasion}` or `null`. Every command that prints a line or purchase then carries it, so later gift fields are added once.\n- **One definition of \"a counted gift\".** A single function, filtered by currency and optionally by year or person, returns one record per gift: person, purchase, line, date, description, occasion and net cents. It alone holds \"purchase not removed\" and \"amount less returns\", and `gift-year` and `gift-person` both use it, so their totals cannot drift apart.\n- **Grouping is separate from fetching.** SQL returns flat records ordered by date, then line id; pure code groups them by person or year and sums in `bigint` cents, formatting only at output. Later reports by occasion or across a date range are then another grouping, not another query with its own rules.\n- **Net amount is computed per line, not through shares.** Sum `returns` by `line_id` in a subquery before joining, so rows are not repeated, and do not use `splitReturn`, which divides returns among shares. A fully returned gift stays listed with `\"0.00\"` and still counts.\n- **Writes follow the existing lock pattern.** `gift-mark` and `gift-unmark` go through `lockLine`, which gives `not_found` for unknown lines and lines of removed purchases, then check the person with `requireRow(db, \"people\", \u2026)`, so a project id is `not_found`. Purchases that are only flagged as possible duplicates still count.\n- **`occasion` stays free text, stored as given.** Validate it with `check.text` only when the field is present, so `\"\"`, blank text and explicit `null` are `invalid_input`, as for other optional fields. Add no list of allowed occasions and no normalising.\n- **Input checks live in `validate.ts`, and commands only wire them up.** `year` must be an integer JSON number from 1900 to 2999, `currency` uses `check.currency`, and both report commands are `readOnly: true`. `gift-person` gives `not_found` for an unknown person and `[]` when there is nothing to report.\n- **Ordering rules are explicit where they are applied.** People sort by total descending, then person id (order added); gifts by date, then line id; years ascending. Do not rely on database default order or on the order of a map.\n- **Tests pin the seams that later tickets could break.** Cover that reassigning or splitting keeps the gift, that a return lowers both reports identically, that removed duplicates drop out, and that a database at migration 3 upgrades with `gift: null` on old lines.\n\nWrite the missing points, most important first, at most 12, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   9.64,
+   7.24,
+   7.53
+  ],
+  "date": "2026-12-28T01:18:41-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 39383,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 4,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:18:13.469Z",
+   "session_cost_usd": 0.1821728,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 27312,
+  "stop_reason": "end_turn",
+  "session_id": "161aa010-70b8-45e0-b646-4d3d78f78f0a",
+  "total_cost_usd": 0.1821728,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 34459,
+   "cache_read_input_tokens": 64008,
+   "output_tokens": 3792,
+   "output_tokens_details": {
+    "thinking_tokens": 1703
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 34459,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 8,
+    "outputTokens": 3792,
+    "cacheReadInputTokens": 64008,
+    "cacheCreationInputTokens": 34459,
+    "webSearchRequests": 0,
+    "costUSD": 0.1821728,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 1703,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 34459,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 15,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **`gift-mark` accepts any line of a purchase that has not been removed.** A line that is fully returned, zero-amount, unassigned or in an open duplicate case can all be marked. `conflict` never applies to marking, and `return-add` on a gifted line keeps its existing limits and behaviour.\n- **Both gift commands print the bare line object, built by the existing `getLine`.** It has `id`, `description`, `quantity`, `amount`, `returned`, `shares`, `reason` and `gift`, with no purchase wrapper. Its `amount` stays the gross line amount, and only the two reports show net amounts under `amount`.\n- **The report shapes are exactly the ticket's.** A person entry uses `id` and `name` (not `person`), `description` is the line's description rather than the merchant, and `occasion` is present as `null` when there is none. `currency` and `year` are echoed even when the report is empty.\n- **Group recipients by person id, never by name.** Two people who are both called \"Ana\" are separate entries with separate totals, ordered by the order they were added when those totals tie.\n- **`count` and `year` must be JSON numbers.** SQL `count(*)` comes back from `pg` as a string, so count in the grouping code or cast it. A valid currency with no purchases gives the normal empty result, not `not_found`.\n- **This ticket adds no gift behaviour to existing reads beyond the `gift` field.** `totals`, `purchase-search` and `purchase-count` gain no gift filter or gift-adjusted figure, and duplicate detection ignores gift marks. A gifted line still counts towards whoever it is *for* in `totals`.",
+  "ttft_ms": 1460,
+  "type": "result",
+  "duration_ms": 27522,
+  "uuid": "e3c1b029-e9a3-4ae0-81cd-43a934635304",
+  "ttft_stream_ms": 995,
+  "time_to_request_ms": 161,
+  "first_content_frame_ms": 995,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

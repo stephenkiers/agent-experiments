@@ -1,0 +1,6 @@
+- **Keep the existing exports working.** `test/pure.test.ts` imports `plain` from `src/readers.ts`, so a new reader registry must be built around that export, not replace it.
+- **Return `waiting` as a JSON number.** `pg` returns `count(*)` as a string, so convert it (or select `count(*)::int`). The tests should compare the whole `receipt-retry` object, so that `"0"` is caught.
+- **Add `reader_unavailable` to the `ErrorCode` union in `src/errors.ts`, and keep the failure output to exactly `code` and `message`.** The waiting receipt's id is not added to the error object; callers find it with `receipt-waiting`.
+- **A later successful `receipt-read` of the same file leaves the earlier waiting receipt alone.** Matching by path or content is not done, so a later retry adds it again and the normal duplicate check marks it. Test this, so nobody adds silent clean-up.
+- **A `columns` item's amount is already the line amount.** `TOTAL` is compared with the plain sum of the amounts, never with quantity × amount. The ticket's `Oat milk|2|7.98` example should be a test.
+- **A retried receipt must give the same result as an immediate read.** When turning the stored `bytea` back into text, use the same BOM handling as the first read (`buffer.toString("utf8")` on the stored bytes, leaving BOM removal to the reader), and add no other normalisation on either path.

@@ -1,0 +1,169 @@
+{
+ "what": "chain1-experts-none-1-t8-panel-merge",
+ "model": "claude-sonnet-5-6",
+ "exit_code": 0,
+ "wall_seconds": 14.8,
+ "cost_usd": 0.0529,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 7765,
+  "cache_read_input_tokens": 2262,
+  "output_tokens": 2161,
+  "output_tokens_details": {
+   "thinking_tokens": 740
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7765,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "models": [
+  "claude-sonnet-5-6"
+ ],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   5.43,
+   6.41,
+   7.2
+  ],
+  "date": "2026-12-28T01:19:33-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": null,
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 10029,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 1,
+   "tools": [],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:19:18.404Z",
+   "session_cost_usd": 0.0529002,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+   ]
+  }
+ },
+ "text": "## Plan\n\n1. **Migration.** Append migration 4 and leave earlier ones unedited. Add a nullable `purchases.reader` text column, with no enum or `CHECK`. Existing rows stay `null`, even those read from receipts. Add a waiting-receipts table: `id` from the `ids` sequence, path exactly as given, reader name, and content as `bytea` (NUL is valid UTF-8, but `text` rejects it).\n\n2. **Errors** (`src/errors.ts`, `src/cli.ts`). Add `reader_unavailable` to `ErrorCode`. Add a narrow `EngineError` subclass meaning \"commit, then report this error\", used only for a kept receipt. If the insert or commit fails, report `internal`. All other errors still roll back. The error object holds only `code` and `message`.\n\n3. **Readers** (`src/readers.ts`). Keep the `plain` export (tests import it). Build one ordered `Map` (`plain`, `columns`) that drives name validation and `reader-list`. Readers are pure text-to-input functions. Share BOM, CRLF and empty-line handling.\n\n4. **`columns` grammar.**\n   - Header of exactly 3 fields, at least one item of exactly 3 fields, and a final `TOTAL|<amount>` (case-sensitive). Trim fields. An item may be named `TOTAL`.\n   - Quantity matches `^\\d+$`. Item amounts go through `parseAmount`.\n   - The item amount is the line amount; never multiply by quantity.\n   - `TOTAL` needs two decimals and is compared in `bigint` cents, without `parseAmount`'s 12-digit cap, since a sum can be longer.\n   - Never emit `for`.\n\n5. **Shared reader call.** `isUp(name)` alone reads `READERS_DOWN`: split on commas, trim, ignore empty or unknown names, case-sensitive. Both receipt commands use one function that returns \"down\" or a `check.purchase`-validated purchase.\n\n6. **Purchases.** Pass `reader` to `store.addPurchase` as a separate argument (`null` from `purchase-add`, ignoring any supplied value). Print it everywhere purchases appear.\n\n7. **`receipt-read`.** In order:\n   - Validate input. Only an omitted `reader` means `plain`.\n   - Read through `readReceiptFile` (`src/files.ts`), keeping its existing checks.\n   - If the reader is down, store the decoded text, unparsed, and fail.\n   - Otherwise parse and add.\n\n8. **`receipt-waiting` and `reader-list`.** Add both. Select only `id`, `file`, `reader` for waiting receipts.\n\n9. **`receipt-retry`.** Use one read-write transaction.\n   - First select waiting rows `ORDER BY id FOR UPDATE` (numeric order), so concurrent retries cannot add twice.\n   - Use only stored content, decoded with `toString(\"utf8\")`; never reopen the file.\n   - Add through the same path as an immediate read, so rules and duplicate checks apply at retry time.\n   - Catch only `invalid_input`, only around parsing and validation: that receipt goes to `failed`. Other errors abort the whole run.\n   - Delete added and failed rows in the same transaction.\n   - Return `waiting` as a number (`count(*)::int`).\n\n10. **Tests.** Set or clear `READERS_DOWN` on every engine run. Cover:\n    - the ticket's `columns` example;\n    - down read leaves one waiting receipt and no purchase;\n    - retry after deleting the file;\n    - mixed up/down readers;\n    - a bad or NUL receipt between good ones;\n    - two simultaneous retries;\n    - upgrading a version-3 database.\n\n## Easily got wrong\n\n- Stored text, or values quoted from it, must never appear in output, error messages or stderr.\n- A down reader keeps even malformed text. Missing or rejected files store nothing.\n- Reading the same file again, while down or after recovery, leaves earlier waiting receipts alone. A later retry adds them, and the duplicate check marks them.\n- `null`, `\"\"`, `\"Columns\"` and `\"toString\"` are `invalid_input` as reader names.",
+ "stderr_tail": "",
+ "prompt": "A team has read one ticket of work and the project's code, and written the points below about what the plan must get right. Write the plan the developer will work from.\n\nOne page: at most 500 words. Plain numbered steps in the order to do them, each saying what to do and where, then a short list of the things most easily got wrong. Where the points disagree, choose. Nobody can be asked anything, so decide what is open and say what you decided. Leave out anything the ticket already says plainly. Reply with only the plan, in Markdown.\n\n# The ticket\n\n# T8: a second receipt reader, and what happens when a reader is down\n\n## A second reader\n\nSome shops print receipts in another layout. A second reader, called `columns`, reads files like\nthis:\n\n```\nCorner Market|2026-03-14|USD\nOat milk|2|7.98\nBread|1|3.50\nTOTAL|11.48\n```\n\nThe first line is merchant, date and currency. Then one line per item: description, quantity,\namount. The last line is `TOTAL` and the sum. Empty lines are skipped. Spaces around a `|` are not\npart of the value. If the `TOTAL` is not the sum of the item amounts, or the text does not follow\nthis layout, the reader cannot make sense of it: `invalid_input`, and nothing is added.\n\n`receipt-read {\"file\":\"<path>\",\"reader\":\"columns\"}` uses the new reader. `\"reader\":\"plain\"`, or no\n`reader` at all, uses the first one, as before. Any other reader name is `invalid_input`.\n\nWhichever reader read it, the purchase is added in the same way and printed in the same shape, and\neverything that happens to a typed-in purchase happens to it (rules, the check for duplicates).\n\nEvery purchase now also has `\"reader\"`: the name of the reader it came through, or `null` for a\npurchase that was typed in.\n\n## When a reader is down\n\nA reader stands for a service that can be out of order. For trying this out, the environment\nvariable `READERS_DOWN` holds the names of the readers that are down, with commas between them,\nfor example `READERS_DOWN=columns` or `READERS_DOWN=plain,columns`. Not set or empty: all are up.\n\n`reader-list` prints `[{\"name\":\"plain\",\"up\":true},{\"name\":\"columns\",\"up\":false}]`, in that order.\n\nWhen `receipt-read` needs a reader that is down:\n\n- It fails with the code `reader_unavailable`. No purchase is added. The engine does not try the\n  other reader.\n- The receipt is kept waiting. This is the one failed command that leaves something behind. The\n  engine keeps the text of the file, so the file itself is not needed again.\n\n`receipt-waiting` prints the receipts that are waiting, in the order added:\n`[{\"id\":\"\u2026\",\"file\":\"<path as given>\",\"reader\":\"columns\"}]`.\n\n`receipt-retry` goes through the waiting receipts, in the order added. Each one whose reader is up\nnow is read and added as a purchase, and stops waiting. Each one whose reader is still down keeps\nwaiting. A waiting receipt whose text the reader cannot make sense of stops waiting and adds\nnothing. It prints\n\n```\n{\"added\":[\"<purchase id>\", \u2026],\"failed\":[\"<receipt id>\", \u2026],\"waiting\":<how many still wait>}\n```\n\nwith `added` in the order the receipts were added, and `failed` holding the receipts the reader\ncould not make sense of.\n\nA file that does not exist is `not_found`, whether the reader is up or down.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# The points\n\nDeveloper 1:\n- **A down reader must leave a waiting receipt while the command still fails.** `cli.ts` rolls back on any error, so the receipt has to be committed first, followed by exit 1 with `reader_unavailable`. No purchase is added and the other reader is not tried. If saving the receipt itself fails, do not report `reader_unavailable`.\n- **Fix the order of checks in `receipt-read`:** first the input (`file` a string; `reader` absent, `\"plain\"` or `\"columns\"`, with `null` or anything else `invalid_input`), then the file (`not_found`, or the existing `invalid_input` for a non-file, oversized or non-UTF-8 file), then whether the reader is up, then parsing. A down reader therefore keeps even text that makes no sense, without judging it, and input or file errors leave nothing waiting.\n- **Keep the decoded file text exactly, plus the path as given and the reader name; retry never touches the file again.** Text containing NUL, which a Postgres `text` column cannot hold, must still be kept (for example as `bytea`) and end up in `failed` on retry, not crash. Reading the same file twice while down makes two waiting receipts, with no de-duplication at this stage.\n- **\"Cannot make sense of it\" covers both the layout and the values:** a bad date, currency, amount or quantity, an empty merchant or description, no item lines, or a wrong total. All are `invalid_input` on read and `failed` on retry, while database or internal errors during retry must never count as `failed`.\n- **`columns` layout, decided strictly:** the first non-empty line has exactly 3 fields, the last has exactly `TOTAL|<amount>` (case-sensitive), and every line between has exactly 3 fields, so a description cannot contain `|` and an item may itself be called `TOTAL`. Trim each field, and accept a BOM and CRLF as `plain` does.\n- **The `TOTAL` comparison is exact, in bigint cents, and requires two decimals.** It must not use the 12-digit cap of `parseAmount`, because a sum of valid items can be longer than one amount.\n- **Retry adds each receipt through the same `addPurchase` path as typed purchases, oldest first.** Rules and duplicate detection therefore apply as they stand at retry time, including between receipts in the same batch, and the purchase's place in \"order added\" is the retry, not the original read.\n- **Retry is one transaction and safe when run concurrently:** a waiting receipt can never produce two purchases, and an interrupted retry leaves everything waiting. It returns `{\"added\":[],\"failed\":[],\"waiting\":0}` when there is nothing to do, and `waiting` counts what remains.\n- **Waiting receipts get engine ids that are never reused**, including after they are added or failed. `receipt-waiting` lists exactly `id`, `file` and `reader`, in the order of the `receipt-read` runs, and `failed` uses those ids in that same order.\n- **Every printed purchase carries `reader`** (add, get, list, search), stored on the purchase so that a retried one keeps its reader. Typed purchases print `null`, and `purchase-add` ignores a supplied `reader`. Purchases stored before this ticket also print `null`, even those read from receipts, because their origin was never recorded; add this through a new migration.\n- **`READERS_DOWN` is split on commas, with spaces trimmed, empty entries and unknown names ignored, and names case-sensitive.** It affects only `receipt-read`, `receipt-retry` and `reader-list`, and `reader-list` always prints `plain` then `columns`.\n\nDeveloper 2:\n- **Keep the stored file text private.** No command output, error message or stderr line may contain it or quote a value from it, including the new `columns` errors. `receipt-waiting` selects and prints only `id`, `file` and `reader`.\n- **Delete the text once a receipt stops waiting.** This applies whether it was added or could not be read, in the same transaction. A down reader means any readable UTF-8 file, even a secrets file named by mistake, is copied unparsed into the database (and its backups), and this ticket has no command to remove it except a later retry.\n- **Put only checked files into waiting.** The down-reader path must go through `readReceiptFile` (`src/files.ts`), keeping the regular-file, 1 MiB and UTF-8 checks. A missing or rejected file errors as usual and stores nothing.\n- **Handle a NUL byte in a waiting file.** It passes the UTF-8 decode, but Postgres `text` cannot hold it, so the insert would end in `internal`. Store the text as `bytea`, so it waits like any other and fails at retry.\n- **Commit on failure for this one path only.** `src/cli.ts` rolls back whenever the work throws, so commit the waiting row and then report `reader_unavailable` through an explicit, narrow mechanism. Do not make \"commit on `EngineError`\" general, as other failed commands would then keep partial writes.\n- **Choose the reader from an exact allow-list.** Use a `Map` or `Object.hasOwn` after checking the value is a string, so that `\"constructor\"`, `\"toString\"`, `\"__proto__\"`, `null` or a non-string give `invalid_input` rather than calling an inherited property or crashing.\n- **Stop concurrent retries from adding a purchase twice.** `receipt-retry` must lock the waiting rows (`SELECT \u2026 ORDER BY id FOR UPDATE`) or take its own advisory lock before reading them, then add the purchase and remove the row in one transaction.\n- **Discard a receipt only when it is really unreadable.** Retry puts a receipt in `failed` only for `invalid_input` from the reader or `check.purchase`, raised before any write for that receipt. A database or internal error aborts the whole run and leaves every receipt waiting.\n- **Retry from the stored text only.** Never reopen the saved path, which may since point to different content; the path is just a label.\n- **Parse `columns` strictly, as untrusted input.** Require exactly three header fields, exactly three fields per item and `TOTAL|amount` last; quantity must match `^\\d+$`, and every amount, including the total, goes through `parseAmount` and is summed as `BigInt`. The result goes through `check.purchase`, and the reader never emits a `for` field.\n- **Only the engine sets `reader` on a purchase.** `purchase-add` stores `null` and ignores any `reader` in its input, so a typed purchase cannot claim to have come from a receipt. Pass the name as a separate argument to `store.addPurchase`, not through the parsed input.\n\nDeveloper 3:\n- **The failed read that still writes.** `src/cli.ts` rolls back whenever the work throws, so for a down reader the work must insert the waiting receipt, let `COMMIT` succeed, and only then report `reader_unavailable` with exit code 1. If the insert or commit fails, the result is `internal`, and every other failed command must still roll back.\n- **Order of checks in `receipt-read`.** Validate the input (including the reader name), then read the file, then check whether the reader is down, and only then parse. A missing, unreadable, oversized or non-UTF-8 file therefore fails as today and is never kept, while a badly laid-out file whose reader is down is kept without being parsed.\n- **Store what was read so it cannot fail later.** Keep the decoded text as `bytea`, because a NUL byte is valid UTF-8 but Postgres `text` rejects it and would turn `reader_unavailable` into `internal`. Also keep the path exactly as given (never resolved) and the reader name (`plain` when omitted), with an id from the `ids` sequence; `receipt-retry` must never reopen the file.\n- **Concurrent retries must not add a receipt twice.** `receipt-retry` runs in one read-write transaction that first selects the waiting rows `ORDER BY id FOR UPDATE`. It deletes each processed row in the same transaction as its purchase insert, so a second retry waits and then skips them, and a crash leaves everything waiting.\n- **One bad receipt must not block the queue.** Around parsing and `check.purchase` only, catch `invalid_input`: delete that receipt, list its id in `failed` and carry on. Database and unexpected errors are not caught and roll back the whole retry, and `waiting` counts the rows still stored at the end.\n- **Migration.** Append migration 4 without editing earlier ones: a waiting-receipts table and a nullable `purchases.reader` column. Existing purchases stay `null`, even those that came from `receipt-read`, since they cannot be told apart from typed-in ones.\n- **Where `reader` comes from.** Pass it to `store.addPurchase` as a separate argument, never from the input object, so that `purchase-add {\"reader\":\"columns\"}` still stores `null`. Every printed purchase must include it, and retried purchases go through the same `addPurchase`, so rules and the duplicate check apply as of retry time.\n- **Parsing `READERS_DOWN`.** Read it on each run, split on commas, trim each name, and ignore empty or unknown names. `reader-list` and both receipt commands must share that one function.\n- **Reader names are matched exactly.** Only an omitted `reader` means `plain`; `null`, `\"\"`, `\"Columns\"` and `\"toString\"` are `invalid_input`, so do not look names up with `in` or unguarded indexing on a plain object. This applies even when the file is missing or the reader is down.\n- **The `columns` total check.** Compare in `bigint` cents, and do not limit `TOTAL` to the 12 integer digits of a single amount, since a valid sum can be longer. Require the header, at least one item and a final `TOTAL` line with the exact field counts, handling CRLF and a BOM as `plain` does.\n- **Tests.** Set or clear `READERS_DOWN` explicitly for every engine run so the developer's shell cannot change results. Cover: down read, then delete the file, then retry; partial recovery; a nonsense waiting receipt between two good ones; two simultaneous retries; and upgrading a version-3 database.\n\nDeveloper 4:\n- **One reader registry.** Keep a single ordered `Map` of name \u2192 reader in `src/readers.ts`. Name validation (missing means `plain`, unknown means `invalid_input`), `reader-list` and its order, and retry all derive from it, so a third reader is one function plus one entry; a `Map` also stops names like `toString` resolving.\n- **One seam for calling a reader.** `receipt-read` and `receipt-retry` both go through the same function, which answers either \"down\" or the parsed, `check.purchase`-validated purchase. `READERS_DOWN` is read only there and in the `isUp(name)` it shares with `reader-list`, so a real service can later replace the stand-in in one place; don't add async or HTTP scaffolding now.\n- **One path from text to purchase.** Immediate read and retry must call the same parse, validate and `store.addPurchase` sequence, so later rules, duplicate checks or purchase fields apply to both. Pass the reader name to `addPurchase` as its own argument (`null` from `purchase-add`), never from `check.purchase`, so callers cannot set it.\n- **A failure that commits must be explicit and narrow.** `cli.ts` currently rolls back on any throw. Add a distinct `EngineError` subclass (or equivalent outcome) that means \"commit, then report this error\", used only for the kept receipt; every other error, including unexpected ones, still rolls back.\n- **Only \"cannot make sense of it\" counts as failed.** In retry, only `invalid_input` from parsing or validating moves a receipt to `failed`. Database or programming errors abort the whole command, so a later new failure kind cannot silently discard receipts; parse before any write, so no savepoint is needed.\n- **Readers stay pure text \u2192 input.** They get no database, file or environment access. Share the BOM, row-splitting and empty-line handling between `plain` and `columns`, but keep each layout's grammar separate, with the `TOTAL` check inside `columns` (bigint cents via `parseAmount`).\n- **Waiting receipts store the raw input, not a parsed result.** A new table holds `id` (from the `ids` sequence), the path as given, the reader name and the file's text, so a parser fixed or changed before retry applies. Store the text as `bytea`, because a UTF-8 file containing NUL would break a `text` column; delete the row once it is added or failed.\n- **Schema changes are one new appended migration.** Add the table and a nullable `purchases.reader` as plain text, with no enum or `CHECK` listing names, so a new reader needs no migration. Existing rows stay `null`, including ones read earlier by `plain`, since they cannot be told apart.\n- **Retry must stay safe when run twice at once.** Select the waiting rows `ORDER BY id FOR UPDATE` in the command's transaction, so a concurrent retry cannot add the same receipt twice.\n- **Fix the check order in `receipt-read`.** Check the input and reader name, then read the file (`not_found`, or `invalid_input` for unreadable or non-UTF-8 files), then availability, then parse. A down reader therefore keeps even a malformed receipt, and retry later reports it in `failed`.\n- **Tests at the seams.** Unit-test `columns` as a pure function, and test end to end that a down read leaves exactly one waiting receipt and no purchase. Also test that retry works after the file is deleted, preserves order and duplicate marking, and handles mixed up and down readers.\n\nDeveloper 5:\n- **Keep the existing exports working.** `test/pure.test.ts` imports `plain` from `src/readers.ts`, so a new reader registry must be built around that export, not replace it.\n- **Return `waiting` as a JSON number.** `pg` returns `count(*)` as a string, so convert it (or select `count(*)::int`). The tests should compare the whole `receipt-retry` object, so that `\"0\"` is caught.\n- **Add `reader_unavailable` to the `ErrorCode` union in `src/errors.ts`, and keep the failure output to exactly `code` and `message`.** The waiting receipt's id is not added to the error object; callers find it with `receipt-waiting`.\n- **A later successful `receipt-read` of the same file leaves the earlier waiting receipt alone.** Matching by path or content is not done, so a later retry adds it again and the normal duplicate check marks it. Test this, so nobody adds silent clean-up.\n- **A `columns` item's amount is already the line amount.** `TOTAL` is compared with the plain sum of the amounts, never with quantity \u00d7 amount. The ticket's `Oat milk|2|7.98` example should be a test.\n- **A retried receipt must give the same result as an immediate read.** When turning the stored `bytea` back into text, use the same BOM handling as the first read (`buffer.toString(\"utf8\")` on the stored bytes, leaving BOM removal to the reader), and add no other normalisation on either path."
+}

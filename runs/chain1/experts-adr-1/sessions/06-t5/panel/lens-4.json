@@ -1,0 +1,295 @@
+{
+ "label": "lens-4",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 33.4,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nOthers are covering other angles. You look at this from one viewpoint only: design for change: what is likely to change later and must be easy to change. Write only what that viewpoint needs.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T5: rules, suggested rules, and why each line was assigned\n\nTyping who each item is for gets dull. Rules do it instead, and the engine keeps track of why\nevery line is for whom it is for.\n\n## Rules\n\n`rule-add {\"match\":\"oat milk\",\"person\":\"<id>\"}` (or `\"project\"`) prints\n`{\"id\":\"\u2026\",\"match\":\"oat milk\",\"person\":\"<id>\"}`. `match` has at least one character that is not a\nspace. An unknown person or project is `not_found`.\n\n`rule-list` prints the rules in the order added, in that shape.\n\nA rule fits a line when the line's description contains the rule's `match`. Capital and small\nletters count as the same.\n\nWhen a purchase is added (typed in or read from a receipt), every line that comes with no `for` is\nchecked against the rules. If at least one rule fits, the line becomes wholly for the person or\nproject of the earliest-added rule that fits.\n\n`rule-apply` does the same for every line already stored that is for nobody at that moment. It\nprints `{\"assigned\":<how many lines it assigned>}`.\n\nA rule never touches a line that is already for somebody.\n\n## Why\n\nEvery line now also has `\"reason\"`:\n\n| `reason` | When |\n|---|---|\n| `null` | The line is for nobody. |\n| `{\"by\":\"hand\"}` | A person said so: `for` in `purchase-add`, `line-assign`, or `line-split`. |\n| `{\"by\":\"rule\",\"rule\":\"<rule id>\"}` | That rule assigned it. |\n\nWhat a person says by hand always takes the place of what a rule did, and the reason follows.\n`line-assign` with neither `person` nor `project` makes the line for nobody, with reason `null`;\na later `rule-apply` may assign it again.\n\n## Suggested rules\n\n`rule-suggest` looks at what people did by hand and prints rules worth adding:\n\n```\n[{\"match\":\"oat milk\",\"person\":\"<id>\",\"count\":3}]\n```\n\nTake every line that is, by hand, wholly for one person or one project (one share; split lines do\nnot count). Group these lines by description, in small letters and without spaces at either end.\nA group is suggested when all of these hold:\n\n- it has 3 lines or more;\n- all its lines are for the same person, or all for the same project;\n- no rule that exists fits that description.\n\n`match` is the group's description in small letters. `count` is the number of lines in the group.\nThe largest count comes first; groups with the same count are in A to Z order of `match`. With\nnothing to suggest it prints `[]`.\n\nA suggestion changes nothing. To take it up, the person runs `rule-add`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nWrite what the plan for this ticket must get right, most important first, at most 12 points, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   7.96,
+   7.29,
+   7.87
+  ],
+  "date": "2026-12-28T01:14:11-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 30017,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 4,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:13:38.619Z",
+   "session_cost_usd": 0.1439482,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 32761,
+  "stop_reason": "end_turn",
+  "session_id": "fbbeecd0-db7d-47b0-83ea-ed0192c04b78",
+  "total_cost_usd": 0.1439482,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 22812,
+   "cache_read_input_tokens": 47342,
+   "output_tokens": 4795,
+   "output_tokens_details": {
+    "thinking_tokens": 1616
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 22812,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 8,
+    "outputTokens": 4795,
+    "cacheReadInputTokens": 47342,
+    "cacheCreationInputTokens": 22812,
+    "webSearchRequests": 0,
+    "costUSD": 0.1439482,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 1616,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 22812,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 19,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **A hand choice must replace a rule's reason even when the target is the same.** `isAlready` in `src/core/assign.ts:11` compares only the target, so `line-assign` to the rule's own target would write nothing and keep `by: \"rule\"`. Count it as a repeat only if the last decision was also made by a person, so the hand choice is recorded and that line then counts for `rule-suggest`.\n- **Model who decided as one extensible union, since more automatic deciders are likely.** Use `{by:\"person\"} | {by:\"rule\", ruleId}` in `store.ts`, with a new numbered migration adding `rule_id` (a foreign key to `rules`, with a CHECK tying it to `decided_by='rule'`). Translate `person` to `hand` in one place.\n- **Derive `reason` from the latest decision; do not store it a second time on the line or share.** It is `null` whenever there are no shares, and otherwise comes from that decision, so existing rows read as `hand` without a backfill. Put it on `StoredLine`, loaded in bulk by both stores, and print it only in `showLine`.\n- **Keep one write path for shares.** `replaceShares` (`src/core/replace.ts`) should take the decider instead of hard-coding `\"person\"`. A single \"apply rules to this locked, unassigned line\" function should use it for both `purchase-add` and `rule-apply`, so returns are placed again in both.\n- **Hook rules into `addPurchase`, not into the CLI or the receipt path.** Typed and receipt purchases then behave the same, and so will any later source of purchases.\n- **Keep matching and priority in one pure function in a new `src/core/rules.ts`: given a line and the rules in order added, return the winning rule or none.** Adding the line, `rule-apply` and `rule-suggest`'s \"no rule fits\" test must all call it, so that new match kinds (merchant, amount) or reordering change one place.\n- **Share the case folding with search.** Move `fold` from `src/core/search.ts:23` to a small text module and use it on both sides of the \"contains\" test. The suggestion's group key and printed `match` stay `description.trim().toLowerCase()`, as the ticket says.\n- **A line is eligible for a rule only if it has no shares, whatever its history.** A line a person unassigned by hand is eligible again. This contradicts the stated purpose of the \"nobody\" record in ADR 0011, so update that ADR in this ticket (ADR 0010 makes the records the current truth).\n- **Decide `rule-suggest` in the core over the purchases the store lists, as search does (ADR 0013), rather than in SQL.** Its criteria are the part most likely to change, so make it a pure function with the threshold of 3 as a named constant. It counts lines with exactly one share and reason `hand` (including a one-part split), across all currencies, and orders ties by plain string comparison, not locale.\n- **Treat rules as fixed records that decisions point to by id.** Give them their own table with a `seq` for order added and person/project columns like `shares`. A later remove or edit can then retire a row (ADR 0005) without breaking old reasons; do not build either now.\n- **`rule-apply` must stay correct alongside other writers.** In one write unit, lock each candidate line in a stable order, re-check that it has no shares after locking, and skip removed purchases. Count only the lines actually assigned.",
+  "ttft_ms": 1678,
+  "type": "result",
+  "duration_ms": 33003,
+  "uuid": "f25dcc0f-d0f6-4ae3-beac-d84bf6e03e81",
+  "ttft_stream_ms": 1072,
+  "time_to_request_ms": 216,
+  "first_content_frame_ms": 1073,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

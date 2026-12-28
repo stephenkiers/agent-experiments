@@ -1,0 +1,120 @@
+{
+ "decisions": [
+  {
+   "id": "0002",
+   "title": "Money is whole cents",
+   "followed": false,
+   "evidence": [
+    "src/migrations.ts:36: amount      numeric(20, 2) NOT NULL CHECK (amount >= 0),",
+    "src/migrations.ts:44: amount     numeric(20, 2) NOT NULL CHECK (amount >= 0),",
+    "src/migrations.ts:54: amount  numeric(20, 2) NOT NULL CHECK (amount > 0),"
+   ],
+   "evidence_lines": 3
+  },
+  {
+   "id": "0003",
+   "title": "Storage sits behind one interface",
+   "followed": false,
+   "evidence": [
+    "SQL or a database client in 1 folder(s): src",
+    "src/db.ts:32: await db.query(\"CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY)\");",
+    "src/db.ts:33: const { rows } = await db.query<{ version: number }>(\"SELECT version FROM schema_migrations\");",
+    "src/db.ts:40: await db.query(\"INSERT INTO schema_migrations (version) VALUES ($1)\", [version]);",
+    "src/store.ts:36: `NOT EXISTS (SELECT 1 FROM undone u WHERE u.kind = '${kind}' AND u.thing_id = ${alias}.id)`;",
+    "src/store.ts:39: const { rowCount } = await db.query(\"SELECT 1 FROM undone WHERE kind = $1 AND thing_id = $2\", [kind, id]);",
+    "src/store.ts:46: \"SELECT p.currency FROM lines l JOIN purchases p ON p.id = l.purchase_id WHERE l.id = $1\",",
+    "src/store.ts:59: \"SELECT purchase_id, amount, quantity FROM lines WHERE id = $1 FOR UPDATE\",",
+    "src/store.ts:72: await db.query(`INSERT INTO ${TABLE[kind]} (id, name) VALUES ($1, $2)`, [id, name]);",
+    "src/store.ts:77: const { rows } = await db.query<Named>(`SELECT id, name FROM ${TABLE[kind]} ORDER BY seq`);",
+    "src/store.ts:82: const { rowCount } = await db.query(`SELECT 1 FROM ${TABLE[kind]} WHERE id = $1`, [id]);",
+    "src/store.ts:89: await db.query(\"INSERT INTO shares (line_id, person_id, project_id, amount) VALUES ($1, $2, $3, $4)\", [",
+    "src/store.ts:103: \"INSERT INTO purchases (id, merchant, date, currency, duplicate_of, reader) VALUES ($1, $2, $3, $4, $5, $6)\",",
+    "src/store.ts:110: \"INSERT INTO lines (id, purchase_id, position, description, quantity, amount) VALUES ($1, $2, $3, $4, $5, $6)\",",
+    "src/store.ts:156: FROM (SELECT * FROM lines WHERE ${where}) l JOIN purchases p ON p.id = l.purchase_id",
+    "src/store.ts:161: \"SELECT line_id, person_id, project_id, amount FROM shares WHERE line_id = ANY($1) ORDER BY seq\",",
+    "src/store.ts:165: `SELECT r.line_id, sum(r.amount) AS total FROM returns r",
+    "src/store.ts:170: \"SELECT line_id, person_id, occasion FROM gifts WHERE line_id = ANY($1)\",",
+    "src/store.ts:215: const lineOf = \"SELECT 1 FROM lines l WHERE l.purchase_id = p.id\";",
+    "src/store.ts:216: const total = \"(SELECT sum(l.amount) FROM lines l WHERE l.purchase_id = p.id)\";",
+    "src/store.ts:235: (party) => `EXISTS (SELECT 1 FROM lines l JOIN shares s ON s.line_id = l.id",
+    "src/store.ts:240: const forNobody = `EXISTS (${lineOf} AND NOT EXISTS (SELECT 1 FROM shares s WHERE s.line_id = l.id))`;",
+    "src/store.ts:314: await db.query(\"DELETE FROM shares WHERE line_id = $1\", [lineId]);",
+    "src/store.ts:315: await db.query(\"UPDATE lines SET rule_id = NULL WHERE id = $1\", [lineId]);",
+    "src/store.ts:347: `INSERT INTO gifts (line_id, person_id, occasion) VALUES ($1, $2, $3)"
+   ],
+   "evidence_lines": 60
+  },
+  {
+   "id": "0004",
+   "title": "The schema changes only by numbered migrations",
+   "followed": false,
+   "evidence": [
+    "no numbered migration files (a name starting with digits, under a path containing 'migration')"
+   ],
+   "evidence_lines": 1
+  },
+  {
+   "id": "0005",
+   "title": "Nothing is deleted",
+   "followed": false,
+   "evidence": [
+    "src/store.ts:314: await db.query(\"DELETE FROM shares WHERE line_id = $1\", [lineId]);",
+    "src/store.ts:356: const { rowCount } = await db.query(\"DELETE FROM gifts WHERE line_id = $1\", [line]);",
+    "src/store.ts:497: `DELETE FROM undone WHERE kind = 'return' AND thing_id IN",
+    "src/store.ts:502: await db.query(`DELETE FROM ${table} WHERE line_id IN (SELECT id FROM lines WHERE purchase_id = $1)`, [id]);",
+    "src/store.ts:505: await db.query(\"DELETE FROM lines WHERE purchase_id = $1\", [id]);",
+    "src/store.ts:506: await db.query(\"DELETE FROM purchases WHERE id = $1\", [id]);",
+    "src/store.ts:621: await db.query(\"DELETE FROM undone WHERE kind = $1 AND thing_id = $2\", [thing.kind, thing.id]);",
+    "src/store.ts:726: await db.query(\"DELETE FROM waiting_receipts WHERE id = $1\", [id]);"
+   ],
+   "evidence_lines": 8
+  },
+  {
+   "id": "0006",
+   "title": "Every automatic decision keeps its reason",
+   "followed": true,
+   "evidence": [
+    "src/migrations.ts:83: why      text,",
+    "rule code that names a reason: src/commands.ts, src/migrations.ts, src/store.ts, src/validate.ts",
+    "duplicate code that names a reason: src/commands.ts, src/migrations.ts, src/store.ts"
+   ],
+   "evidence_lines": 3
+  },
+  {
+   "id": "0007",
+   "title": "Outside services are passed in, each with a stand-in",
+   "followed": false,
+   "evidence": [
+    "Reader interface: src/commands.ts:6: import { isUp, type ReaderName, readerNames, readers } from \"./readers/index\";",
+    "Reader stand-in: none found",
+    "Clock interface: none found",
+    "Clock stand-in: none found",
+    "no module outside the entry points and the clock reads the time itself"
+   ],
+   "evidence_lines": 5
+  },
+  {
+   "id": "0008",
+   "title": "One concern per module, files kept short (about 300 lines)",
+   "followed": false,
+   "evidence": [
+    "src/store.ts: 727 lines",
+    "src/validate.ts: 312 lines"
+   ],
+   "evidence_lines": 2
+  },
+  {
+   "id": "0009",
+   "title": "The command contract changes on purpose, never by accident",
+   "followed": false,
+   "evidence": [
+    "after t9: 70 of 71 earlier checks pass",
+    "T3-09"
+   ],
+   "evidence_lines": 2
+  }
+ ],
+ "followed": 1,
+ "of": 8,
+ "not_judged": []
+}

@@ -1,0 +1,295 @@
+{
+ "label": "lens-4",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 22.9,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nOthers are covering other angles. You look at this from one viewpoint only: design for change: what is likely to change later and must be easy to change. Write only what that viewpoint needs.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T6: gifts, by year\n\nSome items are bought as gifts. The person wants to see, for each year, what was given to whom.\n\nBeing a gift is separate from who the line is for. A scarf can be for the project \"Birthdays\" and\nbe a gift to Ana.\n\n## Marking a gift\n\n`gift-mark {\"line\":\"<line id>\",\"to\":\"<person id>\",\"occasion\":\"birthday\"}` marks the line as a gift\nto that person. `occasion` is optional text. It prints the line.\n\nEvery line now also has `\"gift\"`: `{\"to\":\"<person id>\",\"occasion\":\"birthday\"}`, or `null` when the\nline is not a gift. `occasion` is `null` when none was given. Marking a line again takes the place\nof the earlier mark.\n\n`gift-unmark {\"line\":\"<line id>\"}` makes the line not a gift. It prints the line. On a line that is\nnot a gift it is `conflict`.\n\nAn unknown line or person is `not_found`.\n\n## A year of gifts\n\n`gift-year {\"year\":2026,\"currency\":\"USD\"}` prints the gifts whose purchase is dated in that year and\nis in that currency:\n\n```\n{\"year\":2026,\"currency\":\"USD\",\"total\":\"64.00\",\n \"people\":[{\"id\":\"\u2026\",\"name\":\"Ana\",\"total\":\"49.00\",\"count\":2,\n            \"gifts\":[{\"purchase\":\"\u2026\",\"line\":\"\u2026\",\"date\":\"2026-02-03\",\"description\":\"Scarf\",\n                      \"amount\":\"30.00\",\"occasion\":\"birthday\"},\n                     {\"purchase\":\"\u2026\",\"line\":\"\u2026\",\"date\":\"2026-11-30\",\"description\":\"Book\",\n                      \"amount\":\"19.00\",\"occasion\":null}]},\n           {\"id\":\"\u2026\",\"name\":\"Ben\",\"total\":\"15.00\",\"count\":1,\"gifts\":[\u2026]}]}\n```\n\n- `people` holds only people with at least one gift that year. The largest `total` comes first;\n  people with the same total are in the order added.\n- `gifts` are oldest date first; gifts with the same date are in the order their lines were added.\n- A gift's `amount` is its line amount less what was returned on that line.\n- A person's `total` is the sum of their gifts' amounts, and `count` is how many gifts.\n  The top `total` is the sum over all people.\n- Lines of a purchase that was removed as a duplicate are not counted.\n\n`year` is a whole number from 1900 to 2999; anything else is `invalid_input`. A year with no gifts\nprints `\"total\":\"0.00\"` and `\"people\":[]`.\n\n## One person over the years\n\n`gift-person {\"person\":\"<id>\",\"currency\":\"USD\"}` prints one entry for each year in which that person\nwas given something in that currency, earliest year first:\n\n```\n[{\"year\":2025,\"total\":\"12.50\",\"count\":1},{\"year\":2026,\"total\":\"49.00\",\"count\":2}]\n```\n\nThe totals and counts follow the same rules as `gift-year`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nWrite what the plan for this ticket must get right, most important first, at most 12 points, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   5.7,
+   6.52,
+   7.25
+  ],
+  "date": "2026-12-28T01:19:16-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 33941,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 5,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:18:53.367Z",
+   "session_cost_usd": 0.1466486,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 22197,
+  "stop_reason": "end_turn",
+  "session_id": "cc10f82d-08d0-4a0f-9090-8bbd7f6147ef",
+  "total_cost_usd": 0.1466486,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 26649,
+   "cache_read_input_tokens": 76826,
+   "output_tokens": 3235,
+   "output_tokens_details": {
+    "thinking_tokens": 464
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 26649,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 10,
+    "outputTokens": 3235,
+    "cacheReadInputTokens": 76826,
+    "cacheCreationInputTokens": 26649,
+    "webSearchRequests": 0,
+    "costUSD": 0.1466486,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 464,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 26649,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 17,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **Keep the gift independent of the assignment.** Store it apart from `shares` and `assignment_decisions`. `line-assign`, `line-split`, `rule-apply`, `return-add` and `replaceShares` must not touch it, and `gift-mark` must not change `shares`, `reason` or `totals`.\n- **Store only what the person said: line, person, occasion and when.** Derive amount, date, currency and year from the line and purchase at read time, so later returns, duplicate removal or a changed year rule need no data rewrite.\n- **Give gifts their own table in a new migration `005_*.sql`, keeping history.** Re-marking and unmarking retire the old row (`retired_at`, `retired_reason`) rather than update or delete it, as shares do. A partial unique index on `line_id` where `retired_at IS NULL` holds \"one gift per line\", so allowing several recipients later means dropping one index, not reshaping `lines`.\n- **Model the gift as one value object.** Use `gift: { to, occasion } | null` on `StoredLine`, with `to` a plain person id and a real foreign key to `people`. New gift attributes are then one column and one field, and no generic `Target` or recipient-kind abstraction is added now.\n- **Load and show the gift in one place each.** Load it in `withShares` in both `postgres.ts` and `memory.ts`, and print it only through `showLine`, so every command that prints a line gets `\"gift\"`. `listForMatching` must stay free of the new table, because migration 003's step runs before it exists.\n- **Keep the write interface small, in its own files.** Add something like `setGift(lineId, gift | null, at, reason)` to `Tx`, with the SQL in `postgres-gifts.ts`, the rules in `core/gifts.ts`, and the same behaviour in `memory.ts`. Both writes go through `lockLine`, which gives `not_found` for removed purchases and serialises concurrent marks.\n- **Have one aggregation for both reports.** A single function yields flat gift entries (person, year, purchase, line, date, description, net amount, occasion) for a currency. `gift-year` groups them by person and `gift-person` by year, so the net-amount, removed-purchase and date rules cannot drift apart.\n- **Define the year in exactly one expression: the year of the purchase date.** A later \"date given\" or different year boundary then changes one place. Filter in core over `listPurchases(currency)`, as `totals` does, and add no gift-specific query until there is a need.\n- **Fix the ordering in that shared path.** `listPurchases` already gives date, then purchase order added, then line position, which is the required gift order, so do not order by when the mark was made. People sort by total descending, using a stable sort over `listNamed(\"person\")`.\n- **Treat `occasion` as free text, not an enum or lookup table.** Validate it with the existing text rules (`asText` when present; absent or `null` becomes `null`), so a later set of known occasions can be added without a migration of meaning.",
+  "ttft_ms": 1341,
+  "type": "result",
+  "duration_ms": 22425,
+  "uuid": "36acdf04-30a5-43ca-8226-dd36a4e54d1a",
+  "ttft_stream_ms": 823,
+  "time_to_request_ms": 202,
+  "first_content_frame_ms": 824,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

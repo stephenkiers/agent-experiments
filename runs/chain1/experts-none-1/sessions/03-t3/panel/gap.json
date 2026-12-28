@@ -1,0 +1,295 @@
+{
+ "label": "gap",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 41.2,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T3: returns and duplicates\n\n## Returns\n\nThings go back to the shop. A return belongs to one line and gives back part or all of its amount.\n\n`return-add {\"line\":\"<line id>\",\"amount\":\"3.99\",\"date\":\"2026-03-20\"}` prints\n`{\"id\":\"\u2026\",\"line\":\"<line id>\",\"amount\":\"3.99\",\"date\":\"2026-03-20\"}`.\n\n- The amount is more than zero; otherwise `invalid_input`.\n- A line can have several returns. Together they are never more than the line amount. A return\n  that would go over is `conflict`.\n\nEvery line now also has `\"returned\"`: the sum of its returns, `\"0.00\"` when there are none. Every\npurchase now also has `\"returned\"`: the sum over its lines. A purchase's `total` and a line's\n`amount` and `shares` stay as they were.\n\n`totals` counts what is left after returns:\n\n- `total` is the purchases less their returns.\n- A return on a line that is for nobody comes off `unassigned`.\n- A return on a line that has shares comes off those shares, each in proportion to its amount.\n  Round each share's part of the return down to the cent, then hand the cents left over to the\n  shares in order, starting with the first. With one share, the whole return comes off it.\n\n## Duplicates\n\nThe same purchase is sometimes entered twice. A purchase looks like a duplicate when an earlier\npurchase has the same merchant, date, currency and total. Merchants are compared without regard to\ncapital letters or to spaces at either end.\n\nA purchase that looks like a duplicate is still added. Every purchase now also has\n`\"duplicate_of\"`: the id of the earliest purchase it looks like a copy of, or `null`. This goes for\npurchases read from a receipt too.\n\n- `duplicate-list` prints the open cases, in the order added:\n  `[{\"purchase\":\"<id>\",\"duplicate_of\":\"<id>\"}]`.\n- `duplicate-resolve {\"purchase\":\"<id>\",\"keep\":true}` says the purchase is real. Its `duplicate_of`\n  becomes `null` and it leaves the list.\n- `duplicate-resolve {\"purchase\":\"<id>\",\"keep\":false}` says it was a mistake and removes the\n  purchase. A removed purchase is no longer in `purchase-list`, counts in no totals, leaves the\n  list of open cases, and is never what a later purchase looks like a copy of.\n\nBoth print `{\"purchase\":\"<id>\",\"kept\":true}` or `{\"purchase\":\"<id>\",\"kept\":false}`. Resolving a\npurchase that is not an open case is `conflict`. An unknown id is `not_found`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nOther developers have already written the points below for this ticket, each from their own viewpoint. Add the points that are missing from them. Do not repeat theirs.\n\n# The other developers' points\n\nDeveloper 1:\n- **Splitting returns across shares:** `shares`, `amount` and purchase `total` stay gross. Only `returned` and `totals` show returns, and `totals` must take them off `total`, each person or project, and `unassigned`. Split each return separately, in the order added, by the original share amounts (round down, then one leftover cent each from the first share); skip a share with nothing left, so repeated small returns never push a share below zero.\n- **Reassigning after a return:** `line-assign` stays allowed. Returns belong to the line, so `totals` takes them off whatever shares the line has now, or off `unassigned` if it has none.\n- **What counts as a match:** merchant (trimmed and lowercased for comparison only, inner spaces significant, stored text unchanged), date, currency and gross line sum. Returns, line details and assignments play no part.\n- **When the flag is set:** set `duplicate_of` once, when the purchase is added, in the path shared by `purchase-add` and `receipt-read`. \"Earlier\" means order added, not purchase date, and the target is the earliest non-removed match, including one previously kept.\n- **Existing data:** the migration flags matching purchases already stored, by the same rule in order added, as open cases. Otherwise duplicates entered before this ticket would never surface.\n- **Open cases:** until removed, a flagged purchase behaves like any other. It counts in `totals`, appears in `purchase-list`, and accepts returns and assignments. `duplicate-list` is ordered by order added, not by `purchase-list`'s date order.\n- **Removal:** `keep:false` succeeds even if the purchase has returns or assignments, and they stop counting with it. `purchase-get` on it, and `line-assign` or `return-add` on its lines, give `not_found`.\n- **Resolving twice:** `duplicate-resolve` on an already removed or already kept purchase, or one never flagged, is `conflict`; only an id that never named a purchase is `not_found`. A missing or non-boolean `keep` is `invalid_input`.\n- **Return limits:** zero or a badly written amount is `invalid_input`, and exceeding what is left on the line (including any return on a `0.00` line) is `conflict`. Returning exactly the remainder succeeds, even with two returns run at once.\n- **Return date:** any valid calendar date is accepted, including one before the purchase date. It does not affect `totals`, and identical repeated returns are all recorded.\n- **New fields everywhere:** every command that prints a line (including `line-assign`) includes `returned`. Every command that prints a purchase includes `returned` and `duplicate_of` (`null`, not omitted).\n\nDeveloper 2:\n- **Validate `keep` strictly, because `false` destroys data.** It must be a real JSON boolean, so missing, `\"false\"`, `0` or `null` is `invalid_input`, and no truthiness test is used. The check happens in `prepare`, before the database is touched.\n- **Only an open case can be removed.** `duplicate-resolve` locks the purchase row (`FOR UPDATE`) and then checks that `duplicate_of` is not null, else `conflict`. This stops an original, or a purchase already confirmed real, from being deleted, including by two concurrent `keep:true` and `keep:false` calls.\n- **Hard-delete a removed purchase.** In one transaction, delete its returns, shares, lines and then the purchase, so mistaken spending data is not retained and no query can forget to filter it out. Its own returns go with it, its ids afterwards give `not_found` everywhere (including a second resolve), and the shared sequence never reissues them.\n- **Make removal safe against concurrent line writes.** Lock the purchase's line rows `FOR UPDATE` before deleting shares and returns. A concurrent `line-assign` or `return-add` then either finishes first and is deleted too, or waits and gets `not_found`, rather than failing with a foreign-key `internal` error.\n- **Enforce the return cap under concurrency.** `return-add` must lock the line row `FOR UPDATE` (as `assignLine` does), then sum existing returns in a separate statement, then insert. Without this, parallel returns can exceed the line amount and push shares, `unassigned` or `total` negative, which `formatAmount` cannot print correctly.\n- **Serialize duplicate detection.** Every path that adds a purchase (`purchase-add` and `receipt-read`, both through `addPurchase`) takes a transaction advisory lock before assigning the id and looking for an earlier match. Otherwise two simultaneous entries of one purchase both get `duplicate_of: null` and the double count is never flagged.\n- **Do the money arithmetic exactly.** Parse the return with `parseAmount`, reject zero, and compute proportional splits in `BigInt` cents (never floats or `Number`), so that shares plus `unassigned` always equal `total`. Compute the split at read time, so `line-assign` after a return cannot leave stale attributions.\n- **Keep input out of SQL text.** Merchant, amount, date and ids are passed only as query parameters, including the duplicate match (normalise with parameters or in code, never by interpolation). The `line` and `purchase` ids go through `knownForm`/`requireRow` before reaching Postgres.\n- **Don't leak stored data in errors.** `conflict` and `not_found` messages are fixed text, with no merchant names, amounts or other records' ids, and nothing new is logged to stderr beyond what `cli.ts` already writes.\n\nDeveloper 3:\n- **Migration 2 is appended, never an edit of migration 1.** It adds a `returns` table (id from `ids`, line FK, date, bigint cents > 0, index on `line_id`) and on `purchases` a nullable `duplicate_of` plus a `removed` flag. It must work on a database that already holds data.\n- **Backfill `duplicate_of` once, inside that migration.** Go through existing purchases in id order with the same matching function `addPurchase` uses, so duplicates entered before this ticket become open cases. This needs a code step in `migrate.ts`, which now runs only SQL strings.\n- **Removal is a soft delete that every path must honour.** Filter removed purchases from `purchase-list`, `purchase-get`, both total queries in `totals` (`total` and `partyTotals`), duplicate matching and the duplicate list. `purchase-get`, `line-assign`, `return-add` and `duplicate-resolve` treat a removed purchase or its lines as `not_found`.\n- **Concurrent adds of the same purchase must not both get `duplicate_of: null`.** `addPurchase` takes a transaction advisory lock before inserting the purchase row, then searches for the earliest non-removed match by lowest id. This also keeps id order consistent with commit order.\n- **Concurrent returns must not exceed the line amount.** `return-add` locks the line `FOR UPDATE`, then sums existing returns in a separate statement, then inserts. An over-limit return is `conflict` and leaves nothing behind.\n- **Removal can race `return-add`, `line-assign` and a second resolve.** All of them lock the purchase row (purchase first, then line) and check `removed` after the lock. `duplicate-resolve` also re-checks under the lock that the case is still open, so only one of two concurrent resolves succeeds and the other gets `conflict` or `not_found`.\n- **Matching is defined once, in application code.** Narrow candidates by date and currency, then compare total in cents and the merchant after stripping leading and trailing spaces and applying JS `toLowerCase()`. Postgres `lower()` depends on the database locale, so don't use it; the stored merchant stays as entered.\n- **Split each return across shares separately, then add up the results.** Do not split the sum of a line's returns, because rounding would differ. Use bigint `floor(return \u00d7 share / line amount)`, hand leftover cents out in share order, and compute at read time from the current shares, so reassigning a line moves its past returns with it.\n- **No total may go negative, because `formatAmount` cannot print a sign.** Today a line has at most one share, so this holds. With several shares, repeated leftover cents could overdraw the first one, so keep the split in one pure, tested function that states this assumption.\n- **Validate input before touching the database.** A missing or malformed `line`, `amount`, `date`, `purchase` or `keep` (which must be a real boolean), or an amount of `\"0.00\"`, is `invalid_input`. Unknown or badly formed ids go through `knownForm` and give `not_found`, and any return on a `0.00` line is `conflict`.\n- **`returned` must appear in every output that carries a line or purchase.** That includes `line-assign`, `purchase-add` and `receipt-read`, so compute it in `loadLines`. `duplicate-list` is ordered by purchase id, not by date as `purchase-list` is.\n- **Test on a populated pre-ticket database and under parallel processes.** Cover running `migrate` twice (the second run changes nothing, and resolved cases stay resolved), parallel `return-add` on one line, and parallel identical `purchase-add`.\n\nDeveloper 4:\n- **Keep recorded facts separate from derived money.** Add an append-only `returns` table (id from the `ids` sequence, `line_id`, `amount` in cents, `date`) in a new migration. Never change `lines.amount` or `shares.amount`, and derive every `returned` and net figure at read time, so later return edits, deletions or date filters need no repair of stored data.\n- **Apportion returns at read time, never at `return-add`.** `line-assign` can change a line's shares after a return, and the return must follow the new shares. Put the rule in one pure function (return cents and ordered share cents in, per-share cents out), ready for lines split between several shares.\n- **Apply that function to each return separately and add the results,** as the ticket words it, not to the line's summed returns. This choice affects cents once a line has several shares, so pin it with a unit test. Repeated rounding can then push a tiny share below zero, so whichever ticket adds splitting must revisit it, and `formatAmount` cannot print negatives.\n- **Compute `total`, `people`, `projects` and `unassigned` in `totals` from one set of net line and share figures.** Replace the two separate SQL sums in `store.ts` rather than subtracting returns in each, so the next kind of adjustment is added in one place and `unassigned` stays the remainder.\n- **Define \"this purchase exists\" once.** Mark removal on the purchase (e.g. `removed_at`, keeping its rows and ids) and use one shared view or predicate in list, get, totals, duplicate matching, `line-assign` and `return-add`. A removed purchase or its line is `not_found` to all of these, but `duplicate-resolve` on a removed purchase is `conflict`, because it is no longer an open case.\n- **Store `duplicate_of` as a nullable reference set when the purchase is added,** not recomputed on read, so that \"keep\" is simply setting it to `null` and later changes to matching rules do not reopen settled cases. \"Earliest\" means order added (`id`), not purchase date; such a target is never itself an open case, so it cannot be removed today.\n- **Keep the matching rule in one named query used only by `addPurchase`,** which manual entry and receipts already share: same date and currency, same sum of the original line amounts (returns ignored), and `lower(btrim(merchant, ' '))` equal. The rule is the thing most likely to loosen (fuzzy merchant, date window), so do not spread it into indexes, constraints or a stored key.\n- **Have the migration fill `duplicate_of` for purchases already stored,** using the same rule, so old and new data behave alike. They then appear as open cases.\n- **Serialize the checks that read before writing.** `return-add` locks the line row (`FOR UPDATE`) before summing its returns. `addPurchase` takes a transaction advisory lock before looking for a match, and `duplicate-resolve` locks the purchase row.\n- **Add `returned` and `duplicate_of` in the shared loaders (`loadLines`, `loadPurchases`),** so `purchase-add`, `get`, `list`, `receipt-read` and `line-assign` all gain them together and cannot drift apart.\n\nWrite the missing points, most important first, at most 12, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   6.2,
+   6.51,
+   8.52
+  ],
+  "date": "2026-12-28T01:05:26-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 27481,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 4,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:04:46.013Z",
+   "session_cost_usd": 0.14672790000000002,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 40410,
+  "stop_reason": "end_turn",
+  "session_id": "a21854af-f25a-44c2-9c03-0c0903d3ece2",
+  "total_cost_usd": 0.14672790000000002,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 22557,
+   "cache_read_input_tokens": 52739,
+   "output_tokens": 5121,
+   "output_tokens_details": {
+    "thinking_tokens": 3350
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 22557,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 8,
+    "outputTokens": 5121,
+    "cacheReadInputTokens": 52739,
+    "cacheCreationInputTokens": 22557,
+    "webSearchRequests": 0,
+    "costUSD": 0.14672790000000002,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 3350,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 22557,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 12,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **Settle the removal conflict: soft delete, not Developer 2's hard delete.** Keep the rows and mark the purchase removed. A second `duplicate-resolve` on it (either `keep` value) is then `conflict`, because the id is known but no longer an open case, while `purchase-get`, `line-assign` and `return-add` treat it and its lines as `not_found`.\n- **Follow the ticket's split exactly, without Developer 1's \"skip a share with nothing left\" rule.** Use the sum of the line's current share amounts as the denominator and give leftover cents from the first share; lines have at most one share today, so no share can be overdrawn yet, and the ticket that adds splitting must deal with it.\n- **Don't get sums by joining `returns` into the existing line or share queries.** A line with several returns would repeat its rows and inflate `amount`, `total` and party totals, so load returns in their own query and combine them in code (per line, in return id order).\n- **\"Spaces at either end\" means the space character only.** Strip leading and trailing U+0020, then apply JS `toLowerCase()`, with no `trim()` (which also removes tabs and newlines), Unicode normalisation or collapsing of inner spaces.\n- **Keep the backfill frozen inside migration 2.** It should use its own SQL and only the columns that exist at that version, never `loadPurchases` or other store code that later tickets will change, since a released migration must keep working. It may share only the small pure merchant-normalising function, which contradicts reusing `addPurchase`'s whole lookup.\n- **Print `return-add` output from the stored row, not the raw input.** The amount goes through `formatAmount` (so an accepted `\"03.99\"` prints as `\"3.99\"`), the date is read back with `to_char` rather than as a JS `Date`, which can shift with the time zone, and `line` is the id string.",
+  "ttft_ms": 1401,
+  "type": "result",
+  "duration_ms": 40687,
+  "uuid": "896bf970-b286-44cc-91c2-b8065086b150",
+  "ttft_stream_ms": 944,
+  "time_to_request_ms": 233,
+  "first_content_frame_ms": 944,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

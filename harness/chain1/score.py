@@ -139,7 +139,7 @@ def panel_time(all_):
     for ch in all_:
         panels = [r["panel"] for r in ch["rows"].values() if r.get("panel")]
         if panels:
-            rows.append([ch["cell"], len(panels), sum(p.get("calls", 0) for p in panels),
+            rows.append([ch["cell"], len(panels), sum(len(c) if isinstance(c, list) else (c or 0) for c in (p.get("calls", 0) for p in panels)),
                          money(sum(p["cost_usd"] for p in panels)),
                          round(sum(p.get("elapsed_seconds", 0) for p in panels) / 60, 1)])
     return table("Panels (experts stream)", ["chain", "panels", "calls", "$", "minutes"], rows)

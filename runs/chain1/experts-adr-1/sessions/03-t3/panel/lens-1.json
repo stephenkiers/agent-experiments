@@ -1,0 +1,295 @@
+{
+ "label": "lens-1",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 35.5,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nOthers are covering other angles. You look at this from one viewpoint only: the product: what it should do, for whom, and which way each choice should go. Write only what that viewpoint needs.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T3: returns and duplicates\n\n## Returns\n\nThings go back to the shop. A return belongs to one line and gives back part or all of its amount.\n\n`return-add {\"line\":\"<line id>\",\"amount\":\"3.99\",\"date\":\"2026-03-20\"}` prints\n`{\"id\":\"\u2026\",\"line\":\"<line id>\",\"amount\":\"3.99\",\"date\":\"2026-03-20\"}`.\n\n- The amount is more than zero; otherwise `invalid_input`.\n- A line can have several returns. Together they are never more than the line amount. A return\n  that would go over is `conflict`.\n\nEvery line now also has `\"returned\"`: the sum of its returns, `\"0.00\"` when there are none. Every\npurchase now also has `\"returned\"`: the sum over its lines. A purchase's `total` and a line's\n`amount` and `shares` stay as they were.\n\n`totals` counts what is left after returns:\n\n- `total` is the purchases less their returns.\n- A return on a line that is for nobody comes off `unassigned`.\n- A return on a line that has shares comes off those shares, each in proportion to its amount.\n  Round each share's part of the return down to the cent, then hand the cents left over to the\n  shares in order, starting with the first. With one share, the whole return comes off it.\n\n## Duplicates\n\nThe same purchase is sometimes entered twice. A purchase looks like a duplicate when an earlier\npurchase has the same merchant, date, currency and total. Merchants are compared without regard to\ncapital letters or to spaces at either end.\n\nA purchase that looks like a duplicate is still added. Every purchase now also has\n`\"duplicate_of\"`: the id of the earliest purchase it looks like a copy of, or `null`. This goes for\npurchases read from a receipt too.\n\n- `duplicate-list` prints the open cases, in the order added:\n  `[{\"purchase\":\"<id>\",\"duplicate_of\":\"<id>\"}]`.\n- `duplicate-resolve {\"purchase\":\"<id>\",\"keep\":true}` says the purchase is real. Its `duplicate_of`\n  becomes `null` and it leaves the list.\n- `duplicate-resolve {\"purchase\":\"<id>\",\"keep\":false}` says it was a mistake and removes the\n  purchase. A removed purchase is no longer in `purchase-list`, counts in no totals, leaves the\n  list of open cases, and is never what a later purchase looks like a copy of.\n\nBoth print `{\"purchase\":\"<id>\",\"kept\":true}` or `{\"purchase\":\"<id>\",\"kept\":false}`. Resolving a\npurchase that is not an open case is `conflict`. An unknown id is `not_found`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nWrite what the plan for this ticket must get right, most important first, at most 12 points, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   6.2,
+   6.51,
+   8.52
+  ],
+  "date": "2026-12-28T01:05:23-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 19948,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 4,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:04:48.074Z",
+   "session_cost_usd": 0.1032892,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 34723,
+  "stop_reason": "end_turn",
+  "session_id": "ffc29714-2375-48df-854f-961698a88ee1",
+  "total_cost_usd": 0.1032892,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 12730,
+   "cache_read_input_tokens": 38832,
+   "output_tokens": 4847,
+   "output_tokens_details": {
+    "thinking_tokens": 2251
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 12730,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 8,
+    "outputTokens": 4847,
+    "cacheReadInputTokens": 38832,
+    "cacheCreationInputTokens": 12730,
+    "webSearchRequests": 0,
+    "costUSD": 0.1032892,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 2251,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 12730,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 15,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **\"Returns\" never rewrite what was bought.** `amount`, `shares`, `total` and the duplicate comparison stay gross. `returned` is added to every line and purchase everywhere they are printed (`purchase-add`, `-get`, `-list`, `receipt-read`, `line-assign`), and only `totals` is net.\n- **`totals` applies returns to the line's current shares when it is read, and stores no per-target split.** A line reassigned after a return takes its net amount with it. A return on an unassigned line lowers `unassigned`, and `total`, `unassigned`, people and projects must still add up.\n- **Apportion each return separately, in the order added, using the shares' original amounts, with leftover cents going from the first share.** No share may be reduced below zero: a cent a share cannot absorb passes to the next one (for example, shares of 0.01 and 0.01 with two returns of 0.01 must end at 0.00 and 0.00). Today's one-share lines are unaffected, but test the multi-share rule directly.\n- **A removed purchase behaves as gone, but its rows are marked and kept, with when and why (ADR 0005).** `purchase-get`, `line-assign` and `return-add` on it or its lines give `not_found`, and it is left out of lists, totals and duplicate matching. Its returns go with it, and having returns or assignments does not block removal.\n- **`duplicate-resolve` errors:** an id that never existed is `not_found`. Any existing purchase that is not an open case is `conflict`, including one already kept or already removed. `keep` must be a JSON boolean, otherwise `invalid_input`.\n- **The duplicate flag is set once, when the purchase is added.** \"Earlier\" means order added, not purchase date, and it points to the earliest non-removed match, even if other matches were kept as real. Open cases still count in totals, and `duplicate-list` is in order added, not the date order `purchase-list` uses.\n- **Merchant matching trims white space at both ends and ignores case, independent of locale.** Inner spaces, punctuation and accents still count. The stored and printed merchant stays as typed; date, currency and gross total must match exactly.\n- **Purchases already stored before this ticket are flagged by the migration under the same rule.** This way `duplicate_of` means the same for every purchase, and running `migrate` again must not reopen a case someone has resolved.\n- **Keep the reason for each automatic flag and the person's decision (ADR 0006), separately from the current `duplicate_of`.** After `keep:true` the field is `null`, but the record still shows what was flagged, why, and who overruled it.\n- **`return-add` checks in this order:** format first (`invalid_input`, including `\"0.00\"`), then an unknown line (`not_found`), then the over-return (`conflict`). Returning exactly the remaining amount is allowed.\n- **A return's date can be any valid date,** including one before the purchase date; the ticket sets no such rule. `totals` counts every return whatever its date.\n- **The two limits must hold under simultaneous commands.** Two returns at once must not exceed the line amount, and two identical purchases added at once must leave the later one flagged.",
+  "ttft_ms": 1695,
+  "type": "result",
+  "duration_ms": 35164,
+  "uuid": "273e19ba-ac07-4b30-b3da-c08044e1f7e9",
+  "ttft_stream_ms": 1091,
+  "time_to_request_ms": 426,
+  "first_content_frame_ms": 1092,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

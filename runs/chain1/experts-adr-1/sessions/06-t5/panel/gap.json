@@ -1,0 +1,295 @@
+{
+ "label": "gap",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 51.2,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T5: rules, suggested rules, and why each line was assigned\n\nTyping who each item is for gets dull. Rules do it instead, and the engine keeps track of why\nevery line is for whom it is for.\n\n## Rules\n\n`rule-add {\"match\":\"oat milk\",\"person\":\"<id>\"}` (or `\"project\"`) prints\n`{\"id\":\"\u2026\",\"match\":\"oat milk\",\"person\":\"<id>\"}`. `match` has at least one character that is not a\nspace. An unknown person or project is `not_found`.\n\n`rule-list` prints the rules in the order added, in that shape.\n\nA rule fits a line when the line's description contains the rule's `match`. Capital and small\nletters count as the same.\n\nWhen a purchase is added (typed in or read from a receipt), every line that comes with no `for` is\nchecked against the rules. If at least one rule fits, the line becomes wholly for the person or\nproject of the earliest-added rule that fits.\n\n`rule-apply` does the same for every line already stored that is for nobody at that moment. It\nprints `{\"assigned\":<how many lines it assigned>}`.\n\nA rule never touches a line that is already for somebody.\n\n## Why\n\nEvery line now also has `\"reason\"`:\n\n| `reason` | When |\n|---|---|\n| `null` | The line is for nobody. |\n| `{\"by\":\"hand\"}` | A person said so: `for` in `purchase-add`, `line-assign`, or `line-split`. |\n| `{\"by\":\"rule\",\"rule\":\"<rule id>\"}` | That rule assigned it. |\n\nWhat a person says by hand always takes the place of what a rule did, and the reason follows.\n`line-assign` with neither `person` nor `project` makes the line for nobody, with reason `null`;\na later `rule-apply` may assign it again.\n\n## Suggested rules\n\n`rule-suggest` looks at what people did by hand and prints rules worth adding:\n\n```\n[{\"match\":\"oat milk\",\"person\":\"<id>\",\"count\":3}]\n```\n\nTake every line that is, by hand, wholly for one person or one project (one share; split lines do\nnot count). Group these lines by description, in small letters and without spaces at either end.\nA group is suggested when all of these hold:\n\n- it has 3 lines or more;\n- all its lines are for the same person, or all for the same project;\n- no rule that exists fits that description.\n\n`match` is the group's description in small letters. `count` is the number of lines in the group.\nThe largest count comes first; groups with the same count are in A to Z order of `match`. With\nnothing to suggest it prints `[]`.\n\nA suggestion changes nothing. To take it up, the person runs `rule-add`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nOther developers have already written the points below for this ticket, each from their own viewpoint. Add the points that are missing from them. Do not repeat theirs.\n\n# The other developers' points\n\nDeveloper 1:\n- **A hand action on a rule-assigned line must flip the reason to `{\"by\":\"hand\"}`, even when it names the same person or project.** Today `isAlready` (`src/core/assign.ts:11`) compares only the target, so this would silently do nothing. It must treat a rule decision as different, and `line-assign` with no target must give no shares and `reason: null`, leaving the line open to a later `rule-apply`.\n- **`reason` describes what is in force now, and appears on every line any command prints.** It is `null` whenever there are no shares, and `{\"by\":\"rule\",\"rule\":id}` or `{\"by\":\"hand\"}` otherwise. Lines assigned before this ticket report `hand`, and lines a person unassigned report `null`.\n- **Rules act at only two moments: on lines added without `for` (typed or from a receipt), and on `rule-apply`.** `rule-add` changes no stored line, and no rule ever changes a line that has any share, including a split or an earlier rule's assignment. The earliest-added fitting rule wins, and `purchase-add` output already shows the result.\n- **`rule-apply` covers every visible stored line with no shares, including hand-unassigned ones, and skips removed purchases.** Lines in open duplicate cases are included. A rule assignment places the line's existing returns on the new share, just as a hand assignment does, and `assigned` counts only lines changed by this run, so an immediate second run prints 0.\n- **Matching is a literal, case-insensitive substring test on the description only.** There is no trimming, word boundary or pattern syntax, so \"oat\" fits \"Goat cheese\". Use the same folding as search (`src/core/search.ts:23`) for rules, suggestion grouping and the \"a rule already fits\" check, so they cannot disagree.\n- **`rule-add` stores and echoes `match` exactly as typed, with exactly one of `person` or `project`.** Both or neither, a blank `match`, or one failing the existing text limits (`asText`) is `invalid_input`; an unknown target is `not_found`. A repeated `match` is accepted as a new rule that never wins over the earlier one, and no edit or remove command is added.\n- **`rule-suggest` counts only lines whose current assignment is by hand and has exactly one share.** This includes `for` at add time and a one-part `line-split`, since \"one share\" is the test and \"split lines\" means lines shared between several. Rule-assigned, unassigned and multi-share lines are left out entirely, so they neither count nor block a group, and removed purchases are ignored.\n- **A group is suggested only if it has 3 or more such lines, all with the identical target (same kind and id).** One dissenting line suppresses the group; there is no majority rule. Groups span all purchases and currencies.\n- **The group key is the description trimmed at both ends and lowercased, with inner spacing kept.** The key is what `match` prints and what existing rules are tested against, whatever target those rules have.\n- **Suggestions are ordered by `count` descending, then by `match` in plain code-point order, not by locale.** Each carries only the matching `person` or `project` field, the result is `[]` when empty, and nothing is stored.\n- **A rule assignment is a real assignment everywhere else.** It is one whole-line share for the full amount, visible to search filters and `unassigned` like a hand one. The rule's id is stored with the decision in the line's history, so it stays explainable after a person overrides it.\n\nDeveloper 2:\n- **A hand choice must take authority over a rule's, even when the target is the same.** `isAlready` in `src/core/assign.ts` compares only kind and target, so `line-assign` to the person a rule chose would return early and leave `reason` as `rule`. The repeat check must also require that the last decision was made by a person, and otherwise record a new hand decision.\n- **`rule-apply` must never overwrite a concurrent hand choice.** Inside its write transaction, it must lock each candidate with `lockLine`, then check again that the line has no shares before assigning. An unlocked list of unassigned lines is only a candidate list; lock lines in one stable order so two runs can't deadlock or assign or count a line twice.\n- **Removed purchases must be invisible to both new bulk readers.** `rule-apply` must not change or count their lines, and `rule-suggest` must not build suggestions from them, so data a person removed as a mistake doesn't come back through descriptions or counts.\n- **Who decided must be stored truthfully, and only the engine sets it.** Add a new migration that stores the rule id (foreign key to rules) on the decision, with a check that a rule id is present exactly when `decided_by` is the rule kind. Existing rows stay `person`, and `replaceShares`, `addDecision` and the `\"person\"` types must take the decider instead of hard-coding it.\n- **`reason` must come only from stored state.** It is `null` when the line has no shares, and otherwise follows the latest decision. Any `reason`, `rule` or `by` in input is ignored (on `line-split`, `by` is only the split method), and every command that shows a line must return the same `reason`.\n- **Receipt text is untrusted and may only be matched against.** `addReceipt` must keep picking only description, quantity and amount, with rules applied in the shared `addPurchase` path, so receipt content can't name a person, project or rule.\n- **`match` and descriptions are data, never patterns.** Do the \"contains\" test in the core with `String.includes` and the same case folding as search (ADR 0015), with no `RegExp`, `LIKE` or SQL built from strings. A `match` such as `%`, `_` or `.*` must fit only those literal characters.\n- **Validate `rule-add` as strictly as other input.** `match` goes through `asText` (non-blank, at most 1000 characters, no NUL or lone surrogate) and is kept as given. Exactly one of `person` or `project` is required (neither or both is `invalid_input`), and it is checked with `requireTarget` (unknown or unstorable id is `not_found`).\n- **Errors must not echo stored or input text.** Messages for the new commands stay fixed strings, and unexpected failures keep the existing `internal_error` path (ADR 0012), so descriptions, matches and the connection string don't reach stderr.\n- **Only the intended commands may change assignments.** `rule-add` must not apply itself to stored lines, and `rule-list` and `rule-suggest` run in read-only transactions. A broad rule such as `\"a\"` then affects stored lines only when someone runs `rule-apply`, though it does affect every later purchase.\n- **Keep the audit trail for rule assignments.** A rule assignment goes through the same share and decision records as a hand one, so a later override retires the rule's share rather than deleting it (ADRs 0005 and 0006). Rules are never edited or removed in place, so a stored rule id always explains the same `match` and target.\n\nDeveloper 3:\n- **Migration 003 would break.** Its code step `flagExisting` calls `listPurchases` before migration 004 has run, so if line reading now selects `rule_id` or queries `rules`, `migrate` fails on an empty or older database. Make `migrate.ts` run code steps after all pending SQL files (same transaction), and test upgrading a database that holds data at 002 as well as a fresh one.\n- **Schema goes in a new `004` file only.** It adds `rules` (identity `seq` for \"order added\", exactly one of person or project) and a nullable `assignment_decisions.rule_id`, with a check that it is set exactly when `decided_by = 'rule'`. No backfill is needed: `reason` is `null` when a line has no shares, otherwise it comes from the latest decision (highest `seq`), and every existing decision is by a person.\n- **`rule-apply` must not overwrite a concurrent hand assignment.** In one write transaction, take each candidate through `lockLine`, re-check that it has no shares after the lock, and count only lines actually assigned. Lock in one fixed order (purchase date and `seq`, then line position) so two concurrent runs cannot deadlock or double-count.\n- **Rule assignment must use the normal write path.** `replaceShares` hardcodes `\"person\"` and needs to take who decided and the rule id, so that `rule-apply` on a line with earlier returns places them on the new share. Lines of removed purchases are skipped and not counted.\n- **A hand choice that repeats a rule's choice must still be recorded.** `isAlready` in `assign.ts` compares only kind and target, so `line-assign` to the rule's own target would leave `reason` as `rule`. It must record a `person` decision, after which `reason` is `hand` and the line counts for suggestions.\n- **Purchase-add applies rules inside its own transaction.** Read the rules once, not once per line, because this runs under the global duplicate-matching lock with up to 1000 lines; receipts are covered through `addPurchase`. A `rule-add` racing with a `purchase-add` may miss that purchase, which is acceptable since `rule-apply` picks it up, so add no new lock.\n- **Matching is done in the core, with one shared function.** Use the same case folding as `search.ts` (including the sigma handling) and substring `includes`, not SQL `LIKE`, where `%` and `_` in a `match` would act as wildcards. Validate `match` with `asText` and store it as typed, without trimming.\n- **Line reading stays batched.** Fetch the latest decision for all line ids in one query in `withShares`, not one per line, since list and search read every line. The memory store must produce the same `reason`.\n- **Suggestions read one consistent snapshot and give the same output every run.** Use `store.read`, leave out removed purchases, and count only lines with exactly one share whose latest decision is by a person (a one-part split counts). Group by `description.trim().toLowerCase()`, test existing rules against that key, and break ties by plain string comparison, not `localeCompare`, whose result depends on the machine's locale.\n- **Test the failure and timing cases against Postgres.** Cover `rule-apply` racing `line-assign` and another `rule-apply`, `rule-apply` on a line with returns, and `rule-apply` run twice (the second prints `{\"assigned\":0}`).\n\nDeveloper 4:\n- **A hand choice must replace a rule's reason even when the target is the same.** `isAlready` in `src/core/assign.ts:11` compares only the target, so `line-assign` to the rule's own target would write nothing and keep `by: \"rule\"`. Count it as a repeat only if the last decision was also made by a person, so the hand choice is recorded and that line then counts for `rule-suggest`.\n- **Model who decided as one extensible union, since more automatic deciders are likely.** Use `{by:\"person\"} | {by:\"rule\", ruleId}` in `store.ts`, with a new numbered migration adding `rule_id` (a foreign key to `rules`, with a CHECK tying it to `decided_by='rule'`). Translate `person` to `hand` in one place.\n- **Derive `reason` from the latest decision; do not store it a second time on the line or share.** It is `null` whenever there are no shares, and otherwise comes from that decision, so existing rows read as `hand` without a backfill. Put it on `StoredLine`, loaded in bulk by both stores, and print it only in `showLine`.\n- **Keep one write path for shares.** `replaceShares` (`src/core/replace.ts`) should take the decider instead of hard-coding `\"person\"`. A single \"apply rules to this locked, unassigned line\" function should use it for both `purchase-add` and `rule-apply`, so returns are placed again in both.\n- **Hook rules into `addPurchase`, not into the CLI or the receipt path.** Typed and receipt purchases then behave the same, and so will any later source of purchases.\n- **Keep matching and priority in one pure function in a new `src/core/rules.ts`: given a line and the rules in order added, return the winning rule or none.** Adding the line, `rule-apply` and `rule-suggest`'s \"no rule fits\" test must all call it, so that new match kinds (merchant, amount) or reordering change one place.\n- **Share the case folding with search.** Move `fold` from `src/core/search.ts:23` to a small text module and use it on both sides of the \"contains\" test. The suggestion's group key and printed `match` stay `description.trim().toLowerCase()`, as the ticket says.\n- **A line is eligible for a rule only if it has no shares, whatever its history.** A line a person unassigned by hand is eligible again. This contradicts the stated purpose of the \"nobody\" record in ADR 0011, so update that ADR in this ticket (ADR 0010 makes the records the current truth).\n- **Decide `rule-suggest` in the core over the purchases the store lists, as search does (ADR 0013), rather than in SQL.** Its criteria are the part most likely to change, so make it a pure function with the threshold of 3 as a named constant. It counts lines with exactly one share and reason `hand` (including a one-part split), across all currencies, and orders ties by plain string comparison, not locale.\n- **Treat rules as fixed records that decisions point to by id.** Give them their own table with a `seq` for order added and person/project columns like `shares`. A later remove or edit can then retire a row (ADR 0005) without breaking old reasons; do not build either now.\n- **`rule-apply` must stay correct alongside other writers.** In one write unit, lock each candidate line in a stable order, re-check that it has no shares after locking, and skip removed purchases. Count only the lines actually assigned.\n\nWrite the missing points, most important first, at most 12, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   4.54,
+   6.39,
+   7.49
+  ],
+  "date": "2026-12-28T01:15:10-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 47080,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 6,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:14:19.339Z",
+   "session_cost_usd": 0.24665240000000002,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 50394,
+  "stop_reason": "end_turn",
+  "session_id": "2f0eb0be-84f1-4b0e-8376-1651b6ed5ffb",
+  "total_cost_usd": 0.24665240000000002,
+  "usage": {
+   "input_tokens": 12,
+   "cache_creation_input_tokens": 42156,
+   "cache_read_input_tokens": 146544,
+   "output_tokens": 6335,
+   "output_tokens_details": {
+    "thinking_tokens": 2737
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 42156,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 12,
+    "outputTokens": 6335,
+    "cacheReadInputTokens": 146544,
+    "cacheCreationInputTokens": 42156,
+    "webSearchRequests": 0,
+    "costUSD": 0.24665240000000002,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 2737,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 42156,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 25,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "I've finished reading the code, and here are the points the others missed.\n\n- **`rule-apply` should lock only lines a rule fits.** Read the rules once inside its write transaction, filter the unshared lines from `listPurchases` with the shared matcher, then `lockLine` and re-check only those. Locking every unassigned line would cost several queries each and block hand edits on lines that could never be assigned.\n- **`purchase-add` should not run each new line through `replaceShares`.** That function re-reads the line and places returns, which a new line cannot have, and up to 1000 lines would do this under the global matching lock. Extend the existing loop in `addPurchase` to choose either the `for` target (person) or the winning rule, then call `addShare` and `addDecision` once, leaving `replaceShares` to `rule-apply` and hand edits.\n- **The existing exact-output tests need `reason` added.** `test/cli.test.ts:65` compares whole line objects, so add only the new field there and leave every other expectation as it is (ADR 0009). Also test that a line assigned before this ticket reports `{\"by\":\"hand\"}` after upgrading.\n- **`rule-list` and `rule-add` must omit the unused target field.** Print `{\"id\",\"match\",\"person\"}` or `{\"id\",\"match\",\"project\"}`, never the other key as `null`, and build both outputs with one function.\n- **A suggested `match` must fit every line in its group.** Keep the printed key as `description.trim().toLowerCase()` and don't write the sigma-folded form into it. Fold only when testing matches, and group by the folded key so that two sigma spellings can't become two suggestions that one rule would cover. Print the unfolded key of the group's earliest line.\n- **Zero-amount and fully returned lines are still eligible for rules.** If they have no shares, a fitting rule assigns them a whole share (possibly `0.00`) and `rule-apply` counts them; they also count towards suggestions when assigned by hand.\n- **Put the new code in its own modules.** `src/storage/postgres.ts` is already near the 300-line guide (ADR 0008), so rule queries go in `postgres-rules.ts`, following `postgres-returns.ts`. The `rule-*` commands live in `src/core/rules.ts` and are registered in `src/cli/commands.ts`.",
+  "ttft_ms": 1871,
+  "type": "result",
+  "duration_ms": 50710,
+  "uuid": "375bdf51-1c39-45cc-84bb-d570dd344f27",
+  "ttft_stream_ms": 1650,
+  "time_to_request_ms": 219,
+  "first_content_frame_ms": 1650,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

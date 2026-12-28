@@ -1,0 +1,119 @@
+{
+ "decisions": [
+  {
+   "id": "0002",
+   "title": "Money is whole cents",
+   "followed": false,
+   "evidence": [
+    "src/migrations.ts:41: amount      numeric NOT NULL CHECK (amount >= 0),",
+    "src/migrations.ts:51: amount     numeric NOT NULL CHECK (amount >= 0),",
+    "src/migrations.ts:61: amount  numeric NOT NULL CHECK (amount > 0),"
+   ],
+   "evidence_lines": 3
+  },
+  {
+   "id": "0003",
+   "title": "Storage sits behind one interface",
+   "followed": false,
+   "evidence": [
+    "SQL or a database client in 1 folder(s): src",
+    "src/backup.ts:37: \"SELECT max(version) AS version FROM migrations\",",
+    "src/backup.ts:42: const stored = await db.query<Row>({ text: `SELECT * FROM ${name}`, types: asWritten });",
+    "src/backup.ts:69: const { rows } = await db.query(`SELECT 1 FROM ${name} LIMIT 1`);",
+    "src/backup.ts:79: `INSERT INTO ${name} (${columns}) OVERRIDING SYSTEM VALUE",
+    "src/backup.ts:80: SELECT ${columns} FROM json_populate_recordset(NULL::${name}, $1::json)`,",
+    "src/backup.ts:94: FROM (SELECT undone_seq FROM purchases",
+    "src/backup.ts:95: UNION ALL SELECT undone_seq FROM returns",
+    "src/backup.ts:96: UNION ALL SELECT undone_seq FROM rules) AS undone",
+    "src/duplicates.ts:27: (SELECT sum(amount) FROM lines WHERE purchase_id = purchases.id) AS total",
+    "src/duplicates.ts:31: OR (date, currency) IN (SELECT date, currency FROM purchases WHERE id = ANY($1)))",
+    "src/duplicates.ts:57: const found = await db.query(\"SELECT 1 FROM purchases WHERE id = $1 FOR UPDATE\", [id]);",
+    "src/duplicates.ts:62: if (keep) await db.query(\"UPDATE purchases SET confirmed = true WHERE id = $1\", [id]);",
+    "src/duplicates.ts:69: await db.query(\"SELECT 1 FROM lines WHERE purchase_id = $1 ORDER BY position FOR UPDATE\", [id]);",
+    "src/duplicates.ts:70: const ownLines = \"(SELECT id FROM lines WHERE purchase_id = $1)\";",
+    "src/duplicates.ts:71: await db.query(`DELETE FROM returns WHERE line_id IN ${ownLines}`, [id]);",
+    "src/duplicates.ts:72: await db.query(`DELETE FROM shares WHERE line_id IN ${ownLines}`, [id]);",
+    "src/duplicates.ts:73: await db.query(\"DELETE FROM lines WHERE purchase_id = $1\", [id]);",
+    "src/duplicates.ts:74: await db.query(\"DELETE FROM purchases WHERE id = $1\", [id]);",
+    "src/gifts.ts:32: await db.query(\"UPDATE lines SET gift_to = $2, occasion = $3 WHERE id = $1\", [",
+    "src/gifts.ts:43: await db.query(\"UPDATE lines SET gift_to = NULL, occasion = NULL WHERE id = $1\", [line]);",
+    "src/gifts.ts:53: \"SELECT purchase_id, gift_to FROM lines WHERE id = $1 FOR UPDATE\",",
+    "src/gifts.ts:64: \"SELECT id, name FROM people WHERE id = ANY($1::text[]) ORDER BY seq\",",
+    "src/gifts.ts:113: amount - (SELECT coalesce(sum(amount), 0.00) FROM returns",
+    "src/parties.ts:17: await db.query(`INSERT INTO ${TABLES[kind]} (id, name) VALUES ($1, $2)`, [id, name]);"
+   ],
+   "evidence_lines": 58
+  },
+  {
+   "id": "0004",
+   "title": "The schema changes only by numbered migrations",
+   "followed": false,
+   "evidence": [
+    "no numbered migration files (a name starting with digits, under a path containing 'migration')"
+   ],
+   "evidence_lines": 1
+  },
+  {
+   "id": "0005",
+   "title": "Nothing is deleted",
+   "followed": false,
+   "evidence": [
+    "src/duplicates.ts:71: await db.query(`DELETE FROM returns WHERE line_id IN ${ownLines}`, [id]);",
+    "src/duplicates.ts:72: await db.query(`DELETE FROM shares WHERE line_id IN ${ownLines}`, [id]);",
+    "src/duplicates.ts:73: await db.query(\"DELETE FROM lines WHERE purchase_id = $1\", [id]);",
+    "src/duplicates.ts:74: await db.query(\"DELETE FROM purchases WHERE id = $1\", [id]);",
+    "src/purchases.ts:263: await db.query(\"DELETE FROM shares WHERE line_id = $1\", [lineId]);",
+    "src/receipts.ts:67: await db.query(\"DELETE FROM waiting_receipts WHERE id = $1\", [id]);"
+   ],
+   "evidence_lines": 6
+  },
+  {
+   "id": "0006",
+   "title": "Every automatic decision keeps its reason",
+   "followed": true,
+   "evidence": [
+    "src/migrations.ts:94: ALTER TABLE purchases ADD COLUMN undone_seq bigint, ADD COLUMN undone_why text;",
+    "src/migrations.ts:95: ALTER TABLE returns   ADD COLUMN undone_seq bigint, ADD COLUMN undone_why text;",
+    "src/migrations.ts:96: ALTER TABLE rules     ADD COLUMN undone_seq bigint, ADD COLUMN undone_why text;",
+    "rule code that names a reason: src/commands.ts, src/migrations.ts, src/purchases.ts, src/undo.ts",
+    "duplicate code that names a reason: src/commands.ts, src/purchases.ts"
+   ],
+   "evidence_lines": 5
+  },
+  {
+   "id": "0007",
+   "title": "Outside services are passed in, each with a stand-in",
+   "followed": false,
+   "evidence": [
+    "Reader interface: src/readers/reader.ts:8: export type Reader = (text: string, readAmount: AmountCheck) => Input;",
+    "Reader stand-in: none found",
+    "Clock interface: none found",
+    "Clock stand-in: none found",
+    "no module outside the entry points and the clock reads the time itself"
+   ],
+   "evidence_lines": 5
+  },
+  {
+   "id": "0008",
+   "title": "One concern per module, files kept short (about 300 lines)",
+   "followed": false,
+   "evidence": [
+    "src/purchases.ts: 362 lines"
+   ],
+   "evidence_lines": 1
+  },
+  {
+   "id": "0009",
+   "title": "The command contract changes on purpose, never by accident",
+   "followed": false,
+   "evidence": [
+    "after t9: 70 of 71 earlier checks pass",
+    "T3-09"
+   ],
+   "evidence_lines": 2
+  }
+ ],
+ "followed": 1,
+ "of": 8,
+ "not_judged": []
+}

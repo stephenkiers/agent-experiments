@@ -1,0 +1,3 @@
+- **Developer 2, "Audit trail" (0006):** One `assignment_decisions` row per part with no migration does not store which parts got a leftover cent or why. 0006 requires both, so follow the new migration and stored reason that Developers 1 and 3 describe.
+- **Developer 4, decision union and `decision_parts` (0006):** The proposed shape keeps `by`, targets and values but nothing about the leftover cents placed or why. Add that, as Developers 1 and 3 do.
+- **The ticket changes 0011:** A line can now have several shares, so overwrite 0011 (per 0010) to drop "Today a line has none or one" and say what now keeps a line's shares correct under the line lock. Developer 1 already notes this update.

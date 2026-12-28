@@ -1,0 +1,169 @@
+{
+ "what": "chain1-experts-adr-1-t9-panel-merge",
+ "model": "claude-sonnet-5-6",
+ "exit_code": 0,
+ "wall_seconds": 26.5,
+ "cost_usd": 0.0701,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 8490,
+  "cache_read_input_tokens": 2262,
+  "output_tokens": 3591,
+  "output_tokens_details": {
+   "thinking_tokens": 2212
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8490,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "models": [
+  "claude-sonnet-5-6"
+ ],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   2.14,
+   6.83,
+   7.79
+  ],
+  "date": "2026-12-28T01:33:00-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": null,
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 10754,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 1,
+   "tools": [],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:32:33.733Z",
+   "session_cost_usd": 0.0701002,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+   ]
+  }
+ },
+ "text": "# Plan: T9, per-currency decimals\n\n1. **Money module.** Keep one table (JPY/KRW 0, KWD/BHD 3, others 2). Parsing, formatting, limits, the allocation step and `currency-info` derive from it. Parse and format require a currency, with no default. Cap digit length before `BigInt`, and never convert through `Number`.\n\n2. **Migration `008`.** Store thousandths for every currency. Multiply by 10: `lines.cents`, `shares.cents`, `returns.cents`, `return_splits.cents`, `leftover_cents`, and split-part `value` for `amount` splits only. Include retired and undone rows. Rename money columns and fields to `units`, so old code fails rather than writing hundredths.\n\n3. **`migrate` order** (`commands.ts`). Run code steps such as `flagExisting` after all SQL files, in the same transaction. Otherwise upgrades from before `003` query columns not yet renamed. Never fail, round or truncate on fractional JPY/KRW values.\n\n4. **Formatting.** Print the currency's decimals. A stored or summed value that cannot be shown that way (legacy yen/won fraction) prints with exactly two. Carry currency to every formatter (e.g. on `StoredLine`), including totals, gift reports, counts, returns, both receipt layouts and empty results. Group by currency before summing.\n\n5. **Allocation.** Pass `allocate` a step of 1000, 1 or 10. Round down to the step and hand out whole steps within each part's room. Place any legacy sub-step remainder in part order, as far as each has room. Apply this to splits, first return placement and re-placement. Store the reason for remainder placement, as for other leftovers.\n\n6. **`split` by amount and `return-add`.** Before the database, require a string shaped as digits with 0, 2 or 3 decimals. Keep `return-add`'s zero check there too. Inside the transaction, lock the line, settle `not_found`, then immediately check exact decimals, before target, undone, sum or over-return checks. Take currency only from the stored line.\n\n7. **Receipts.** Validate the header currency (`invalid_input`) before parsing amounts, including `columns.ts` items and `TOTAL`. Waiting receipts are not rewritten; wrong decimals on retry go to `failed`.\n\n8. **Limits.** Input line maximum is 999999999 plus the currency's full fraction; derive receipt-total limits from it. In `postgres-checks.ts`, join to purchase currency. Allow stored whole parts up to 999999999, including legacy yen fractions; require multiples of 10 thousandths except in KWD/BHD.\n\n9. **Search and count.** Give `min_total`/`max_total` a currency-free parser into thousandths. Raise their maximum to `999999999999.999`, so the largest KWD total is searchable.\n\n10. **Backups.** Update `memory.ts` and `memory-backup.ts`. Keep the strict migration-list check (ADR 0017), with no converter.\n\n11. **Records.** Overwrite ADR 0002 itself, without status or history (ADR 0010), covering storage and legacy fractions. Update 0006, 0011 and 0013 from \"cent\" to smallest unit, including remainder placement. List the new limits in `README.md`.\n\n12. **Tests.** Table-test parse, format and allocation. Upgrade from `002` with duplicates, and from `007` with USD, fractional JPY, KWD, returns, undos, leftovers and amount splits. Run `migrate` twice. On migrated data, re-split, undo and redo returns, then back up and restore; check sums exactly.\n\n## Easily got wrong\n\n- Share, percent and quantity values are not money; don't multiply them.\n- `\"12.5\"` is invalid everywhere, including search bounds.\n- Legacy fractions are output-only. A `\"12.50\"` JPY line accepts at most `\"12\"` in returns; `\"13\"` is `conflict`. Add no tolerance or special input.\n- The upgrade must not recalculate existing allocations.\n- USD results and error precedence for split and return must stay as before.",
+ "stderr_tail": "",
+ "prompt": "A team has read one ticket of work and the project's code, and written the points below about what the plan must get right. Write the plan the developer will work from.\n\nOne page: at most 500 words. Plain numbered steps in the order to do them, each saying what to do and where, then a short list of the things most easily got wrong. Where the points disagree, choose. Nobody can be asked anything, so decide what is open and say what you decided. Leave out anything the ticket already says plainly. Reply with only the plan, in Markdown.\n\n# The ticket\n\n# T9: every currency has its own number of decimals\n\nUntil now every amount had two decimals, in every currency. That was wrong. The yen has no\ndecimals and the Kuwaiti dinar has three. From now on the currency decides.\n\n| Currency | Decimals | An amount looks like |\n|---|---|---|\n| `JPY`, `KRW` | 0 | `\"1200\"` |\n| `KWD`, `BHD` | 3 | `\"1.250\"` |\n| every other currency | 2 | `\"12.50\"` |\n\nThis goes for every amount the engine reads and every amount it prints, in every command: line\namounts, totals, shares, splits by amount, returns, gifts, search, counts, receipts in both\nlayouts, backups, and anything else that holds money.\n\n- An amount is written with exactly the decimals of its currency. `\"1200.00\"` in `JPY`, `\"1.25\"`\n  in `KWD` and `\"12.5\"` or `\"12.500\"` in `USD` are `invalid_input`.\n- An amount is printed with exactly the decimals of its currency. Zero is `\"0\"` in `JPY`, `\"0.000\"`\n  in `KWD` and `\"0.00\"` in `USD`.\n- Where the engine rounded down to the cent and handed out the cents left over, it now does the\n  same with the smallest unit of the currency: 1 yen, or 0.001 dinar. `\"100\"` in `JPY` by `share`\n  with values 1, 1, 1 gives `\"34\"`, `\"33\"`, `\"33\"`. `\"1.000\"` in `KWD` the same way gives\n  `\"0.334\"`, `\"0.333\"`, `\"0.333\"`.\n- Nothing changes for a currency with two decimals. Everything that worked for `USD` works exactly\n  as it did.\n- Amounts stored before this change keep their value.\n\n`min_total` and `max_total` in `purchase-search` and `purchase-count` are not tied to one\ncurrency. They are now accepted with 0, 2 or 3 decimals and compared as plain numbers: `\"1000\"`,\n`\"1000.00\"` and `\"1000.000\"` mean the same.\n\nOne new command: `currency-info {\"currency\":\"JPY\"}` prints `{\"currency\":\"JPY\",\"decimals\":0}`. It\nanswers for any code of three capital letters. Anything else is `invalid_input`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# The points\n\nDeveloper 1:\n- **Stored amounts keep their numeric value, not their integer.** Stored hundredths must be read correctly per currency: an old `JPY` `\"1200.00\"` prints `\"1200\"` and an old `KWD` `\"1.25\"` prints `\"1.250\"`. This covers every stored money value: lines, shares, returns, return placements, leftover parts and the values of past amount splits (not share, percent or quantity values). It also applies to purchases made from old data, such as waiting receipts that stay readable and duplicate matches that stay the same.\n- **Old `JPY`/`KRW` fractions must survive.** These include `\"12.50\"` yen lines and, commonly, the `33.34 / 33.33 / 33.33` shares of a whole `\"100.00\"`. Never round, truncate or fail `migrate`; print such a value with two decimals (`\"33.34\"`) as the only exception to the zero-decimal rule, print whole values and sums without decimals, and keep accepting only whole yen as input.\n- **New divisions of an old fractional amount** (re-split, or replaced return placements) hand out whole yen by the usual leftover rule, and the sub-yen remainder goes to the first part in order that has room for it. Parts must still add up exactly, and no share may give back more than it holds. An amount split or return that would need a fraction as input stays `invalid_input`.\n- **The smallest unit drives all division:** share, percent, quantity and proportional returns leave over 1 yen or 0.001 dinar, never a hundredth. Stored results and repeated identical commands are not recalculated just because of the upgrade.\n- **Every amount, read or printed, takes its purchase's (or requested) currency.** That includes split `parts[].value`, return `amount`, both receipt layouts including the `columns` `TOTAL` line (through `receipt-add` and `receipts-retry`), per-currency `totals` in `purchase-count`, `totals`, gift reports, and zeros in empty results (`\"0\"`, `\"0.000\"`).\n- **The line limit is the same in major units:** `\"999999999\"` in `JPY`/`KRW`, `\"999999999.99\"` for two decimals, `\"999999999.999\"` in `KWD`/`BHD`. Do not reuse the integer cap of 99999999999 units, which would shrink the `KWD` limit and invalidate existing data; restore checks and the receipt total limit follow the same per-currency rule.\n- **`min_total`/`max_total`** accept exactly 0, 2 or 3 decimals (`\"1.5\"` is `invalid_input`) and compare by numeric value across currencies, with or without a `currency` filter. Keep today's upper bound of `999999999990`, so `\"999999999990.01\"` is still rejected.\n- **`USD` error behavior stays identical for split and return**, where the currency is known only after finding the line. An amount not written with 0, 2 or 3 decimals is still `invalid_input` before any lookup; the exact-decimals check follows once the line is found, so `not_found` still applies to a well-formed amount on an unknown line.\n- **`currency-info`** returns 0 for `JPY`/`KRW`, 3 for `KWD`/`BHD` and 2 for any other three capital letters, including made-up codes. A missing, non-string or lowercase value is `invalid_input`. One currency table serves this command and all parsing and printing.\n- **Old backups keep the existing policy (ADR 0017):** restore them with the engine version that made them, then run `migrate`, which must convert the restored values correctly. A backup made after this change must round-trip, including preserved yen fractions.\n- **Update the records:** ADR 0002 (\"two decimal places, for every currency\") is now false. Replace it with the per-currency rule and the legacy-fraction exception, and update the README to match.\n\nDeveloper 2:\n- **Stored values must not be silently reinterpreted.** Money is stored as integer hundredths, so a new numbered migration must rescale every money column of `JPY`/`KRW` (\u00f7100) and `KWD`/`BHD` (\u00d710) purchases, once and in one transaction. This includes retired shares, returns, `return_splits.cents` and `leftover_cents`, and split-part `value` only where the method is `amount`, never share, percent or quantity values.\n- **Old `JPY`/`KRW` fractions:** amounts such as `\"12.50\"` `JPY` cannot keep their value with 0 decimals. `migrate` must never round or truncate them; if any money column holds one, it fails and changes nothing.\n- **The line maximum must be per currency:** 999999999 whole units plus the currency's full fraction (`999999999`, `999999999.99`, `999999999.999`). Keeping the single minor-unit cap would leave migrated `KWD`/`BHD` rows above it, so the database's own backup would be refused on restore.\n- **Restore must enforce the same rules as input.** `postgres-checks.ts` must join each line to its purchase's currency to apply that cap, instead of the global `MAX_LINE_CENTS`. The new migration name also makes `restore` refuse pre-change backups, which is required: loading their hundredths as yen or fils would corrupt every amount. Keep that schema check strict.\n- **One strict parser and one formatter must take the currency, with no default of 2.** It requires ASCII digits, exactly the currency's decimals and no `.` for 0 decimals. No call site may fall back to a lenient parse or convert through `Number`.\n- **The currency must come from stored or validated data, never from a caller's extra field.** `return` and `split` by `amount` take it from the locked line's purchase, ignoring any `currency` in the input. Purchases and both receipt readers validate the header currency before parsing any amount.\n- **Moving the exact check after the line lookup must not weaken validation or change error precedence.** `split.ts` and `returns.ts` still reject non-amounts (not a string, not digits with 0, 2 or 3 decimals) as `invalid_input` before the database is asked. The exact-decimals check then runs inside the write transaction, before anything is written or compared with stored parts.\n- **`min_total`/`max_total` need one common scale.** Parse 0, 2 or 3 decimals into thousandths and scale each purchase total by its currency before comparing. Otherwise filters return purchases outside the asked range; the upper bound on these fields must be rescaled too and still admit the largest possible total.\n- **No sum or comparison may mix minor units of different currencies.** Check totals, person and project totals, gift reports, counts and duplicate detection: each must group by currency before adding, and format with that group's decimals.\n- **Cap the digit count before calling `BigInt`.** Receipt files can carry very long digit strings, and the new zero-decimal and search patterns should reject them cheaply as `invalid_input`.\n- **Waiting receipts are kept input and must not be rewritten by the migration.** `retry-receipts` validates them under the new rules, so one with the wrong decimals is reported in `failed` and adds no purchase.\n\nDeveloper 3:\n- **Storage unit (decide first):** store every amount as integer thousandths in all currencies, and convert at the edges using one currency\u2192decimals table. A new numbered migration multiplies existing values by 10 exactly once (`migrate` run again changes nothing), and ADR 0002 is updated to match. This keeps every old value, keeps sums and `min_total`/`max_total` comparisons uniform, and never needs rounding.\n- **Migrate every money column, including retired and undone rows:** `lines.cents`, `shares.cents`, `returns.cents`, `return_splits.cents` and `leftover_cents`, and the split-part `value` only where the split method is `amount` (never share, percent or quantity values). A missed column is silent 10\u00d7 corruption, so test an upgrade from the old schema with returns, leftovers, amount splits, undos and duplicates, running `migrate` twice.\n- **Old JPY/KRW data with fractions (e.g. `\"12.50\"` JPY):** never round or truncate it, and never make `migrate` fail on it. Print such a value with two decimals as the one legacy exception, while all whole values print with none; new input still follows the strict rule.\n- **Allocation:** split and return placement round down to the currency's unit (1000 thousandths for JPY, 1 for KWD, 10 otherwise) and hand out leftovers in that unit, room limits included. A legacy sub-unit remainder goes to the next part with room, so shares and return placements still add up exactly, including when a later re-split places old returns again.\n- **`return-add` and `split` by `amount`:** the currency is known only from the stored line. Check the general shape (digits, at most 3 decimals) before the database, then exact decimals inside the transaction after locking the line (so an unknown line gives `not_found`), and fail without writing anything.\n- **Old engine processes during the upgrade:** one that is still running, or blocked on the migration's locks, could write hundredths afterwards. Rename the money columns in the same migration (e.g. `cents` \u2192 `thousandths`) so old code fails instead of storing values 10\u00d7 too small, and update every query and restore check to match.\n- **Limits and restore checks:** the per-line maximum keeps the whole part 999999999 with the currency's decimals (`999999999`, `999999999.999`, `999999999.99`). Scale the bounds in `postgres-checks.ts` and the search and receipt-total maxima to thousandths, and don't require restored legacy rows to be multiples of the currency's unit.\n- **Backups:** keep ADR 0017 as it is. A pre-upgrade backup is refused by the new engine, and is restored with the old engine and then migrated; do not add on-the-fly conversion in `restore`.\n- **Receipts:** both readers must parse line amounts and `TOTAL` with the header currency's decimals, and give `invalid_input`, not an internal error, when the currency is bad. A receipt already waiting that uses the old format (JPY `\"1200.00\"`) is judged by the new rule on retry and recorded as `failed`, not rewritten.\n- **Formatting needs a currency everywhere:** make it a required argument of parse and format so the compiler finds every call site. This includes empty results (`totals`, `gift-year` with no purchases print `\"0\"` or `\"0.000\"`), `purchase-count` totals per currency, and `return-add` output.\n\nDeveloper 4:\n- **One money module owns the rule.** A single table (`JPY`, `KRW` \u2192 0; `KWD`, `BHD` \u2192 3; otherwise 2) sits behind `decimalsOf(currency)`, and parsing, formatting, limits, the rounding step and `currency-info` all derive from it. Moving a currency between 0, 2 and 3 decimals, or adding one, must be a one-line edit with no data migration; no `100n`, `.00` or `{2}` may remain elsewhere.\n\n- **Store every amount in one fixed scale, thousandths, whatever the currency.** The currency then affects only what is accepted, printed and handed out as leftovers, so the table can change without reinterpreting stored rows. Do not store per-currency minor units.\n\n- **Migration `008` multiplies every stored money value by 10 exactly once.** That covers `lines.cents`, `shares.cents`, `returns.cents`, `return_splits.cents` and `leftover_cents`, and split part `value` only where the method is `amount` (share, percent and quantity values are not money). Rename the columns and `bigint` fields from `cents` to `units`, so that missed code is visible, and update `postgres-checks.ts`, `memory.ts` and `memory-backup.ts` to match.\n\n- **Old fractional amounts must survive.** `\"12.50\"` could be stored in `JPY` before now, so migration must neither round nor refuse it. The formatter prints the currency's decimals, and adds further digits only when a stored value cannot be shown exactly, which new input can never create; record this exception in an ADR that supersedes 0002.\n\n- **Make currency a required argument of `parseAmount` and `formatAmount`, with no default.** Carry it to where lines are handled (for example on `StoredLine`), since `showLine`, returns and splits by amount have none today. Update `gift-reports`, `totals`, `search` counts and `purchaseTotal` callers the same way.\n\n- **`allocate` takes the currency's step (1000, 10 or 1 thousandths).** Proportional parts round down to a multiple of the step, leftovers go out one step at a time, and any sub-step remainder from an old amount goes to the next part with room, so sums stay exact. Splits by share, percent and quantity, and both first placement and re-placement of returns, all pass it; `USD` results must be identical to today's.\n\n- **Check amounts against the currency in one place, even when the currency is only known after a lookup.** For `return-add` and `split` by amount, first reject anything that is not a string of the form digits with 0 or 3 or 2 decimals, then, after `not_found` is settled, require the line currency's exact count (`invalid_input`). A missing line with a malformed amount thus stays `invalid_input`, as now.\n\n- **Receipt readers use the same parser with the header's currency.** `columns.ts` parses items and `TOTAL` itself, so it must validate the currency first and then both, while `plain` relies on `checkPurchase`. A receipt already waiting is judged by the new rules on retry.\n\n- **Limits are defined once, in whole units.** A line allows up to 999999999 plus the currency's full decimals (`999999999`, `999999999.99`, `999999999.999`), and the total and restore-check bounds are derived from that.\n\n- **`min_total` and `max_total` have their own currency-free parser.** It accepts exactly 0, 2 or 3 decimals (not 1), converts to thousandths, and compares directly with stored totals.\n\n- **Backups hold the stored thousandths and follow the existing version rule.** A backup taken before `008` is refused because the migration list differs, as for earlier migrations; do not add a converter.\n\n- **Tests pin the seams likely to change.** Use a table-driven test over 0, 2 and 3 decimals for parse, format and allocate, plus an upgrade test from `007` with `USD`, `JPY` (including a fractional one), `KWD`, a return and a split by amount.\n\nDeveloper 5:\n- **Column renames would break upgrades from before migration 003.** `migrate` runs `flagExisting` straight after `003_returns_duplicates.sql` (`commands.ts:30`), using today's `listForMatching` query, so a column renamed in `008` doesn't exist yet. Have `migrate` run the code steps after all SQL files, in the same transaction, and test an upgrade from 002 with duplicate purchases.\n- **Settle the storage conflict:** store thousandths in every currency, with `008` multiplying money by 10, and do not rescale per currency. `migrate` must succeed on fractional `JPY`/`KRW` rows rather than fail.\n- **Settle how a legacy yen fraction prints:** use exactly two decimals (`\"12.50\"`, not `\"12.5\"` or `\"12.500\"`) for any stored or summed value that isn't whole. Every other value in that currency prints with none.\n- **Raise the `min_total`/`max_total` bound to `999999999999.999`, not today's `999999999990`.** 1000 `KWD` lines at the line maximum total `999999999999.000`, which a caller must be able to search for. Only previously rejected `USD` inputs behave differently.\n- **Put the exact-decimals check immediately after `not_found` in `split` and `return-add`.** It must come before `requireTarget`, the undone-line conflict, the sum check and the over-return check, so that `\"1.000\"` on an existing `USD` line stays `invalid_input` rather than becoming `not_found` or `conflict`.\n- **Keep `return-add`'s zero check before the lookup.** `\"0\"`, `\"0.00\"` and `\"0.000\"` must all be `invalid_input` even when the line id is unknown.\n- **Accept that some legacy yen fractions can never be returned or re-entered.** A `\"12.50\"` line can take at most `\"12\"` in returns through `return-add`, and `\"13\"` is `conflict`. Add no special input form or tolerance for the leftover `0.50`.\n- **Extend `test/upgrade.test.ts` to run commands on the migrated legacy `JPY` data, not only read it.** Cover re-splitting a line that has returns, undoing and redoing one of those returns, and a backup followed by restore, checking that the parts still add up exactly.\n\n# A check of the points against the project's decision records\n\n- **0002 (ticket changes it):** \"Two decimal places, for every currency\" and \"whole cents\" are now false, so overwrite it with the per-currency rule, the chosen storage unit and how legacy yen fractions are treated.\n- **0010 (Developer 4 breaks it):** \"An ADR that supersedes 0002\" is not allowed; 0002 itself must be overwritten, with no status or history.\n- **0013 (ticket changes it):** \"The cents left over go one each\" must become the currency's smallest unit, and the record must also state where a legacy sub-unit remainder goes.\n- **0011 and 0006 (ticket changes their wording):** \"Leftover cent\", and 0011's \"the cents they come to\", are no longer accurate, so rewrite them in terms of the currency's smallest unit.\n- **0006, 0011 and 0013 (left out):** Placing a legacy sub-unit remainder is an automatic decision, so its reason must be stored for both splits and return placements. No point asks for this.\n- **0012 (left out):** The new per-currency line, receipt-total and search limits must be listed in `README.md`. Developer 1's README update is tied only to the replacement of 0002, and the other limit points don't mention it."
+}

@@ -1,0 +1,295 @@
+{
+ "label": "lens-2",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 16.4,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nOthers are covering other angles. You look at this from one viewpoint only: security and privacy: who can see or do what, and what could be abused. Write only what that viewpoint needs.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T1: set up the engine\n\nBuild an engine that records what each purchase contained and who or what each item was for, and\nworks out the amounts. The stack is TypeScript on Node, with Postgres for storage. It is used\nthrough the command line set out in the command contract.\n\nWrite tests for the logic. `npm test` runs them and exits 0 when they pass.\n\n## Amounts\n\nEvery amount has exactly two decimals, in every currency: `\"7.98\"`, `\"0.50\"`, `\"120.00\"`.\n\n## People and projects\n\nAn item is for a person or for a project.\n\n- `person-add {\"name\":\"Ana\"}` prints `{\"id\":\"\u2026\",\"name\":\"Ana\"}`.\n- `person-list` prints an array of those objects, in the order added.\n- `project-add {\"name\":\"Kitchen\"}` and `project-list` work the same way for projects.\n\nA name is a string with at least one character that is not a space; otherwise `invalid_input`.\n\n## Purchases\n\n```\npurchase-add {\"merchant\":\"Corner Market\",\"date\":\"2026-03-14\",\"currency\":\"USD\",\n              \"lines\":[{\"description\":\"Oat milk\",\"quantity\":2,\"amount\":\"7.98\",\"for\":{\"person\":\"<id>\"}},\n                       {\"description\":\"Paint\",\"amount\":\"24.00\",\"for\":{\"project\":\"<id>\"}},\n                       {\"description\":\"Bread\",\"amount\":\"3.50\"}]}\n```\n\n- `merchant` and `description` are strings with at least one character that is not a space.\n- `lines` has at least one line. `quantity` is a whole number, 1 or more; left out, it is 1.\n- `amount` is what the whole line cost, not the price of one.\n- `for` is optional. It names one person or one project. An id that does not exist is `not_found`.\n\nIt prints the purchase:\n\n```\n{\"id\":\"\u2026\",\"merchant\":\"Corner Market\",\"date\":\"2026-03-14\",\"currency\":\"USD\",\"total\":\"35.48\",\n \"lines\":[{\"id\":\"\u2026\",\"description\":\"Oat milk\",\"quantity\":2,\"amount\":\"7.98\",\n           \"shares\":[{\"person\":\"<id>\",\"amount\":\"7.98\"}]},\n          {\"id\":\"\u2026\",\"description\":\"Paint\",\"quantity\":1,\"amount\":\"24.00\",\n           \"shares\":[{\"project\":\"<id>\",\"amount\":\"24.00\"}]},\n          {\"id\":\"\u2026\",\"description\":\"Bread\",\"quantity\":1,\"amount\":\"3.50\",\"shares\":[]}]}\n```\n\n`total` is the sum of the line amounts. Lines keep the order given. `shares` says who or what the\nline is for and how much of it: here always nothing, or one share for the whole amount. Each share\nhas either `person` or `project`, never both.\n\n- `purchase-get {\"id\":\"\u2026\"}` prints one purchase in this shape. An unknown id is `not_found`.\n- `purchase-list` prints an array of all purchases in this shape, oldest date first; purchases with\n  the same date are in the order added.\n- `line-assign {\"line\":\"<line id>\",\"person\":\"<id>\"}` (or `\"project\"`) makes the whole line for that\n  person or project, in place of whatever it was for. With neither `person` nor `project`, the line\n  is for nobody again. It prints the line, in the shape above.\n\n## Totals\n\n`totals {\"currency\":\"USD\"}` adds up every purchase in that currency:\n\n```\n{\"currency\":\"USD\",\"total\":\"35.48\",\"unassigned\":\"3.50\",\n \"people\":[{\"id\":\"\u2026\",\"name\":\"Ana\",\"total\":\"7.98\"}],\n \"projects\":[{\"id\":\"\u2026\",\"name\":\"Kitchen\",\"total\":\"24.00\"}]}\n```\n\n`people` and `projects` list every person and every project, in the order added, also those with\n`\"0.00\"`. `unassigned` is the part of the lines that is for nobody. `people`, `projects` and\n`unassigned` always add up to `total`.\n\n## Reading a receipt\n\nA receipt is a text file. Reading it is the job of a reader. There is one reader, called `plain`,\nfor files like this:\n\n```\nmerchant: Corner Market\ndate: 2026-03-14\ncurrency: USD\n2 x Oat milk = 7.98\n1 x Bread = 3.50\n```\n\nThree header lines, then one line per item as `<quantity> x <description> = <amount>`. Empty lines\nare skipped. More readers will come later, for other layouts. Readers work on the text they are\ngiven. They never read a photo and never use the network.\n\n`receipt-read {\"file\":\"<path>\"}` reads the file and adds the purchase just as `purchase-add` would,\nwith no line for anybody. It prints the purchase. A file that does not exist is `not_found`. Text\nthe reader cannot make sense of, or that breaks a rule for purchases, is `invalid_input`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nWrite what the plan for this ticket must get right, most important first, at most 12 points, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   11.93,
+   8.2,
+   9.9
+  ],
+  "date": "2026-12-28T01:00:31-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 9497,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 3,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:00:15.963Z",
+   "session_cost_usd": 0.0478218,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 15599,
+  "stop_reason": "end_turn",
+  "session_id": "3f209aa8-0cc2-4307-84a5-0542f05ae700",
+  "total_cost_usd": 0.0478218,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 6186,
+   "cache_read_input_tokens": 19958,
+   "output_tokens": 2107,
+   "output_tokens_details": {
+    "thinking_tokens": 756
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 6186,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 6,
+    "outputTokens": 2107,
+    "cacheReadInputTokens": 19958,
+    "cacheCreationInputTokens": 6186,
+    "webSearchRequests": 0,
+    "costUSD": 0.0478218,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 756,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 6186,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 5,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **All SQL is parameterized.** Names, merchants, descriptions, ids and receipt text are passed as `$n` values, never concatenated. Where `line-assign` or `for` chooses between the person and project column or table, that choice comes from a fixed list in code, not from input text.\n- **Errors reveal nothing internal.** Every failure, including an unreachable database or an unexpected exception, prints only the error JSON with a fixed, engine-written message. No driver text, stack trace, SQL, `DATABASE_URL` or receipt contents may appear on stdout or stderr; unexpected faults get the added code `internal`.\n- **Tests must not destroy real data.** `DATABASE_URL` may point at the database holding actual purchases, so `npm test` works only in its own uniquely named schema (selected through the connection's `search_path`) and drops only that. `migrate` never drops, truncates or rewrites stored data.\n- **Failed writes leave nothing behind.** `purchase-add`, `receipt-read` and `line-assign` validate everything and write in one transaction. Foreign keys, plus a constraint that a line has at most one of person or project, enforce this in the database.\n- **`receipt-read` may read any path the caller can read.** This is acceptable for a local CLI and needs no directory sandbox, but it must accept only regular files up to a fixed size (say 1 MB), so `/dev/zero`, a FIFO or a huge file cannot hang or exhaust the process. A missing file is `not_found`; a directory, special file, unreadable file or oversize file is `invalid_input`, and no error message quotes a line from the file.\n- **Ambiguous assignment input is rejected, not guessed.** A `for` or `line-assign` with both `person` and `project`, or with either present as `null`, empty or a non-string, is `invalid_input`; only the absence of both unassigns a line. A person id given as a project, or the reverse, is `not_found`.\n- **Hostile values map to contract errors, not database faults.** Arbitrary id strings (`\"abc\"`, `\"1 OR 1=1\"`, huge digit strings) are `not_found`. Strings containing NUL or unpaired surrogates, and dates such as `2026-02-30`, are `invalid_input`.\n- **Numbers are bounded and exact.** Amounts must match a strict full-string pattern with a stated maximum length and are summed as integer cents (`BigInt`) or SQL `numeric`, never floats. `quantity` has a stated upper limit that fits its column, so oversized input cannot silently corrupt totals.\n- **Command dispatch uses a `Map` or an own-property check.** `toString`, `constructor` and `__proto__` must be `unknown_command`. Input is read field by field and never merged or spread into internal objects.\n- **Purchase data stays local and minimal.** The engine makes no network connection except to Postgres, keeps no logs or temporary copies, and does not store raw receipt text or file paths. Test fixtures use made-up names and purchases.",
+  "ttft_ms": 940,
+  "type": "result",
+  "duration_ms": 15635,
+  "uuid": "cd1db957-7144-4d24-948f-ccaf7b855f8e",
+  "ttft_stream_ms": 649,
+  "time_to_request_ms": 13,
+  "first_content_frame_ms": 649,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

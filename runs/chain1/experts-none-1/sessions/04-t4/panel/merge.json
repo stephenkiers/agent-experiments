@@ -1,0 +1,169 @@
+{
+ "what": "chain1-experts-none-1-t4-panel-merge",
+ "model": "claude-sonnet-5-6",
+ "exit_code": 0,
+ "wall_seconds": 12.0,
+ "cost_usd": 0.047,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 7676,
+  "cache_read_input_tokens": 2262,
+  "output_tokens": 1611,
+  "output_tokens_details": {
+   "thinking_tokens": 298
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 7676,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "models": [
+  "claude-sonnet-5-6"
+ ],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   5.71,
+   6.4,
+   8.47
+  ],
+  "date": "2026-12-28T01:05:28-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": null,
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 9940,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 1,
+   "tools": [],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:05:16.581Z",
+   "session_cost_usd": 0.047044199999999994,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+   ]
+  }
+ },
+ "text": "## Plan\n\n**Decided:** filter in JavaScript over the existing `loadPurchases` result, not in SQL. This means no `WHERE` builder, SQL paging, database aggregation, collation or migration. Loading every purchase on each call is acceptable.\n\n1. **Parse in `src/validate.ts`.** Write one filter parser for both commands. Only `purchase-search` also parses `offset` and `limit`; `purchase-count` ignores them, even if malformed.\n   - A field is absent only if `undefined`. `null` or a wrong type is `invalid_input`.\n   - `text`: any well-formed string except `\"\"`. Reject NUL and lone surrogates (`!isWellFormed()`). Don't trim.\n   - `from`/`to`: `check.date`. `currency`: `check.currency`. `min_total`/`max_total`: `parseAmount`, unchanged.\n   - `unassigned`: boolean only.\n   - `person`/`project`: must be strings here; existence is checked in step 2.\n   - `offset`/`limit`: JSON numbers passing `Number.isInteger`, at least 0 and 1 respectively. `1e300` is valid; `1e400` (`Infinity`) is not.\n\n2. **Add `searchPurchases` and `countPurchases` in `src/store.ts`,** over one shared internal find function.\n   - First check each given `person`/`project` with `requireRow`/`knownForm` and its own `PARTIES` entry, even if nothing else could match.\n   - Then filter `loadPurchases` output with one predicate, ANDing all filters. Keep its order and return matching purchases whole.\n   - `text`, `person`, `project` and `unassigned` are tested independently, so different lines may satisfy them.\n   - Compare text with `fold(field).includes(fold(text))`, separately for merchant and each description. `fold` is `s.toLowerCase().replaceAll(\"\u03c2\", \"\u03c3\")`. Do no other normalization.\n   - A line is \"for nobody\" when it has no share rows at all.\n   - Total bounds use the whole purchase's total, in `bigint` cents, regardless of currency.\n\n3. **Search:** apply `slice` for `offset`, then `limit`, after all filtering.\n\n4. **Count:** sum the found purchases' line cents per currency as `bigint`, format with `formatAmount`, and sort currencies A to Z.\n\n5. **Register both commands in `src/commands.ts`** as `readOnly: true`, for one consistent snapshot. All format validation happens in `prepare`, so `invalid_input` beats `not_found`. Error messages are fixed and don't echo input.\n\n6. **Test** at the end of `test/commands.test.ts` or in a separate schema, since existing tests share state. Cover:\n   - search/count agreement for each filter and a combination\n   - several matching lines, and mixed assigned/unassigned lines\n   - literal `%`, `_`, `\\`; `\u00c9`/`\u00e9`; Greek sigma; `\" \"` versus `\"\"`\n   - unknown, malformed and wrong-kind ids; `null`; `\"false\"`\n   - `invalid_input` over `not_found`\n   - paging across same-date purchases; huge `offset`\n   - empty count; count with malformed `limit`\n   - bare `purchase-search` equals `purchase-list`\n\n7. Run `npm test` and `npx tsc --noEmit`.\n\n## Easy to get wrong\n\n- Don't use `check.text` (rejects whitespace) or `check.target` (rejects `person` with `project`).\n- `unassigned: false` and `offset: 0` are real values, so never test by truthiness.\n- A `0.00` line with a share is still assigned.\n- Reversed ranges, unused currencies and past-the-end offsets give empty results, not errors.\n- A currency summing to zero still appears as `\"0.00\"`.\n- Sums may exceed the 12-digit input limit and must still print.\n- `count` counts purchases, not lines.",
+ "stderr_tail": "",
+ "prompt": "A team has read one ticket of work and the project's code, and written the points below about what the plan must get right. Write the plan the developer will work from.\n\nOne page: at most 500 words. Plain numbered steps in the order to do them, each saying what to do and where, then a short list of the things most easily got wrong. Where the points disagree, choose. Nobody can be asked anything, so decide what is open and say what you decided. Leave out anything the ticket already says plainly. Reply with only the plan, in Markdown.\n\n# The ticket\n\n# T4: search and filters\n\n`purchase-search` finds purchases. It prints an array of purchases, in the same shape and the same\norder as `purchase-list`.\n\n```\npurchase-search {\"text\":\"milk\",\"from\":\"2026-03-01\",\"to\":\"2026-03-31\",\"person\":\"<id>\"}\n```\n\nEvery field is optional. A purchase is found when it passes every filter that is given. With no\nfilter, every purchase is found.\n\n| Field | A purchase passes when |\n|---|---|\n| `text` | its merchant, or the description of at least one of its lines, contains the text. Capital and small letters count as the same. The text is taken as plain characters: `%` means a percent sign and `_` an underscore. |\n| `from` | its date is that date or later. |\n| `to` | its date is that date or earlier. |\n| `person` | at least one of its lines has a share for that person. An unknown id is `not_found`. |\n| `project` | at least one of its lines has a share for that project. An unknown id is `not_found`. |\n| `unassigned` | `true`: at least one of its lines is for nobody. `false`: none of its lines is for nobody. |\n| `min_total` | its total is that amount or more. |\n| `max_total` | its total is that amount or less. |\n| `currency` | it is in that currency. |\n\nA date or an amount that is not written the way the contract says is `invalid_input`. So is a\n`text` that is empty.\n\n## Part of the result\n\nTwo more optional fields cut the result down after the filters:\n\n- `offset`: a whole number, 0 or more. Skip that many purchases from the start.\n- `limit`: a whole number, 1 or more. Print at most that many.\n\nWith both, skip first, then cut. `{\"offset\":1,\"limit\":2}` prints the second and third purchase\nfound.\n\n## Counting\n\n`purchase-count` takes the same filters (not `offset` or `limit`) and prints how many purchases\npass and the sum of their `total`, per currency, with the currencies in A to Z order:\n\n```\n{\"count\":3,\"totals\":[{\"currency\":\"EUR\",\"total\":\"12.00\"},{\"currency\":\"USD\",\"total\":\"47.48\"}]}\n```\n\nWith nothing found it prints `{\"count\":0,\"totals\":[]}`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# The points\n\nDeveloper 1:\n- **Filters combine with AND, and each is tested against the whole purchase separately.** `person`, `project`, `text` and `unassigned` may each be satisfied by a different line. So `person` with `project`, or `person` with `unassigned: true`, is valid; do not reuse `check.target`, which rejects giving both a person and a project.\n- **A match returns the whole purchase.** It has all its lines and shares and its full `total`, appears once however many lines match, and keeps `purchase-list` order (date, then order added). `min_total`, `max_total` and the count sums use that full total, never only the matching lines.\n- **`text` is a literal, case-insensitive substring of the merchant or of any one line description.** `%`, `_` and `\\` have no special meaning, the text is not trimmed or split into words, and a match cannot span two fields. Case folding must also work for non-ASCII letters (`\u00c9`/`\u00e9`) whatever the database locale is.\n- **Only `\"\"` is an empty `text`.** A text of spaces is a valid search, so do not use `check.text`, which rejects it. A NUL character or a lone surrogate is `invalid_input`.\n- **\"For nobody\" means a line with neither a person share nor a project share.** `unassigned: true` needs at least one such line, and `false` needs none. Omitting it applies no filter, and `false` must not be treated as omitted; non-booleans such as `\"true\"` are `invalid_input`.\n- **Total bounds are inclusive and ignore currency unless `currency` is also given.** `{\"min_total\":\"10.00\"}` compares the number in every currency, with no conversion. Amounts use the existing two-decimal `parseAmount` format and are compared exactly as integer cents.\n- **Contradictory or unused values are not errors.** `from` later than `to`, `min_total` above `max_total`, a well-formed currency nothing uses, or an `offset` past the end gives `[]`, or `{\"count\":0,\"totals\":[]}` from `purchase-count`.\n- **All input format checks come before any id lookup, so `invalid_input` wins over `not_found`.** An unknown `person` or `project` is `not_found` even if other filters would leave nothing. This includes an empty or malformed id string and an id of the other kind; a non-string or `null` value in any known field is `invalid_input`.\n- **`offset` and `limit` apply after all filtering, to purchases rather than joined lines.** `offset` is an integer of at least 0 and `limit` an integer of at least 1, both JSON numbers. Very large whole numbers must behave normally (empty result or no cut), not cause a database error.\n- **`purchase-count` counts exactly what `purchase-search` finds with the same filters, so both must share one filter implementation.** It ignores `offset` and `limit` entirely, even malformed ones, like any unknown field.\n- **`totals` has one entry per currency among the found purchases, A to Z.** A currency whose purchases sum to zero still appears, as `\"0.00\"`, and sums are exact (bigint, not floating point).\n- **Both commands are read-only and see one snapshot, and `purchase-list` output stays unchanged.** `purchase-search {}` or with no argument equals `purchase-list`.\n\nDeveloper 2:\n- **Fail closed on every filter.** A field counts as absent only when it is `undefined`. `null`, the wrong type or a bad value (`\"unassigned\":\"false\"`, `\"person\":null`, `\"person\":5`) is `invalid_input`, never silently dropped, because a dropped filter returns or counts every purchase.\n- **Keep input out of the SQL text.** Every filter value, including `offset` and `limit` if they go to SQL, is a bound `$n` parameter. Only fixed fragments are concatenated, and table and column names come only from `PARTIES` in `src/store.ts`.\n- **Match `text` literally.** Use something like `strpos(lower(col), lower($n)) > 0` rather than `LIKE`/`ILIKE` or a regex, so `%`, `_` and `\\` cannot act as patterns. Test all three.\n- **Reject `text` Postgres cannot hold as given.** `\"\"`, a NUL character or a lone surrogate (`!isWellFormed()`) is `invalid_input`; otherwise it becomes an `internal` error or is silently altered to U+FFFD and can match the wrong rows. Whitespace-only text is accepted as a literal search, so do not reuse `check.text` unchanged, since it rejects it.\n- **Check `person` and `project` ids before querying with them.** Each goes through `requireRow`/`knownForm` against its own table, so `\"abc\"`, an oversized number or a project id passed as `person` is `not_found`, not `internal` or an empty result. Both given together is valid here and both apply, so do not reuse `check.target`, which rejects the pair.\n- **An empty match must load nothing.** If `loadPurchases` is extended to take a list of ids, `[]` must give `[]`, and only `undefined` (or no filter at all) may mean every purchase.\n- **Bound the numbers.** `offset` and `limit` must be JSON integers (\u22650 and \u22651), and huge ones such as `1e300` must not reach Postgres as bigint parameters and fail as `internal`; slicing in JavaScript or capping at `Number.MAX_SAFE_INTEGER` both work. `min_total` and `max_total` go through `parseAmount` and are compared as integer cents.\n- **Both commands are `readOnly: true`.** This gives one consistent snapshot in a read-only transaction, so a search or count can never change data.\n- **No access control is needed in this ticket.** The engine has no users, and anyone with `DATABASE_URL` already sees everything through `purchase-list`, so `person` is a filter and not a permission boundary. A matched purchase is printed whole, including other people's lines and shares, as the ticket's \"same shape\" requires.\n- **Do not leak input or connection details.** New errors use fixed messages that do not echo the search text or ids. Unexpected failures keep going through the generic handler in `src/cli.ts`, with no added logging of queries or parameters.\n\nDeveloper 3:\n- **One filter path for both commands.** `purchase-search` and `purchase-count` must share one parser and one filter function, so the two can never disagree. Both must be registered `readOnly: true`, so their several queries (existence checks, purchases, lines, shares) see one snapshot while `line-assign` or `purchase-add` runs alongside.\n- **Filter in JavaScript over the existing `loadPurchases` result (`src/store.ts`), then `slice` for offset and limit.** This keeps the `date, id` order and output shape, cuts only after every filter, and copes with huge values such as `offset: 1e300`. Loading everything on each call is accepted at this scale, and no migration is needed.\n- **Match text as `field.toLowerCase().includes(text.toLowerCase())`** on the merchant and each description separately. Don't use `ILIKE` or SQL `lower()`: `%`, `_` and `\\` then need no escaping, and non-ASCII case matching doesn't depend on the database's locale.\n- **Don't validate `text` with `check.text`.** It rejects whitespace-only strings, but the ticket rejects only the empty string, so `\" \"` is a valid search. Still reject non-strings, and as a decision also reject NUL and unpaired surrogates, as `invalid_input`.\n- **Don't parse `person` and `project` with `check.target`, which rejects having both.** Both may be given and are ANDed, and different lines may satisfy them.\n- **Check that each given id exists even when nothing else would match.** Go through `requireRow`/`knownForm`, so `\"abc\"`, `\"\"`, an oversized number, or a project id passed as `person` gives `not_found`, never `internal`. A non-string is `invalid_input`, and all format errors are raised in `prepare`, before any `not_found`.\n- **Test every optional field with `!== undefined`.** `false`, `0` and `\"0.00\"` are real values: `unassigned: false` and `offset: 0` must not be treated by truthiness, and `null` is `invalid_input`.\n- **Types are strict.** `unassigned` must be a boolean. `offset` (0 or more) and `limit` (1 or more) must be integer JSON numbers, not strings. `purchase-count` ignores `offset` and `limit` completely, even malformed ones, as unknown fields.\n- **Compare amounts as `bigint` cents.** Use `parseAmount` for the bounds and sum the line cents for totals, never floats. A purchase or per-currency total may exceed the 12-digit input limit and must still be summed and printed correctly.\n- **Reversed ranges are not errors.** `from > to` or `min_total > max_total` finds nothing. All bounds are inclusive, and `YYYY-MM-DD` strings compare correctly as they are.\n- **\"Unassigned\" means a line has no share rows, not that its share is zero.** A `0.00` line assigned to someone is assigned and matches that person or project. Filters read the current shares, so results follow later `line-assign` calls.\n- **`purchase-count` sorts currencies A to Z itself**, rather than taking them in the order purchases are found. A currency whose matching purchases total `\"0.00\"` is still listed, and `count` is the number of purchases, not lines.\n\nDeveloper 4:\n- **One filter definition:** parse the filter fields into one typed `Filter` with a single parser, and turn it into SQL with a single function returning a parameterized `WHERE` fragment and its values. `purchase-search` and `purchase-count` must both use these, so that adding a filter means one new field and one new clause.\n- **One definition of \"total\":** write it once as a SQL expression (coalesced sum of the purchase's line amounts) and use it for `min_total`/`max_total`, for the sums in `purchase-count`, and for the `total` that `loadPurchases` returns, replacing its separate addition in JavaScript. A later change to what makes up a total (tax, discount, tip) then cannot make filtering, output and counting disagree.\n- **Filter purchases, not joined rows:** express `text`, `person`, `project` and `unassigned` as `EXISTS`/`NOT EXISTS` subqueries, with no joins in the outer query. Several matching lines or shares must not duplicate a purchase or inflate a count or sum, and a matching purchase is still returned with all its lines.\n- **\"For nobody\" lives in one fragment:** it means a line with no row in `shares`, which matches what `line-assign` and `totals` do now. If lines are later split or only partly assigned, this is the single place to change.\n- **One loading and ordering path:** `loadPurchases` should accept the condition, `offset` and `limit`, and serve search, list (empty filter) and get (id condition). Shape and `date, id` order then stay identical, and `offset`/`limit` apply in SQL after all filters and before lines are loaded.\n- **Keep filtering and paging separate:** `offset` and `limit` are not part of `Filter`, and `purchase-count` ignores them like any unknown field. Both new commands are `readOnly: true`, and no migration is needed.\n- **Text matching:** use `strpos(lower(column), lower($n)) > 0` in one helper, not `LIKE`, so `%`, `_` and `\\` need no escaping and a later searchable field is one more call. Apply an ICU collation such as `COLLATE \"und-x-icu\"` inside `lower`, so that non-ASCII letters do not depend on the database's locale.\n- **Do not reuse the wrong validators:** `check.text` rejects whitespace-only strings, but `\" \"` is a valid search, so reject only an empty string, NUL and lone surrogates. `check.target` forbids `person` together with `project`, but here both are allowed and both must pass.\n- **Ids:** check `person` and `project` with the existing `requireRow` and `PARTIES` mapping in both commands, so an unknown or malformed id is `not_found` even when nothing else would match. A non-string id is `invalid_input`.\n- **Edge values:** `offset` and `limit` must be JSON integers (at least 0 and 1); cap very large ones such as `1e300` at `Number.MAX_SAFE_INTEGER` before they reach Postgres. `from` after `to`, or `min_total` above `max_total`, is not an error and finds nothing.\n- **Count in the database:** `purchase-count` aggregates per currency over the same `WHERE`, without loading purchases, ordered by `currency COLLATE \"C\"`. Read the sums as text into `BigInt` and format them with `formatAmount`; `count` is the sum of the per-currency counts.\n- **Tests that guard later changes:** check that search and count agree for each filter and for a combination. Include a purchase with several matching lines, mixed assigned and unassigned lines, literal `%` and `_`, and paging across purchases with the same date.\n\nDeveloper 5:\n- **Settle the conflict over where filtering happens: do it in JavaScript over `loadPurchases`, not in SQL.** One predicate then serves both commands, and `purchase-count` sums the found purchases' line cents, so the SQL `WHERE` builder, ICU collation, `strpos`, SQL paging and database-side aggregation are all dropped. The cost is loading every purchase on each call, which is accepted for this ticket.\n- **Plain `toLowerCase()` is not enough for Greek sigma.** `\"\u039f\u0394\u039f\u03a3\".toLowerCase()` ends in `\u03c2`, so searching `\"\u03a3\"` (lowered to `\u03c3`) misses it; use one `fold` helper, `s.toLowerCase().replaceAll(\"\u03c2\", \"\u03c3\")`, on both the needle and each field, and test it.\n- **Do no other text folding.** There is no Unicode normalisation, accent stripping or `\u00df`/`ss` equivalence, and no locale-dependent `toLocaleLowerCase`, so composed and decomposed `\u00e9` count as different text.\n- **Put the filtering in `src/store.ts`.** `requireRow`, `PARTIES` and `loadPurchases` are private there; add exported `searchPurchases` and `countPurchases` over one shared internal find function, keep parsing in `src/validate.ts`, and register both commands in `src/commands.ts`.\n- **Reuse the existing format validators.** Use `check.date` for `from` and `to` (it rejects impossible dates such as `2026-02-30` and year 0000), `check.currency` for `currency`, and `parseAmount` unchanged for the bounds, including its 12-digit maximum and accepted leading zeros.\n- **Define \"whole number\" by the parsed value.** Use `Number.isInteger` plus the minimum, so `1.0` and `1e2` are accepted, while `1.5`, `-1` and `1e400` (which parses to `Infinity`) are `invalid_input`.\n- **Append the new tests at the end of `test/commands.test.ts`, or give them a separate schema.** The file's tests share one database and build on each other, so purchases added in the middle can break later expectations; finish with `npm test` and `npx tsc --noEmit`.\n- **Test the error and empty cases too.** Cover `invalid_input` beating `not_found`, a wrong-kind id, `null` and `\"false\"` values, `text: \" \"` against `text: \"\"`, `purchase-count` with nothing found and with a malformed `limit`, and `purchase-search` with no argument equalling `purchase-list`."
+}

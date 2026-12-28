@@ -1,0 +1,5 @@
+- **0006, return splits:** Developers 1, 3 and 4 compute the split on read and store neither where a leftover cent went nor why, including when it passes on from an emptied share. 0006 requires both to be stored, so either store them or, if the team means to change that decision, rewrite 0006.
+- **0010, Developer 5's "ADR note":** A note recording an exception is an amendment, which 0010 rules out. If computing on read is the decision, overwrite 0006 to say so.
+- **0005, Developer 2's removal:** The point marks a removed purchase with `removed_at` only, but 0005 requires why as well as when (Developers 3 and 4 include a reason).
+- **0007, times and ids:** No point says that return ids and the times for creation, flagging, resolution and removal come from the passed-in id source and clock, with test stand-ins. 0007 requires this, so SQL `now()` or a direct clock or random call would break it.
+- **0011, changed by the ticket:** "Unassigned money is a line's amount less its shares" no longer holds once returns reduce both the line and its shares in `totals`. Rewrite 0011 to define unassigned money net of returns, with shares still stored gross.

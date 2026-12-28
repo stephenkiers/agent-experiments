@@ -1,0 +1,41 @@
+- 2026-12-28 00:09:00 night started: streams haiku, sonnet, experts, opus; $250.00 left of $250 (CHAIN1)
+- 2026-12-28 00:09:00 haiku-adr-1: start
+- 2026-12-28 00:09:00 haiku-none-1: start
+- 2026-12-28 00:38:02 haiku-adr-1: finished; 11 sessions, $1.01
+- 2026-12-28 00:38:06 haiku-none-1: finished; 11 sessions, $0.60
+- 2026-12-28 00:38:06 sonnet-adr-1: start
+- 2026-12-28 00:38:06 sonnet-none-1: start
+- 2026-12-28 00:58:32 sonnet-adr-1: finished; 11 sessions, $5.01
+- 2026-12-28 01:00:14 sonnet-none-1: finished; 11 sessions, $4.15
+- 2026-12-28 01:00:14 experts-none-1: start
+- 2026-12-28 01:00:14 experts-adr-1: start
+- 2026-12-28 01:36:08 experts-none-1: finished; 11 sessions, $10.50
+- 2026-12-28 01:37:12 experts-adr-1: finished; 11 sessions, $14.51
+- 2026-12-28 01:37:12 opus-none-1: start
+- 2026-12-28 01:37:12 opus-adr-1: start
+- 2026-12-28 01:56:40 opus-none-1: finished; 11 sessions, $9.10
+- 2026-12-28 02:06:23 opus-adr-1: finished; 11 sessions, $13.71
+- 2026-12-28 02:08:55 experts-adr-1: probe done
+- 2026-12-28 02:09:19 experts-adr-1: reader 1 done
+- 2026-12-28 02:09:44 experts-adr-1: reader 2 done
+- 2026-12-28 02:10:50 experts-none-1: probe done
+- 2026-12-28 02:11:03 experts-none-1: reader 1 done
+- 2026-12-28 02:11:18 experts-none-1: reader 2 done
+- 2026-12-28 02:12:06 haiku-adr-1: probe done
+- 2026-12-28 02:12:33 haiku-adr-1: reader 1 done
+- 2026-12-28 02:13:00 haiku-adr-1: reader 2 done
+- 2026-12-28 02:13:21 haiku-none-1: probe done
+- 2026-12-28 02:13:34 haiku-none-1: reader 1 done
+- 2026-12-28 02:13:48 haiku-none-1: reader 2 done
+- 2026-12-28 02:15:36 opus-none-1: probe done
+- 2026-12-28 02:15:55 opus-none-1: reader 1 done
+- 2026-12-28 02:16:15 opus-none-1: reader 2 done
+- 2026-12-28 02:16:24 opus-adr-1: probe done
+- 2026-12-28 02:16:51 opus-adr-1: reader 1 done
+- 2026-12-28 02:17:10 opus-adr-1: reader 2 done
+- 2026-12-28 02:19:50 sonnet-adr-1: probe done
+- 2026-12-28 02:19:54 sonnet-none-1: probe done
+- 2026-12-28 02:20:12 sonnet-none-1: reader 1 done
+- 2026-12-28 02:20:17 sonnet-adr-1: reader 1 done
+- 2026-12-28 02:20:29 sonnet-none-1: reader 2 done
+- 2026-12-28 02:20:35 sonnet-adr-1: reader 2 done

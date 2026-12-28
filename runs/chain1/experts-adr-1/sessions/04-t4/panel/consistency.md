@@ -1,0 +1,1 @@
+- **ADR 0012:** Developer 1's "Set no new upper limit" on `min_total`/`max_total` breaks its rule that amounts have fixed upper limits, listed in `README.md`. Use the `999999999990.00` cap from Developers 2–5 and list it there.

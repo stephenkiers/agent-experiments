@@ -1,0 +1,1 @@
+- **0007 (outside services are passed in):** No point requires the receipt reader to be reached through an interface passed in where it is used, with a stand-in for the tests. Developer 4's pure function in a name registry gives replaceability, but the plan should also pass the reader (or registry) into the `receipt-read` path and test that path with a stand-in reader.

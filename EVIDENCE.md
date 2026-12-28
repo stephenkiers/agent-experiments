@@ -593,3 +593,14 @@ about 1.2 times as long. One rounding rule from ticket 5 was missed by every `fi
 Sonnet pinned to `claude-sonnet-5-5`; the `sonnet` alias moved to 5-6 midway through the first run, which is kept
 and marked. $44.44 of $85.
 
+## Who builds, and decision records, along a chain (CHAIN1)
+
+`CHAIN1-RESULTS.md`, `runs/chain1/`. One made-up project built over eleven sessions with two three-way merges, by
+Haiku, Sonnet, Opus, or Sonnet with an expert panel, each with and without ten decision records in the repository.
+**A first look, one chain per cell: nothing broke anywhere, and the records changed how the tree reads, not what
+it does.** All eight chains passed 79 to 81 of 81 new checks with no regressions. With records the blind read
+(two Opus readers, of 20) rose by 1.5 to 4 in every stream, and the trees had 88 to 102 files against 21 to 47.
+A fresh Sonnet change passed 9 of 9 on every tree and cost $0.36 to $0.64, so the tidier trees were not cheaper to
+change at this size. Records added 21% to 68% to a chain's cost; the panel cost 2.5 times Sonnet alone. Two of
+four chains left the money record stale after the ticket that reversed it. The checks are at their ceiling, the
+readers could see the records, and one stream is built by the readers' model. $71.89 of $250.

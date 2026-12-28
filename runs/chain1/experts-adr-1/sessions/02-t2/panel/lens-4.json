@@ -1,0 +1,295 @@
+{
+ "label": "lens-4",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 27.5,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nOthers are covering other angles. You look at this from one viewpoint only: design for change: what is likely to change later and must be easy to change. Write only what that viewpoint needs.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T2: split a line between several people and projects\n\nUntil now a line is for one person or one project. Now one line can be shared out.\n\n```\nline-split {\"line\":\"<line id>\",\"by\":\"share\",\n            \"parts\":[{\"person\":\"<id>\",\"value\":2},{\"project\":\"<id>\",\"value\":1}]}\n```\n\n`parts` has at least one part. Each part names one person or one project, and a `value`. Nobody is\nnamed twice. The command prints the line, in the same shape as inside a purchase, with one entry in\n`shares` for each part, in the order the parts were given:\n\n```\n{\"id\":\"\u2026\",\"description\":\"Dinner\",\"quantity\":1,\"amount\":\"10.00\",\n \"shares\":[{\"person\":\"<id>\",\"amount\":\"6.67\"},{\"project\":\"<id>\",\"amount\":\"3.33\"}]}\n```\n\nA split takes the place of whatever the line was for before. A later `line-assign` on the line\ntakes the place of the split.\n\n## The four ways to split\n\n`by` is one of:\n\n| `by` | `value` is | Each part gets |\n|---|---|---|\n| `share` | a whole number, 1 or more | the line amount \u00d7 its value \u00f7 the sum of all values |\n| `percent` | a whole number from 1 to 100; the values add up to exactly 100 | the line amount \u00d7 its value \u00f7 100 |\n| `quantity` | a whole number, 1 or more; the values add up to exactly the line's quantity | the line amount \u00d7 its value \u00f7 the line's quantity |\n| `amount` | an amount, such as `\"4.25\"`; the values add up to exactly the line amount | that amount |\n\nValues that do not follow these rules are `invalid_input`, and the line stays as it was.\n\n## Exact to the cent\n\nThe shares of a line always add up to the line amount, to the cent. No cent is lost or made up.\n\nFor `share`, `percent` and `quantity`: work out each part and round it down to a whole cent. Then\nhand out the cents that are left over, one cent each, to the parts in the order they were given,\nstarting with the first, until none are left.\n\nExamples:\n\n- `\"10.00\"` by `share` with values 1, 1, 1 gives `\"3.34\"`, `\"3.33\"`, `\"3.33\"`.\n- `\"10.00\"` by `share` with values 2, 1 gives `\"6.67\"`, `\"3.33\"`.\n- `\"0.05\"` by `percent` with values 50, 50 gives `\"0.03\"`, `\"0.02\"`.\n- `\"10.00\"` for a quantity of 3, by `quantity` with values 2, 1, gives `\"6.67\"`, `\"3.33\"`.\n- `\"0.01\"` by `share` with values 1, 1 gives `\"0.01\"`, `\"0.00\"`.\n\n## Everywhere else\n\n`purchase-get`, `purchase-list` and every other command that prints a line show the shares of a\nsplit line. `totals` counts each share for its person or project. `people`, `projects` and\n`unassigned` still add up to `total`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nWrite what the plan for this ticket must get right, most important first, at most 12 points, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   4.99,
+   6.07,
+   8.21
+  ],
+  "date": "2026-12-28T01:06:27-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 23310,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 3,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:06:00.257Z",
+   "session_cost_usd": 0.1033639,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 26701,
+  "stop_reason": "end_turn",
+  "session_id": "4a079e50-a21c-4524-8457-591fabdb63a2",
+  "total_cost_usd": 0.1033639,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 15995,
+   "cache_read_input_tokens": 23119,
+   "output_tokens": 3706,
+   "output_tokens_details": {
+    "thinking_tokens": 1173
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 15995,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 6,
+    "outputTokens": 3706,
+    "cacheReadInputTokens": 23119,
+    "cacheCreationInputTokens": 15995,
+    "webSearchRequests": 0,
+    "costUSD": 0.1033639,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 1173,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 15995,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 16,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **Record the split as intent, not only as cents.** A decision must keep `by` and each part's target and value in the order given, so that later re-splitting, editing a line's amount, history or undo never has to guess them back from rounded shares. `shares` stays the only source for output and totals.\n- **Make a decision a tagged union in `store.ts`:** `{kind:\"whole\", target|null}` or `{kind:\"split\", by, parts:[{target, value: bigint}]}`, with `value` in cents for `amount`. A split must never be stored as a decision with no target, because that already means \"for nobody\" (`assignment_decisions` in `001_purchases.sql`).\n- **Store it through a new `002_*.sql` migration and leave 001 alone.** Add a nullable `split_by text` to `assignment_decisions` and a `decision_parts` table (decision seq, position, person or project with foreign keys and exactly one set, value). Don't put a database enum or CHECK list on `split_by`, so that a fifth way needs no schema change.\n- **Define each way to split in one table keyed by `by`,** giving how to parse a value, what the values must add up to, and how they turn into cents. A new way is then one entry, with no `switch` spread across the command, storage and output.\n- **Put the rounding in one pure function in `money.ts`, `allocate(cents, weights: bigint[]) \u2192 bigint[]`.** It rounds each part down and hands the leftover cents out from the first part. `share`, `percent` and `quantity` all use it with the sum of the weights as divisor, and it can later serve tax, tip or discount sharing.\n- **Have one core function replace a line's allocation** (retire the old shares, add the new ones in part order, add the decision), used by both `line-assign` and `line-split`. Later sources of decisions, such as rules or imports, then cannot drift from each other. Keep parsing the parts and computing the shares separate from that write, inside the same transaction, because the `quantity` and `amount` checks need the locked line.\n- **Replace `hasDecision` with `lastDecision` and detect \"nothing changed\" by comparing decisions, not shares.** Otherwise `line-assign` to the sole person of a one-part split looks \"already done\" in `isAlready` and leaves the split on record. Repeating an identical command records nothing; the same cents reached by a different `by` or different values is a new decision.\n- **Parse each part's target with the existing `asTarget`,** and compare duplicates by kind and id. A new kind of target added to `TARGET_KINDS` then works in splits without special cases.\n- **Leave `showLine` and `totals` as they are:** a split line is just a line with several shares, including `\"0.00\"` ones, which must be kept. No \"is split\" flag or second code path should appear in the readers.\n- **Implement the new storage in both `postgres.ts` and `memory.ts`.** Test `allocate` and each way's rules as pure logic, and have the store tests round-trip a split decision on both stores, so that later changes to the representation are caught.",
+  "ttft_ms": 1586,
+  "type": "result",
+  "duration_ms": 27042,
+  "uuid": "68feb718-be20-4d1b-87cc-48c24f54e7ee",
+  "ttft_stream_ms": 1169,
+  "time_to_request_ms": 314,
+  "first_content_frame_ms": 1170,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

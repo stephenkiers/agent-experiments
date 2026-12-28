@@ -1,0 +1,6 @@
+- **0002 (ticket changes it):** "Two decimal places, for every currency" and "whole cents" are now false, so overwrite it with the per-currency rule, the chosen storage unit and how legacy yen fractions are treated.
+- **0010 (Developer 4 breaks it):** "An ADR that supersedes 0002" is not allowed; 0002 itself must be overwritten, with no status or history.
+- **0013 (ticket changes it):** "The cents left over go one each" must become the currency's smallest unit, and the record must also state where a legacy sub-unit remainder goes.
+- **0011 and 0006 (ticket changes their wording):** "Leftover cent", and 0011's "the cents they come to", are no longer accurate, so rewrite them in terms of the currency's smallest unit.
+- **0006, 0011 and 0013 (left out):** Placing a legacy sub-unit remainder is an automatic decision, so its reason must be stored for both splits and return placements. No point asks for this.
+- **0012 (left out):** The new per-currency line, receipt-total and search limits must be listed in `README.md`. Developer 1's README update is tied only to the replacement of 0002, and the other limit points don't mention it.

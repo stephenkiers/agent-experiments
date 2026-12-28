@@ -1,0 +1,1 @@
+Nothing in the points breaks a record or leaves out something a record requires for this ticket, and the ticket changes no decision that would need a record rewritten.

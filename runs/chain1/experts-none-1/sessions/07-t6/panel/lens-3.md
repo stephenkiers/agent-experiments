@@ -1,0 +1,18 @@
+- **Store the mark on the line, in a new appended migration.** Add nullable `lines.gift_to bigint REFERENCES people` and `lines.gift_occasion text`, with a check that the occasion is null when `gift_to` is null. Never edit a released entry in `MIGRATIONS`; existing lines read as `"gift": null`, and running `migrate` again changes nothing.
+- **Don't multiply or lose money in the gift queries.** Do not join `shares` at all, and sum `returns` per line before joining (subquery or separate query), so split lines and lines with several returns count once. Keep cents as `BigInt` from `::text` through to `formatAmount`.
+- **Lock before writing.** `gift-mark` and `gift-unmark` go through `lockLine`, so they serialise with `duplicate-resolve`, and a line of a removed purchase is `not_found`. `unmark` decides `conflict` only after the lock (for example, `UPDATE … WHERE id=$1 AND gift_to IS NOT NULL` affecting no rows), so of two concurrent unmarks exactly one succeeds.
+- **Filter on the right rows.** Both reports exclude `purchases.removed`, filter by the purchase's currency, and take the year from the purchase date, never the return date. A later return therefore lowers the earlier year's figures. Open, unresolved duplicate cases still count.
+- **A fully returned gift stays.** It is listed with `"amount":"0.00"` and counted, and its person and year still appear even when their total is `"0.00"`. Do not filter with `amount > returned` or `total > 0`.
+- **Both reports are `readOnly: true`**, so lines and returns come from one snapshot while other processes are writing.
+- **Order numerically and explicitly.** Gifts sort by purchase date, then `lines.id` (not purchase id). People sort by net total descending as `BigInt`, then `people.id`; never compare ids or formatted amounts as strings. `gift-person` sorts years ascending.
+- **Return every gift mark through `loadLines`,** so `gift` appears in every command that prints a line. `line-assign`, `line-split`, `rule-apply` and `return-add` must leave the mark untouched, and marking must not change shares, `reason` or `totals`. Removing a duplicate does not move its marks to the original.
+- **Validate `occasion` with `check.text` when the field is present.** Blank strings, NUL characters, lone surrogates and explicit `null` are `invalid_input`; only an omitted field stores null. Re-marking without `occasion` clears the old one.
+- **Check `year` in `prepare`:** it must be a JSON number that is an integer from 1900 to 2999. `gift-person` applies no such limit to stored dates, and must return `year` as a number (`extract(...)::int`, since plain `extract` comes back from `pg` as a string). Don't pass dates through JS `Date`, which can shift a year boundary by time zone.
+- **Check that ids exist through `knownForm`/`requireRow`,** so a malformed id is `not_found` and not a Postgres error. `gift-person` for an unknown person is `not_found`, while a known person with no gifts in that currency prints `[]`.
+- **Test the failure cases:**
+  - upgrading a database that already has data;
+  - a split gift line with several returns;
+  - a return dated in the following year;
+  - a removed duplicate that had a gift mark;
+  - gifts on 1 January and 31 December;
+  - the same person in two currencies.

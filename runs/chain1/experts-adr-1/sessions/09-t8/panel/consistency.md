@@ -1,0 +1,5 @@
+- **ADR 0005:** Developer 2's deleting of the stored text, and of waiting rows during retry, breaks "No command removes a row for good". Keep the rows marked with when and why, as Developers 1, 3, 4 and 5 propose; the privacy worry would justify deletion only if the team deliberately rewrote 0005.
+- **ADRs 0005 and 0006:** Marking a receipt `failed` is the engine's own decision, so store what decided it and why, not just the outcome and time as in Developer 3's point. Developer 4's stored failure message covers this and should be in the plan.
+- **ADR 0012:** Developers 1 and 2 give the `columns` `TOTAL` a higher maximum than a single line, but no point fixes that limit or lists it in README.md, as the record requires.
+- **ADR 0010:** Keeping a receipt when a reader is down, then retrying it later, is a new decision that needs its own record, and no point adds one.
+- **Ticket changes:** The ticket changes no existing decision, so no record has to be rewritten.

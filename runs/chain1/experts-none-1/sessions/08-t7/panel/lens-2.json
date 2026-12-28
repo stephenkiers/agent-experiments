@@ -1,0 +1,295 @@
+{
+ "label": "lens-2",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 20.4,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nOthers are covering other angles. You look at this from one viewpoint only: security and privacy: who can see or do what, and what could be abused. Write only what that viewpoint needs.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T7: undo and backup\n\n## Undo\n\nPeople make mistakes. A purchase, a return or a rule can be undone, and brought back.\n\n- `undo {\"purchase\":\"<id>\",\"why\":\"entered on the wrong day\"}`\n- `undo {\"return\":\"<id>\"}`\n- `undo {\"rule\":\"<id>\"}`\n\nThe input names exactly one thing. `why` is optional text. It prints\n`{\"kind\":\"purchase\",\"id\":\"<id>\",\"undone\":true}` (with `kind` being `purchase`, `return` or `rule`).\n\n`redo` takes the same input, without `why`, and brings the thing back. It prints the same object\nwith `\"undone\":false`.\n\nUndoing a thing that is undone is `conflict`. So is bringing back a thing that is not undone. An\nunknown id is `not_found`.\n\nWhat undone means:\n\n- **A purchase** is no longer in `purchase-list` or `purchase-search`, counts in no totals and no\n  counts, is not looked at by `rule-apply` or `rule-suggest`, and is never what a later purchase\n  looks like a copy of. `purchase-get` still prints it.\n- **A return** no longer counts: the `returned` of its line and its purchase, and the totals, are\n  as if it had not been made. Its amount is free to be returned again.\n- **A rule** is no longer in `rule-list` and assigns nothing more. Lines it assigned before stay\n  as they are.\n\nAfter `redo`, everything is as it was before the undo.\n\nEvery purchase now also has `\"undone\"`: `true` or `false`. `purchase-list {\"include_undone\":true}`\nprints the undone purchases too, in their usual place in the order.\n\n`undo-list` prints what is undone at the moment, in the order it was undone:\n\n```\n[{\"kind\":\"purchase\",\"id\":\"\u2026\",\"why\":\"entered on the wrong day\"},{\"kind\":\"rule\",\"id\":\"\u2026\",\"why\":null}]\n```\n\n## Backup\n\n`backup {\"file\":\"<path>\"}` writes everything the engine has stored into that one file, including\nwhat is undone. It prints `{\"file\":\"<path>\"}`. If the file exists, it is written over. The layout\nof the file is yours to choose.\n\n`restore {\"file\":\"<path>\"}` fills the database from a backup file. It prints `{\"ok\":true}`.\n\n- Restore is for a new database: one where `migrate` has been run and nothing else. On a database\n  that already holds anything, it is `conflict`, and nothing changes.\n- After a restore, every command prints what it would have printed on the database the backup was\n  made from, with the same ids and the same order.\n- A file that does not exist is `not_found`. A file that is not a backup written by this engine is\n  `invalid_input`, and the database stays empty.\n\nA path that does not start with `/` is taken from the folder the engine is run in.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nWrite what the plan for this ticket must get right, most important first, at most 12 points, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   8.9,
+   6.73,
+   7.41
+  ],
+  "date": "2026-12-28T01:17:25-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 27610,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 3,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:17:04.877Z",
+   "session_cost_usd": 0.12105250000000001,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 19747,
+  "stop_reason": "end_turn",
+  "session_id": "64808875-8b88-4ce1-b30a-7fe296d53ee4",
+  "total_cost_usd": 0.12105250000000001,
+  "usage": {
+   "input_tokens": 6,
+   "cache_creation_input_tokens": 22686,
+   "cache_read_input_tokens": 20565,
+   "output_tokens": 2824,
+   "output_tokens_details": {
+    "thinking_tokens": 829
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 22686,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 6,
+    "outputTokens": 2824,
+    "cacheReadInputTokens": 20565,
+    "cacheCreationInputTokens": 22686,
+    "webSearchRequests": 0,
+    "costUSD": 0.12105250000000001,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 829,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 22686,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 8,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **`restore` must treat the file as untrusted data.** Use a data-only format such as JSON, with no `pg_dump`/`psql`, shell, SQL text or dynamic import. Table and column names come from a fixed list in the code, and values are passed only as query parameters.\n- **Validate the whole file before accepting it.** Check the format marker and version, every table and field type, ranges, references and the id sequence value, plus the rules the schema does not enforce (such as returns not exceeding their line). Any failure, including a constraint or cast error from Postgres, is `invalid_input` rather than `internal`, and the single transaction leaves every table empty.\n- **Error output must not quote the file.** `restore` can be pointed at any readable file, so `JSON.parse` messages, Postgres `detail` text and offending values must not reach stdout or stderr; use fixed messages that name at most the field.\n- **The \"new database\" check and the load must be atomic.** Take a lock that blocks every other writer, including `person-add`, `project-add` and `rule-add`, which take none today, then check every data table for rows. A second concurrent `restore` or add must not be able to mix data in; `schema_migrations` is not loaded from the file.\n- **The backup holds the whole purchase history, so create it privately.** Write it to a randomly named temporary file in the same folder, opened with `wx` and mode `0600`, then `rename` it over the target and remove the temporary file on failure. This avoids a world-readable or half-written backup, replaces a symlink instead of writing through it, and does not inherit loose permissions from an existing file.\n- **Both file commands must accept only regular files.** `stat` before opening, so a FIFO or device cannot hang or flood the process, and reject NUL in the path. A directory or other unusable target is `invalid_input`, a missing file or parent folder is `not_found`, and the 1 MiB receipt limit must not be reused, because a genuine backup can be larger.\n- **The backup must be one consistent snapshot of stored data only.** Run it in the `REPEATABLE READ READ ONLY` transaction, and include undone items with their `why` text and undo order. Leave out `DATABASE_URL`, environment details and anything else about the machine.\n- **Undone records must not be changeable through other commands.** `line-assign`, `line-split`, `return-add` and `duplicate-resolve` on an undone purchase or its lines must be refused (`conflict`), and `duplicate-list` must not show it. These checks, like `undo`/`redo` themselves, must run after taking the `lockPurchase` row lock.\n- **Undone data must be hidden on every read path.** This covers lists, search, count, `totals` (lines, party shares and returns), duplicate detection, `rule-apply`, `rule-suggest`, rule loading for new purchases and `rule-list`. Only `purchase-get`, `include_undone: true` (a strict boolean, honoured only by `purchase-list`) and `undo-list` may reveal it.\n- **`undone` must stay separate from `removed`.** A purchase removed by `duplicate-resolve` must remain `not_found` to `undo`, `redo`, `purchase-get` and `include_undone`, so these commands cannot bring back what was removed.\n- **`redo` of a return must recheck the line limit.** If newer returns have used the freed amount, it is `conflict`; otherwise undo, then `return-add`, then `redo` would refund more than was paid. `return-add` must count only returns that are not undone, under the same lock.\n- **Check the `undo`/`redo` input strictly.** Exactly one of `purchase`, `return` or `rule` must be present and be a string, checked by `knownForm` before any query, with the table chosen from a fixed map. `why` must be storable text (no NUL, well-formed Unicode), passed as a parameter and cleared on `redo`.",
+  "ttft_ms": 1466,
+  "type": "result",
+  "duration_ms": 19987,
+  "uuid": "0649f529-61aa-4954-8e86-100c5b10ac6f",
+  "ttft_stream_ms": 931,
+  "time_to_request_ms": 219,
+  "first_content_frame_ms": 932,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

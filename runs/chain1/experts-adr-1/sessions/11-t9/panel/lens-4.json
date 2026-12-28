@@ -1,0 +1,295 @@
+{
+ "label": "lens-4",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 45.7,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nOthers are covering other angles. You look at this from one viewpoint only: design for change: what is likely to change later and must be easy to change. Write only what that viewpoint needs.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T9: every currency has its own number of decimals\n\nUntil now every amount had two decimals, in every currency. That was wrong. The yen has no\ndecimals and the Kuwaiti dinar has three. From now on the currency decides.\n\n| Currency | Decimals | An amount looks like |\n|---|---|---|\n| `JPY`, `KRW` | 0 | `\"1200\"` |\n| `KWD`, `BHD` | 3 | `\"1.250\"` |\n| every other currency | 2 | `\"12.50\"` |\n\nThis goes for every amount the engine reads and every amount it prints, in every command: line\namounts, totals, shares, splits by amount, returns, gifts, search, counts, receipts in both\nlayouts, backups, and anything else that holds money.\n\n- An amount is written with exactly the decimals of its currency. `\"1200.00\"` in `JPY`, `\"1.25\"`\n  in `KWD` and `\"12.5\"` or `\"12.500\"` in `USD` are `invalid_input`.\n- An amount is printed with exactly the decimals of its currency. Zero is `\"0\"` in `JPY`, `\"0.000\"`\n  in `KWD` and `\"0.00\"` in `USD`.\n- Where the engine rounded down to the cent and handed out the cents left over, it now does the\n  same with the smallest unit of the currency: 1 yen, or 0.001 dinar. `\"100\"` in `JPY` by `share`\n  with values 1, 1, 1 gives `\"34\"`, `\"33\"`, `\"33\"`. `\"1.000\"` in `KWD` the same way gives\n  `\"0.334\"`, `\"0.333\"`, `\"0.333\"`.\n- Nothing changes for a currency with two decimals. Everything that worked for `USD` works exactly\n  as it did.\n- Amounts stored before this change keep their value.\n\n`min_total` and `max_total` in `purchase-search` and `purchase-count` are not tied to one\ncurrency. They are now accepted with 0, 2 or 3 decimals and compared as plain numbers: `\"1000\"`,\n`\"1000.00\"` and `\"1000.000\"` mean the same.\n\nOne new command: `currency-info {\"currency\":\"JPY\"}` prints `{\"currency\":\"JPY\",\"decimals\":0}`. It\nanswers for any code of three capital letters. Anything else is `invalid_input`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nWrite what the plan for this ticket must get right, most important first, at most 12 points, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   5.79,
+   9.06,
+   8.61
+  ],
+  "date": "2026-12-28T01:31:13-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 45120,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 5,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:30:28.274Z",
+   "session_cost_usd": 0.2224046,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 45019,
+  "stop_reason": "end_turn",
+  "session_id": "818143de-cadf-4171-b61d-9fb12469ab22",
+  "total_cost_usd": 0.2224046,
+  "usage": {
+   "input_tokens": 10,
+   "cache_creation_input_tokens": 37990,
+   "cache_read_input_tokens": 82146,
+   "output_tokens": 6221,
+   "output_tokens_details": {
+    "thinking_tokens": 2460
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 37990,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 10,
+    "outputTokens": 6221,
+    "cacheReadInputTokens": 82146,
+    "cacheCreationInputTokens": 37990,
+    "webSearchRequests": 0,
+    "costUSD": 0.2224046,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 2460,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 37990,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 22,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **One money module owns the rule.** A single table (`JPY`, `KRW` \u2192 0; `KWD`, `BHD` \u2192 3; otherwise 2) sits behind `decimalsOf(currency)`, and parsing, formatting, limits, the rounding step and `currency-info` all derive from it. Moving a currency between 0, 2 and 3 decimals, or adding one, must be a one-line edit with no data migration; no `100n`, `.00` or `{2}` may remain elsewhere.\n\n- **Store every amount in one fixed scale, thousandths, whatever the currency.** The currency then affects only what is accepted, printed and handed out as leftovers, so the table can change without reinterpreting stored rows. Do not store per-currency minor units.\n\n- **Migration `008` multiplies every stored money value by 10 exactly once.** That covers `lines.cents`, `shares.cents`, `returns.cents`, `return_splits.cents` and `leftover_cents`, and split part `value` only where the method is `amount` (share, percent and quantity values are not money). Rename the columns and `bigint` fields from `cents` to `units`, so that missed code is visible, and update `postgres-checks.ts`, `memory.ts` and `memory-backup.ts` to match.\n\n- **Old fractional amounts must survive.** `\"12.50\"` could be stored in `JPY` before now, so migration must neither round nor refuse it. The formatter prints the currency's decimals, and adds further digits only when a stored value cannot be shown exactly, which new input can never create; record this exception in an ADR that supersedes 0002.\n\n- **Make currency a required argument of `parseAmount` and `formatAmount`, with no default.** Carry it to where lines are handled (for example on `StoredLine`), since `showLine`, returns and splits by amount have none today. Update `gift-reports`, `totals`, `search` counts and `purchaseTotal` callers the same way.\n\n- **`allocate` takes the currency's step (1000, 10 or 1 thousandths).** Proportional parts round down to a multiple of the step, leftovers go out one step at a time, and any sub-step remainder from an old amount goes to the next part with room, so sums stay exact. Splits by share, percent and quantity, and both first placement and re-placement of returns, all pass it; `USD` results must be identical to today's.\n\n- **Check amounts against the currency in one place, even when the currency is only known after a lookup.** For `return-add` and `split` by amount, first reject anything that is not a string of the form digits with 0 or 3 or 2 decimals, then, after `not_found` is settled, require the line currency's exact count (`invalid_input`). A missing line with a malformed amount thus stays `invalid_input`, as now.\n\n- **Receipt readers use the same parser with the header's currency.** `columns.ts` parses items and `TOTAL` itself, so it must validate the currency first and then both, while `plain` relies on `checkPurchase`. A receipt already waiting is judged by the new rules on retry.\n\n- **Limits are defined once, in whole units.** A line allows up to 999999999 plus the currency's full decimals (`999999999`, `999999999.99`, `999999999.999`), and the total and restore-check bounds are derived from that.\n\n- **`min_total` and `max_total` have their own currency-free parser.** It accepts exactly 0, 2 or 3 decimals (not 1), converts to thousandths, and compares directly with stored totals.\n\n- **Backups hold the stored thousandths and follow the existing version rule.** A backup taken before `008` is refused because the migration list differs, as for earlier migrations; do not add a converter.\n\n- **Tests pin the seams likely to change.** Use a table-driven test over 0, 2 and 3 decimals for parse, format and allocate, plus an upgrade test from `007` with `USD`, `JPY` (including a fractional one), `KWD`, a return and a split by amount.",
+  "ttft_ms": 1431,
+  "type": "result",
+  "duration_ms": 45323,
+  "uuid": "51d3422e-84ce-4239-bd5a-b993a5e0c2b9",
+  "ttft_stream_ms": 975,
+  "time_to_request_ms": 208,
+  "first_content_frame_ms": 976,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}

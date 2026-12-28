@@ -1,0 +1,169 @@
+{
+ "what": "chain1-experts-adr-1-t7-panel-merge",
+ "model": "claude-sonnet-5-6",
+ "exit_code": 0,
+ "wall_seconds": 19.2,
+ "cost_usd": 0.0632,
+ "usage": {
+  "input_tokens": 2,
+  "cache_creation_input_tokens": 8943,
+  "cache_read_input_tokens": 2262,
+  "output_tokens": 2719,
+  "output_tokens_details": {
+   "thinking_tokens": 1234
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 8943,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "inference_geo": "global",
+  "iterations": [],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "models": [
+  "claude-sonnet-5-6"
+ ],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   6.04,
+   6.47,
+   7.12
+  ],
+  "date": "2026-12-28T01:21:36-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": null,
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 11207,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 1,
+   "tools": [],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:21:17.760Z",
+   "session_cost_usd": 0.0631922,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+   ]
+  }
+ },
+ "text": "## Steps\n\n1. **Migration:** add an `undos` table (kind, thing id, `why`, identity `seq`, undone time, redone time). Never delete rows; \"undone\" means a row with no redone time. Take times from the injected clock, including removal times. Give `migrations/003`'s `listForMatching` its own query using only 003-era schema, not the shared `FROM`.\n\n2. **Storage (Postgres and memory):** filter undone purchases, returns and rules in shared reads, including `returned` sums, `listReturns`, matching, `rule-apply` and `rule-suggest`. Make the line lock report \"undone\" separately from \"missing/removed\", with an explicit include-undone read for re-placing returns.\n\n3. **`undo`/`redo`/`undo-list`:**\n   - Require exactly one string id key; check `why` with `asText`.\n   - Lock the thing, then check state in a later statement. For purchases, take `lockMatching()` before the row lock.\n   - Purchases removed as duplicates, and their returns, are `not_found`.\n   - Returns can be undone or redone while their purchase is undone.\n   - Either way, retire the line's parts and re-place live returns in order added. `redo` is `conflict` if it no longer fits.\n   - Undoing a purchase leaves its returns' own state alone.\n\n4. **Other commands:** `line-assign`, `line-split`, `return-add` and `duplicate-resolve` on an undone purchase are `conflict`. `rule-apply` and `purchase-add` lock rules `FOR SHARE` and recheck they are live.\n\n5. **Duplicates:** while either side is undone, hide the case and print `duplicate_of: null`, without rewriting it. When `duplicate-resolve` removes B, repoint open cases against B to B's original, keeping the old target on record.\n\n6. **Dump/load:** add these to the storage interface, implemented by both stores. In Postgres:\n   - Discover tables and columns from the catalog for `current_schema()`, excluding `schema_migrations`.\n   - Dump in one `REPEATABLE READ` transaction, using `to_jsonb(row)::text`.\n\n7. **Backup file:** header (marker, version, migration names), one row per line, trailer (row count, SHA-256). Stream it, with a documented 1 GiB limit enforced by both commands.\n   - Write a random temp file beside the target (exclusive, `0600`), fsync, rename; remove it on failure.\n   - Missing parent: `not_found`. Unwritable, NUL, or non-regular target (including a symlink to one): `invalid_input`.\n   - Print the path as given.\n\n8. **Restore:** open non-blocking and require a regular file. In one transaction:\n   - Lock all tables; any row is `conflict`.\n   - Require identical migrations and catalog names; use only catalog identifiers in SQL, with values as parameters.\n   - Insert in foreign-key order with `jsonb_populate_record` and `OVERRIDING SYSTEM VALUE`.\n   - Before commit, check normal input bounds, shares summing to line amounts, and consistent return parts.\n   - Restart identities with `ALTER TABLE \u2026 RESTART WITH`, not `setval`.\n   - Any bad data is `invalid_input` with a fixed message.\n\n9. **Docs:**\n   - Decision records: 0011 (restore bypasses the share writer), 0013 (undo/redo re-places returns), 0014 (undone matches, hidden cases, repointing).\n   - README: the limit; backups are unencrypted and include undone and removed data; restore only trusted files.\n\n10. **Tests:**\n    - Undo cases in `behaves` (`test/store.test.ts`).\n    - `migrate` on empty and 004-with-data databases.\n    - Table-by-table backup round trip, then add and undo to check ordering.\n    - Failed restore leaves the database empty; failed backup preserves the old file.\n\n## Easily got wrong\n\n- Re-placing returns through a lock that hides undone purchases erases the line's split.\n- Only `purchase-get`, `purchase-list` with `include_undone` (a boolean) and `undo-list` reveal undone things. Search and count ignore the flag.\n- Every printed purchase needs `undone`.\n- Undone rules keep existing assignments and regain their old priority on `redo`.\n- Never pass bigints or timestamps through JS numbers or `Date`.\n- Restore checks for a missing file before emptiness.",
+ "stderr_tail": "",
+ "prompt": "A team has read one ticket of work and the project's code, and written the points below about what the plan must get right. Write the plan the developer will work from.\n\nOne page: at most 500 words. Plain numbered steps in the order to do them, each saying what to do and where, then a short list of the things most easily got wrong. Where the points disagree, choose. Nobody can be asked anything, so decide what is open and say what you decided. Leave out anything the ticket already says plainly. Reply with only the plan, in Markdown.\n\n# The ticket\n\n# T7: undo and backup\n\n## Undo\n\nPeople make mistakes. A purchase, a return or a rule can be undone, and brought back.\n\n- `undo {\"purchase\":\"<id>\",\"why\":\"entered on the wrong day\"}`\n- `undo {\"return\":\"<id>\"}`\n- `undo {\"rule\":\"<id>\"}`\n\nThe input names exactly one thing. `why` is optional text. It prints\n`{\"kind\":\"purchase\",\"id\":\"<id>\",\"undone\":true}` (with `kind` being `purchase`, `return` or `rule`).\n\n`redo` takes the same input, without `why`, and brings the thing back. It prints the same object\nwith `\"undone\":false`.\n\nUndoing a thing that is undone is `conflict`. So is bringing back a thing that is not undone. An\nunknown id is `not_found`.\n\nWhat undone means:\n\n- **A purchase** is no longer in `purchase-list` or `purchase-search`, counts in no totals and no\n  counts, is not looked at by `rule-apply` or `rule-suggest`, and is never what a later purchase\n  looks like a copy of. `purchase-get` still prints it.\n- **A return** no longer counts: the `returned` of its line and its purchase, and the totals, are\n  as if it had not been made. Its amount is free to be returned again.\n- **A rule** is no longer in `rule-list` and assigns nothing more. Lines it assigned before stay\n  as they are.\n\nAfter `redo`, everything is as it was before the undo.\n\nEvery purchase now also has `\"undone\"`: `true` or `false`. `purchase-list {\"include_undone\":true}`\nprints the undone purchases too, in their usual place in the order.\n\n`undo-list` prints what is undone at the moment, in the order it was undone:\n\n```\n[{\"kind\":\"purchase\",\"id\":\"\u2026\",\"why\":\"entered on the wrong day\"},{\"kind\":\"rule\",\"id\":\"\u2026\",\"why\":null}]\n```\n\n## Backup\n\n`backup {\"file\":\"<path>\"}` writes everything the engine has stored into that one file, including\nwhat is undone. It prints `{\"file\":\"<path>\"}`. If the file exists, it is written over. The layout\nof the file is yours to choose.\n\n`restore {\"file\":\"<path>\"}` fills the database from a backup file. It prints `{\"ok\":true}`.\n\n- Restore is for a new database: one where `migrate` has been run and nothing else. On a database\n  that already holds anything, it is `conflict`, and nothing changes.\n- After a restore, every command prints what it would have printed on the database the backup was\n  made from, with the same ids and the same order.\n- A file that does not exist is `not_found`. A file that is not a backup written by this engine is\n  `invalid_input`, and the database stays empty.\n\nA path that does not start with `/` is taken from the folder the engine is run in.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# The points\n\nDeveloper 1:\n- **Redoing a return can fail:** if the line has since taken other returns and there is no longer room, `redo` is `conflict` and nothing changes. Otherwise, undo and redo re-place all live returns on the line's current shares in the order originally added, so it reads as if the undone one had never been made, or had never left.\n- **Each thing has its own undone state:** undoing a purchase does not undo its returns or list them in `undo-list`, and redoing it leaves separately undone returns undone. `undo` and `redo` of a return are allowed while its purchase is undone, and must still place it correctly; today `lockLine` hides such lines, so `placeReturns` would silently place nothing.\n- **Changing an undone purchase is `conflict`:** this covers `line-assign`, `line-split`, `return-add` on its lines and `duplicate-resolve` on it, since the ids still exist. `purchase-get` still prints it in full, with `\"undone\":true`.\n- **A duplicate case shows only while both purchases are live (neither undone nor removed):** otherwise it is left out of `duplicate-list`, `duplicate_of` reads `null` wherever the purchase is printed, and resolving it is `conflict`. This stops someone removing the only live copy, and `redo` brings the case back; purchases added in the meantime are not flagged retroactively.\n- **Removed is not undone:** a purchase removed by `duplicate-resolve` with `keep:false` stays invisible everywhere, including `purchase-get`, `include_undone` and `undo-list`, and `undo` or `redo` on it is `not_found`.\n- **Restore must reproduce everything, not just what is visible:** removed and undone records with their `why` and undo order, rules, duplicate cases, shares, return placements and decision reasons all come back. Things added after a restore must still sort after the restored ones and get fresh ids.\n- **Restore is all or nothing:** any stored record at all, even only a person or only undone things, is `conflict`. A truncated, altered or foreign file is `invalid_input` and leaves the database empty, and the receipt reader's 1 MiB limit must not apply to backups.\n- **A failed backup must not damage an existing file:** write it completely, then replace the target. A missing parent folder is `not_found`, and any other unwritable target (such as a directory) is `invalid_input`.\n- **Input rules:** exactly one of `purchase`, `return` or `rule`, as a string, else `invalid_input`; an id of the wrong kind is `not_found`. `why` follows the same limits as other text and is `null` in `undo-list` when omitted, `redo` ignores it, and `include_undone` must be a boolean if given.\n- **`undo-list` shows only the current state:** `redo` removes the entry, and undoing again puts it at the end with the new `why`. Past undos and redos stay recorded, as ADR 0005 requires.\n- **An undone rule:** lines it assigned keep their shares and `{\"by\":\"rule\",\"rule\":\"<id>\"}` reason. It no longer applies or suppresses a suggestion, and `redo` returns it to its original place in rule priority without re-applying it to anything.\n- **Undone purchases appear only where asked for:** only `purchase-get` and `purchase-list` with `include_undone:true` show them; `purchase-search` and `purchase-count` ignore that flag. Every printed purchase, including from `purchase-add` and `receipt-read`, carries `undone`.\n\nDeveloper 2:\n- **Backup file permissions:** the file holds every merchant, person, project and reason, so it must be owner-only (`0600`) from the moment it is created, including when it replaces a more widely readable file. Write to a new, randomly named temp file in the target's directory (exclusive create, `0600`), flush it and `rename` it over the target, removing the temp file on any failure, so a failed backup leaves the old one intact.\n- **Backup destination:** any path the caller can write is allowed, as the ticket asks, but an existing target that is not a regular file (directory, FIFO, device, or a symlink to one) is `invalid_input`. A symlink to a regular file is replaced by the rename, not written through, and a path containing NUL or an unwritable destination gets a fixed `invalid_input` message, not `internal_error`.\n- **Restore treats the file as hostile:** parse it only as data (JSON with a format marker and version), and take table and column names only from fixed lists in code, never from the file. Pass every value as a query parameter, and never execute SQL or anything else found in the file.\n- **Restore validates before it trusts:** check the shape, types and the same bounds as normal input (text length and storability, real dates, currency, amounts), and reject unknown tables or fields. Any constraint or cast failure from Postgres must also come out as `invalid_input` with a fixed message that quotes no file content, path or connection string (ADR 0012).\n- **Restore is all or nothing and cannot mix with other writers:** in one transaction, lock all engine tables, check that every one of them is empty (including history tables, but not `schema_migrations`), then insert. Sequence positions must be reset transactionally (`ALTER TABLE \u2026 RESTART WITH`, not `setval`), so a failed restore leaves the database untouched.\n- **Restore file reading:** open non-blocking and require a regular file, as `src/cli/file.ts` does, so a FIFO or `/dev/zero` cannot hang or exhaust the process. Do not reuse its 1 MiB cap, which real backups will exceed; set and document a much larger limit, and make sure `backup` never produces a file that `restore` refuses.\n- **Backup completeness and contents:** read everything in one `REPEATABLE READ` transaction, including retired shares, decisions, removed and undone records and reasons. Include nothing else: no `DATABASE_URL`, environment or host details.\n- **Undone records cannot be changed through other commands:** `line-assign`, `line-split` and `return-add` on an undone purchase's line are `not_found`, and `duplicate-resolve` and `duplicate-list` must not act on or show a case where either side is undone. The check belongs under the same row lock as the write (`lockLine`, `lockPurchase` in `src/storage/`), so a concurrent `undo` cannot slip between them.\n- **Hidden means hidden everywhere:** filter undone purchases, returns and rules in the shared queries, not command by command, including `returned` sums, totals, duplicate matching, `rule-apply` and `rule-suggest`. Only `purchase-get`, `include_undone` and `undo-list` reveal them, and purchases removed as duplicates stay hidden and are `not_found` to `undo`.\n- **`redo` cannot break limits:** under the line lock, bringing back a return that no longer fits (its amount has since been returned again) is `conflict`, so undo, return, redo cannot return more than was paid. Concurrent `undo`/`redo` of one thing must let exactly one succeed.\n- **Input and audit:** require exactly one of `purchase`, `return` or `rule`, as a string. Bound and check `why` with `asText`, and keep each undo and redo with its time and reason rather than overwriting or deleting (ADR 0005).\n- **Tell the user what a backup is:** the README should say the file is unencrypted and holds everything, including things undone or removed, so undo is not erasure. It should also say that the format check catches damaged or foreign files but not deliberate edits, so restore only files you trust.\n\nDeveloper 3:\n- **Don't break fresh `migrate`.** `listForMatching` shares `FROM` with every other read and runs inside migration 003's step, so adding the undone filter to `FROM` would fail on an empty database, before the new column or table exists. Give it its own query that uses only 003-era schema, and test `migrate` both on an empty database and on one at 004 with data.\n- **Undoing or redoing a return** must, in one transaction and under the line lock, retire the line's splits and re-place all returns that are not undone, in the order added. Both `returned` sums and `listReturns` must skip undone ones; redo is `conflict` if the amount no longer fits because it was returned again.\n- **Returns on an undone purchase:** `lockLine` must treat undone like removed, so `line-assign`, `line-split` and `return-add` give `not_found`. `undo`/`redo` of a return there must be `conflict` (redo the purchase first), because `placeReturns` would otherwise retire every split and place none.\n- **Undo state and concurrency:** keep a new migration's undo records (kind, id, why, identity `seq`, undone time, redone time), never deleted. Lock the thing and then check its state in a later statement, so two concurrent undos give one success and one `conflict`; `undo-list` orders by `seq`, not by timestamp.\n- **Undone is separate from `removed`:** a purchase removed by `duplicate-resolve` is `not_found` to `undo` and stays hidden even with `include_undone`. Undone purchases leave `duplicate-list` and `duplicate-resolve` (`conflict`) without their case being resolved, so redo restores it; a live copy of an undone original keeps its flag.\n- **Backup must be complete and lossless:** read every data table (including retired rows, removed purchases and undo records) in one `REPEATABLE READ` transaction. Have Postgres serialise each row (`to_jsonb(t)::text`) and load it with `jsonb_populate_record`, so bigints, dates and timestamps never pass through JS numbers or `Date`.\n- **Restore keeps ids and order:** insert in foreign-key order with `OVERRIDING SYSTEM VALUE`, then restart every identity column past its maximum with transactional `ALTER TABLE \u2026 RESTART WITH`, not `setval`. Test that things added, and things undone, after a restore sort last.\n- **Restore is all-or-nothing and race-safe:** in one transaction, lock all data tables, then check that every one is empty (`conflict` otherwise), then insert. Two concurrent restores, or a restore racing a write, must not merge data.\n- **Bad files:** give the file a format marker, version, migration list and checksum over the body, and validate them all before inserting. Truncated, edited, foreign or non-regular files, and any data error during insert, are `invalid_input` with nothing stored; a missing file is `not_found`, checked before emptiness.\n- **A failed backup must not destroy the previous one:** write a temporary file in the same directory, fsync it, then rename it over the target, and remove the temporary file on failure. A missing parent directory is `not_found`; a directory or other non-regular target, or an unwritable path, is `invalid_input`, never `internal_error`.\n- **No size cap on backups:** don't reuse `readTextFile`, whose 1 MiB limit would make a real backup impossible to restore. Relative paths resolve against the caller's current directory (`bin/engine` already leaves it alone), and table names must not be tied to the `public` schema, since tests run in their own schema via `search_path`.\n\nDeveloper 4:\n- **Backup must cover future tables and columns without edits.** Discover tables and columns from the database catalog (all except `schema_migrations`) and copy whole rows. If table order for foreign keys is listed by hand, a test must fail when a table is missing from it; the same discovery drives restore's \"holds anything\" check.\n- **Version the backup file.** Give it an engine marker, a format version and the applied migration names. Restore accepts only the exact same migration set and otherwise returns `invalid_input`; this leaves one clear place to add upgrading older backups later.\n- **Restore must reproduce stored values exactly.** Have Postgres emit and load the rows (e.g. `to_jsonb` and `jsonb_populate_recordset`), never passing bigints or timestamps through JS numbers or `Date`. Insert identity `seq` values with `OVERRIDING SYSTEM VALUE`, advance every discovered sequence past them, and do it all in one transaction with the tables locked.\n- **Store undo state once, for every kind.** Use one `undos` table (kind, thing id, why, its own order, time) that redo deletes from, separate from `removed_at`. One core table of kinds, each with its lookup and after-change step, serves `undo`, `redo` and `undo-list`, so a new kind is one entry.\n- **Define \"live\" in one place per store.** All ordinary reads of purchases, returns (both the sums and `listReturns`) and rules go through it, so later search, totals and rule features inherit it. Only `purchase-get`, `include_undone` and undo/redo explicitly ask for undone purchases, and a duplicate-resolve removal stays `not_found` everywhere, including undo.\n- **Do not break migration 003.** `listForMatching` shares `FROM` in `postgres-duplicates.ts` and runs before the new migration exists, so it must not refer to `undos`; give it its own unchanged filter.\n- **Keep return splits derived by replaying live returns in order.** Undo and redo of a return call `placeReturns`, which must lock and read the line even when its purchase is undone (today's `lockLine` would return nothing and leave no splits). Redo is `conflict` if the returned total would exceed the line amount.\n- **Duplicate cases are hidden, not rewritten.** While either purchase of a case is undone, `duplicate-list` omits it, `duplicate_of` is `null` and `duplicate-resolve` is `conflict`; redo then brings it back with no repair code.\n- **Keep file handling and database copying apart.** Path resolution and file I/O belong in `src/cli`, and dump and load in their own `src/storage` module behind a small interface, not as per-entity `Tx` methods. A later change of file layout or destination then touches one side only.\n- **Test the round trip generically.** Back up a database that has every kind of record, including undone, removed and retired ones, restore it, and compare every table's rows and the next insert's order. A later ticket's new data is then checked by extending only the setup.\n\nDeveloper 5:\n- **Settle the clash over commands on an undone purchase:** `line-assign`, `line-split`, `return-add` and `duplicate-resolve` give `conflict`, not `not_found`, because the ids still exist and `purchase-get` prints them. So the line lock must report \"undone\" separately from \"missing or removed\".\n- **Settle the clash over returns on an undone purchase:** `undo` and `redo` of them are allowed, using a locked line read that includes undone purchases for re-placing. A return whose purchase was removed as a duplicate is `not_found`, like the purchase itself.\n- **Undo must not race the automatic readers:** `rule-apply` and `purchase-add` must lock the rules they use (`FOR SHARE`, rechecking that they are live), so a rule undone meanwhile assigns nothing. Undoing or redoing a purchase must take `lockMatching()` before its row lock, so a concurrent add cannot flag against a purchase just undone.\n- **Undo can create duplicate chains that break `duplicates.ts:43`:** with A undone, a new C is flagged against B, itself A's flagged copy, and after `redo` of A, B can be removed. In that `duplicate-resolve` transaction, repoint open cases whose original is B to B's original A, keeping the old target on record (ADR 0005).\n- **A live copy of an undone original shows no flag:** the notes above disagree, so decide that `duplicate_of` is `null`, the case is absent from `duplicate-list` and resolving it is `conflict` until `redo`. The ticket says undone purchases are not treated as something to be a copy of.\n- **Settle the backup table list:** discover tables and columns from the catalog for `current_schema()` only, excluding `schema_migrations`. Restore accepts file table and column names only if they exactly match that discovered set, and uses the catalog's quoted identifiers in SQL, never strings from the file.\n- **Settle the size limit and format:** use a header line (marker, version, migration names), one row per line, and a trailer with row count and SHA-256. Write and read it as a stream with batched inserts and no size cap, since a single JSON document hits Node's maximum string length and `backup` could then make a file `restore` cannot read. A bad trailer rolls the whole restore back.\n- **The in-memory store must implement the same undo behaviour (ADR 0003):** this includes filtering, the undone-aware line lock, return re-placement and undo history, with the undo cases added to the shared `behaves` tests in `test/store.test.ts`. Backup and restore are Postgres-only, stay outside `Tx`, and are tested through `bin/engine`.\n- **Path input and output:** `file` must be a non-empty string without NUL, else `invalid_input`. `backup` prints it exactly as given, not the resolved absolute path.\n\n# A check of the points against the project's decision records\n\n- **0005 (Developer 4, \"Store undo state once\"):** An `undos` table that `redo` deletes from removes rows for good and loses when and why the thing was undone. Mark the row as redone and keep it, as Developers 1\u20133 describe.\n- **0003 (Developers 4 and 5, backup and restore):** Keeping them outside `Tx`, Postgres-only and with no in-memory stand-in (Developer 5), or behind a separate interface (Developer 4), breaks the rule that all stored data is read and written through the one storage interface. Put dump and load on that interface, or rewrite 0003 to allow the exception.\n- **0012 (Developers 3 and 5, \"no size cap\"):** An uncapped restore file is unbounded input. Developer 2's large documented limit, listed in README.md and enforced by `backup` too, satisfies the record.\n- **0007 (undo, redo and removal times):** No point says these times come from the passed-in clock, with its stand-in used by the tests.\n- **0011 and 0013 (restore):** Restore inserts shares and return parts directly, bypassing the line lock and the one share-writing function, and no point checks that shares add up to the line's amount or that return placements are consistent. Validate this before committing, and have 0011 state restore's exception.\n- **0014 must be rewritten (ticket):** A match must now be against an earlier purchase that is neither removed nor undone. It should also say how an open case behaves while either side is undone.\n- **0014 must also cover the duplicate chain (Developer 5):** Undo and redo can leave an open case's original removable, so \"an original is never removed\" no longer holds by itself. If the team repoints cases, 0014 must say so, because the case would no longer simply name what was found when the purchase was added.\n- **0013 must be rewritten (ticket):** Undone returns are not placed, and undoing or redoing a return retires the parts and places the remaining returns again, not only when shares are replaced."
+}

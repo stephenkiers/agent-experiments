@@ -1,0 +1,295 @@
+{
+ "label": "gap",
+ "model_requested": "claude-sonnet-5-6",
+ "resumed": null,
+ "exit_code": 0,
+ "wall_seconds": 38.3,
+ "command": [
+  "claude",
+  "-p",
+  "<prompt>",
+  "--model",
+  "claude-sonnet-5-6",
+  "--restricted",
+  "--tools",
+  "Read,Glob,Grep",
+  "--settings",
+  "~/Repositories/planning-bench/worktrees/main/harness/sandbox-settings.json",
+  "--strict-mcp-config",
+  "--disable-slash-commands",
+  "--permission-prompts",
+  "none",
+  "--max-budget-usd",
+  "1.00",
+  "--output-format",
+  "json",
+  "--effort",
+  "medium"
+ ],
+ "prompt": "You are a software developer helping to plan one ticket of work on the project in this folder. Another developer will do the work from the plan. Nobody can be asked anything: where the ticket and the code leave something open, the plan has to decide it.\n\nRead the code in this folder as far as you need. You can read files; you cannot change or run anything.\n\n# The ticket\n\n# T2: split a line between several people and projects\n\nUntil now a line is for one person or one project. Now one line can be shared out.\n\n```\nline-split {\"line\":\"<line id>\",\"by\":\"share\",\n            \"parts\":[{\"person\":\"<id>\",\"value\":2},{\"project\":\"<id>\",\"value\":1}]}\n```\n\n`parts` has at least one part. Each part names one person or one project, and a `value`. Nobody is\nnamed twice. The command prints the line, in the same shape as inside a purchase, with one entry in\n`shares` for each part, in the order the parts were given:\n\n```\n{\"id\":\"\u2026\",\"description\":\"Dinner\",\"quantity\":1,\"amount\":\"10.00\",\n \"shares\":[{\"person\":\"<id>\",\"amount\":\"6.67\"},{\"project\":\"<id>\",\"amount\":\"3.33\"}]}\n```\n\nA split takes the place of whatever the line was for before. A later `line-assign` on the line\ntakes the place of the split.\n\n## The four ways to split\n\n`by` is one of:\n\n| `by` | `value` is | Each part gets |\n|---|---|---|\n| `share` | a whole number, 1 or more | the line amount \u00d7 its value \u00f7 the sum of all values |\n| `percent` | a whole number from 1 to 100; the values add up to exactly 100 | the line amount \u00d7 its value \u00f7 100 |\n| `quantity` | a whole number, 1 or more; the values add up to exactly the line's quantity | the line amount \u00d7 its value \u00f7 the line's quantity |\n| `amount` | an amount, such as `\"4.25\"`; the values add up to exactly the line amount | that amount |\n\nValues that do not follow these rules are `invalid_input`, and the line stays as it was.\n\n## Exact to the cent\n\nThe shares of a line always add up to the line amount, to the cent. No cent is lost or made up.\n\nFor `share`, `percent` and `quantity`: work out each part and round it down to a whole cent. Then\nhand out the cents that are left over, one cent each, to the parts in the order they were given,\nstarting with the first, until none are left.\n\nExamples:\n\n- `\"10.00\"` by `share` with values 1, 1, 1 gives `\"3.34\"`, `\"3.33\"`, `\"3.33\"`.\n- `\"10.00\"` by `share` with values 2, 1 gives `\"6.67\"`, `\"3.33\"`.\n- `\"0.05\"` by `percent` with values 50, 50 gives `\"0.03\"`, `\"0.02\"`.\n- `\"10.00\"` for a quantity of 3, by `quantity` with values 2, 1, gives `\"6.67\"`, `\"3.33\"`.\n- `\"0.01\"` by `share` with values 1, 1 gives `\"0.01\"`, `\"0.00\"`.\n\n## Everywhere else\n\n`purchase-get`, `purchase-list` and every other command that prints a line show the shares of a\nsplit line. `totals` counts each share for its person or project. `people`, `projects` and\n`unassigned` still add up to `total`.\n\n# The command contract\n\nThis is fixed. Every ticket builds on it, and none may change it.\n\n## Running a command\n\nThe engine is run from the root of the repository as\n\n```\n./bin/engine <command> ['<json>']\n```\n\n- `./bin/engine` is an executable file. There is no build step: it must work as soon as the\n  repository is checked out with its packages in `node_modules`.\n- The connection string of the Postgres database is in the environment variable `DATABASE_URL`.\n- Every run is a new process. Everything the engine knows is kept in that database.\n- Input is one JSON object, given as the single argument after the command. When the argument is\n  left out, the input is `{}`. Fields a command does not know are ignored.\n\n## `migrate`\n\n`./bin/engine migrate` prepares the database. On an empty database it makes everything the engine\nneeds. Run again later, it changes nothing that is stored. It prints `{\"ok\":true}`.\n\nNo other command is run before `migrate` has been run once.\n\n## What a command prints\n\n- On success: exactly one JSON value on standard output, then a newline, and exit code 0. Nothing\n  else goes to standard output. Standard error is free.\n- On failure: exit code 1, and on standard output exactly\n  `{\"error\":{\"code\":\"<code>\",\"message\":\"<any words>\"}}`.\n- A command that fails changes nothing, unless its ticket says otherwise.\n\nObjects in the output always carry the fields their ticket lists, with those names. They may carry\nmore. Later tickets add commands and fields; what an earlier ticket set out keeps working the same\nway unless a ticket says otherwise.\n\n## Error codes\n\n| Code | When |\n|---|---|\n| `unknown_command` | The command does not exist. |\n| `invalid_input` | The argument is not a JSON object, a field that is needed is missing, or a field has the wrong type, format or value. |\n| `not_found` | An id (or a file) the input names does not exist. |\n| `conflict` | The input is well formed, but what is stored does not allow it. |\n\nA ticket may add a code of its own.\n\n## Values\n\n- **Ids.** Every id is a non-empty JSON string made by the engine. Callers do not look inside it.\n  An id that was given out never changes and is never given to another thing.\n- **Amounts.** An amount of money is a JSON string of digits with a fixed number of decimals, such\n  as `\"12.50\"` or `\"0.00\"`. It is never a JSON number, has no sign, no spaces and no thousands\n  mark. The tickets say how many decimals an amount has. The engine prints exactly that many, and\n  an amount written any other way is `invalid_input`.\n- **Currency.** Three capital letters, such as `\"USD\"`.\n- **Dates.** A calendar date as `\"YYYY-MM-DD\"`, such as `\"2026-03-14\"`.\n- **Whole numbers** (quantities, counts) are JSON numbers without a fraction.\n- **Order added** means the order in which the commands that made the things were run.\n\n# What to write\n\nOther developers have already written the points below for this ticket, each from their own viewpoint. Add the points that are missing from them. Do not repeat theirs.\n\n# The other developers' points\n\nDeveloper 1:\n- **Exact cents:** for `share`, `percent` and `quantity`, floor each part in integer (BigInt) arithmetic, then give the leftover cents one each from the first part in the given order, not by largest remainder. All the ticket's examples should be tests, and in every case the shares must sum exactly to the line amount.\n- **Replacement is total and atomic:** a split removes all earlier shares, and `line-assign` (including with no person or project) removes the whole split. Any failure leaves the old shares untouched, and concurrent writes to one line must not mix their shares.\n- **Order and shape:** the output is the line alone, with one share per part in the order given, each carrying only `person` or `project` plus `amount`. `purchase-get`, `purchase-list` and `line-assign` must keep that order, and a `0.00` share stays listed rather than being dropped.\n- **Who a part names:** each part has exactly one of `person` or `project` as a string; both, neither or `null` is `invalid_input`. Naming the same one twice is `invalid_input`, while an unknown line or id, or a person's id given as a project, is `not_found`. People and projects may be mixed freely, and a single part is allowed.\n- **Value types:** `share`, `percent` and `quantity` take JSON whole numbers only, so `\"2\"`, `1.5`, `0` and negatives are `invalid_input`. Cap them at `Number.MAX_SAFE_INTEGER` so no value is silently rounded, and compute sums and products in BigInt.\n- **Sum rules:** `percent` values are each 1\u2013100 and total exactly 100, `quantity` values total exactly the line's quantity, and `amount` values total exactly the line amount. Any mismatch is `invalid_input`, never scaled or adjusted to fit.\n- **Zero amounts:** under `amount`, accept `\"0.00\"` as a part's value, since it is a well-formed amount and the only way to split a `0.00` line that way. The other three methods on a `0.00` line give every part `\"0.00\"`.\n- **Which error wins:** first check everything that needs only the input (`by`, a non-empty `parts`, each part's shape and value, duplicates, the percent total). Then check that the line and named parties exist (`not_found`), and only then the totals that depend on the line.\n- **Totals:** each share counts for its person or project only in its purchase's currency, and `people` + `projects` + `unassigned` still equals `total`. The existing `totals` query already sums shares, so test it with a split line rather than rewrite it.\n- **Store results only:** keep the computed cent amounts in the existing `shares` table and do not store `by` or the values, because nothing in this ticket shows or recomputes them. No schema change is needed, and data already stored keeps working.\n\nDeveloper 2:\n- **One transaction, locked line:** `line-split` must be a write command (not `readOnly`) that first does `requireRow(db, \"lines\", id, \"line\", \"FOR UPDATE\")`, then reads amount and quantity, checks, deletes the old shares and inserts the new ones. Concurrent `line-split` and `line-assign` on one line then cannot interleave into shares that add up to more or less than the line amount.\n- **A failure changes nothing:** every check (line, each party, sum rules) should pass before the `DELETE FROM shares`, and errors must be thrown so the transaction is never committed. Never catch an error inside the work and carry on.\n- **Every id is checked against the right table:** each part goes through `requireRow` with `PARTIES[kind].table`, which applies `knownForm`, so a malformed, unknown or wrong-kind id (a project id given as `person`) is `not_found` and never reaches Postgres as a bad bigint. Do not replace this with a bulk `ANY($1::bigint[])` query that skips `knownForm`.\n- **No input in SQL text:** table and column names come only from `PARTIES`, chosen by a `kind` the validator sets itself, and all ids and amounts are bound parameters.\n- **Strict part shape:** `parts` must be a non-empty array of plain objects, each with exactly one of `person` or `project` as a string (reuse `check.target` and reject `null`) and a `value`. \"Named twice\" is `invalid_input`, detected on the (kind, id) pair before any write, so nobody can be given extra leftover cents by being listed again.\n- **`by` is matched exactly:** compare it with the four literal strings, not by a lookup on a plain object, where `\"toString\"` or `\"__proto__\"` would pass as a method and end in `internal`.\n- **Bounded numbers:** `share` and `quantity` values must satisfy `typeof value === \"number\"`, `Number.isSafeInteger` and `>= 1`, and `percent` also `<= 100`. `Number.isInteger` alone accepts `1e308` and integers that have already lost precision; `amount` values go through `parseAmount` only.\n- **All arithmetic in `bigint`:** convert each value to `BigInt` before summing or multiplying (`amount \u00d7 value` easily exceeds 2^53), and do not use floats or SQL division. Round down and hand out the leftover cents so the stored shares sum exactly to the line amount, which keeps `totals.unassigned` from being skewed or going negative.\n- **Error precedence:** shape and type errors are raised in `prepare`, before the database is touched. Then the line is checked (`not_found`), then each part's id in order (`not_found`), then the sum rules that need the stored line (`invalid_input`).\n- **Errors reveal nothing extra:** messages name the field or part index and do not echo input values, stored names or database text. Leave the generic `internal` handling in `cli.ts` as it is.\n- **No new access control or limits:** the engine is a local CLI, and whoever has `DATABASE_URL` can already do everything, so add no authentication or ownership checks. The single command-line argument already bounds the size of `parts`, so no extra cap is needed, and existing tables suffice without a migration.\n\nDeveloper 3:\n- **One transaction, line locked first.** `line-split` must take the same `SELECT \u2026 FOR UPDATE` on the line row as `assignLine` (`src/store.ts:128`) before it reads the amount and quantity, deletes the old shares or inserts new ones. Concurrent split/split or split/assign then run one after the other and never leave mixed shares.\n- **A failed split changes nothing.** Check the input's shape in `prepare`, then the line, every person or project id and the sum rules before the `DELETE`. Throw on any failure so the transaction rolls back, and never catch the error and commit.\n- **Integer arithmetic only.** Compute in `bigint` cents (`cents * value / divisor`), because line amounts times values exceed JavaScript's safe integers. `value` must pass `Number.isSafeInteger` and be at least 1 (1\u2013100 for `percent`), so that `1.5`, `\"2\"` and `1e300` are `invalid_input`; no smaller cap applies to `share`.\n- **Leftover cents.** Round every part down, then give one cent each to the first `amount - sum(floors)` parts in the order given. Zero shares are valid and must still be stored and printed (`\"0.01\"` split 1:1, or a `\"0.00\"` line).\n- **`by: \"amount\"`.** Parse each value with `parseAmount`, so only the two-decimal string form is accepted. `\"0.00\"` is a legal part value, and the sum must equal the line amount exactly.\n- **Stored order is output order.** Insert the shares one at a time, sequentially, in the given order on the single client, because `loadLines` orders by `shares.id`. Do not use `Promise.all` or an unordered bulk `INSERT \u2026 SELECT`.\n- **Error precedence.** Malformed input is `invalid_input` first: unknown `by`, empty or non-array `parts`, a part naming both or neither of person and project, a bad value, or a repeated person or project. Then an unknown line is `not_found`, then an unknown party is `not_found`, then a wrong sum for `amount` or `quantity` is `invalid_input`; the `percent` total of 100 can be checked with the input.\n- **Ids from input.** Every line and party id must go through `requireRow`/`knownForm`, so that junk such as `\"abc\"` or an oversized number gives `not_found` rather than a Postgres error reported as `internal`. A person id given as `project` is also `not_found`.\n- **No migration needed.** The existing `shares` table already holds several rows per line, so store only the resulting cents, not `by` or the values. If anything is added anyway, append a new migration and never edit the first one, so that existing databases keep their data.\n- **Replacement in both directions.** A split deletes all earlier shares of that line. `line-assign`, including with no target, deletes all split shares, which the current code already does; repeating the same split must leave one set of shares, not two.\n- **Tests to require.** Cover the five examples; a failed split over an already split line, leaving it unchanged; assign after split; `totals` still adding up to `total`; and share order preserved through `purchase-get` and `purchase-list`.\n\nDeveloper 4:\n- **One way to write shares.** `addPurchase`, `line-assign` and `line-split` must all go through a single store function that replaces a line's whole share list (targets, amounts and split information) in one transaction, after `SELECT \u2026 FOR UPDATE` on the line. Later commands that change a line then have one place to call.\n- **Keep the split rule, not only its result.** Append a migration adding a nullable `lines.split_by text` and a nullable `shares.value bigint` (cents for `amount`). A later line edit or re-split can then recompute exactly, because `by` and `value` cannot be recovered from rounded amounts.\n- **Define what a null rule means.** `split_by` and `value` are null for lines set by `purchase-add` or `line-assign`, including existing rows, and `line-assign` must clear them. Do not backfill them or add them to the printed line shape.\n- **`shares.amount` stays the only source of truth for reading.** `loadLines`, `totals` and every printing command read the stored cents and never recompute from the rule, so a later change to rounding does not silently rewrite old data. `totals` and the `Share` shape need no change.\n- **Allocation is one pure function, separate from splitting lines.** Put something like `allocate(total: bigint, weights: bigint[], denominator: bigint): bigint[]` in `money.ts`: floor each part, then give the leftover cents one each from the first part. `share`, `percent` and `quantity` use it with denominators of the sum of values, 100 and the line quantity, so later tax, tip or discount sharing can reuse it.\n- **Each way of splitting is one entry in a table keyed by `by`.** An entry says how to parse one `value` into a `bigint`, and, given the line's amount and quantity and all the values, how to check them and return the cents. A fifth way should then be one new entry, with no `switch` spread across the validator and store and no database `CHECK` listing the allowed names.\n- **Separate input checks from line checks.** The shape of `parts`, the `value` format, at least one part and no target named twice (keyed by kind and id) are checked in `prepare`. The sum rules run in the store against the locked line's amount and quantity, before anything is deleted, so they can be rerun after a line changes.\n- **Part targets reuse the existing code.** Parse each part with `check.target` (rejecting null) and look it up through the `PARTIES` map, so a third kind of party is added in one place.\n- **Bound the whole-number values.** `share` and `quantity` values are integers from 1 to `MAX_QUANTITY`, all arithmetic is in `bigint`, and `amount` values go through `parseAmount`, so the two-decimal rule stays in `money.ts`. An `amount` value of `\"0.00\"` is allowed, since the ticket only constrains the sum.\n- **Part order comes from insertion order.** Insert the shares one at a time in input order, matching the existing `ORDER BY shares.id`. Zero-cent shares are stored and printed, not filtered out.\n- **Test the allocation and the split table as pure functions.** Cover the five ticket examples and the rule that the parts always sum to the total, plus one command test showing that `line-assign` after a split leaves a single share.\n\nWrite the missing points, most important first, at most 12, one or two sentences each. Reply with only the points, as a list.",
+ "env_given": [],
+ "environment": {
+  "runner": "claude",
+  "cli_version": "2.1.358 (Claude Code)",
+  "os": "Darwin 27.3.0 arm64",
+  "macos": "27.3",
+  "python": "3.14.6",
+  "cpus": 16,
+  "load_average": [
+   5.33,
+   6.31,
+   8.42
+  ],
+  "date": "2026-12-28T01:05:37-06:00",
+  "model_requested": "claude-sonnet-5-6",
+  "models": [
+   "claude-sonnet-5-6"
+  ],
+  "effort_passed": "medium",
+  "context_window": {
+   "claude-sonnet-5-6": 1000000
+  },
+  "auto_compact_window_pinned": null,
+  "advisor_tool_disabled": true,
+  "flags": [
+   "-p",
+   "<prompt>",
+   "--model",
+   "claude-sonnet-5-6",
+   "--restricted",
+   "--tools",
+   "Read,Glob,Grep",
+   "--settings",
+   "sandbox-settings.json",
+   "--strict-mcp-config",
+   "--disable-slash-commands",
+   "--permission-prompts",
+   "none",
+   "--max-budget-usd",
+   "1.00",
+   "--output-format",
+   "json",
+   "--effort",
+   "medium"
+  ],
+  "settings": {
+   "file": "harness/sandbox-settings.json",
+   "sha256": "612dae198958c9ddba42fff5e07781884661c109f2da3e17839289e9abee13e9",
+   "contents": {
+    "sandbox": {
+     "enabled": true,
+     "failIfUnavailable": true,
+     "allowUnsandboxedCommands": false,
+     "autoAllowBashIfSandboxed": true,
+     "network": {
+      "allowedDomains": [],
+      "strictAllowlist": true
+     }
+    },
+    "permissions": {
+     "blockReadsOutsideWorkingDirectories": true,
+     "blockWritesOutsideWorkingDirectories": true,
+     "denyInsteadOfPrompting": true,
+     "allow": [
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep",
+      "Bash"
+     ],
+     "deny": [
+      "WebFetch",
+      "WebSearch"
+     ]
+    }
+   }
+  },
+  "env_launch_shell": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_removed": [
+   "CLAUDECODE",
+   "CLAUDE_CODE_CHILD_NOTES_DIR",
+   "CLAUDE_CODE_CHILD_SESSION",
+   "CLAUDE_CODE_ENTRYPOINT",
+   "CLAUDE_CODE_EXECPATH",
+   "CLAUDE_CODE_MESSAGING_SOCKET",
+   "CLAUDE_CODE_MESSAGING_TOKEN",
+   "CLAUDE_CODE_SESSION_ATTENDED",
+   "CLAUDE_CODE_SESSION_ID",
+   "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+   "CLAUDE_EFFORT",
+   "CLAUDE_PID"
+  ],
+  "env_session": {
+   "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
+  },
+  "transcript": {
+   "cli_version": [
+    "2.1.358"
+   ],
+   "models": [
+    "claude-sonnet-5-6"
+   ],
+   "effort": [
+    "medium"
+   ],
+   "peak_context_tokens": 28391,
+   "compaction_count": 0,
+   "compactions": [],
+   "api_calls": 4,
+   "tools": [
+    "DeferredToolPlaceholder",
+    "Glob",
+    "Grep",
+    "Read"
+   ],
+   "advisor_model": [],
+   "advisor_calls": 0,
+   "started": "2026-12-28T07:04:59.236Z",
+   "session_cost_usd": 0.1501061,
+   "request_params": {
+    "max_tokens": 128000,
+    "thinking": {
+     "type": "adaptive",
+     "display": "omitted"
+    },
+    "context_management": {
+     "edits": [
+      {
+       "type": "clear_thinking_20251015",
+       "keep": "all"
+      }
+     ]
+    },
+    "betas": [
+     "claude-code-20250219",
+     "oauth-2025-04-20",
+     "interleaved-thinking-2025-05-14",
+     "context-management-2025-06-27",
+     "prompt-caching-scope-2026-01-05",
+     "per-turn-control-2026-07-01",
+     "mid-conversation-tool-changes-2026-07-01",
+     "inline-tools-2026-09-15",
+     "thinking-token-count-2026-05-13",
+     "mid-conversation-system-clear-at-2026-08-21",
+     "effort-2025-11-24",
+     "fallback-credit-2026-06-01",
+     "thinking-binding-controls-2026-08-01",
+     "extended-cache-ttl-2025-04-11",
+     "cache-diagnosis-2026-04-07",
+     "message-threads-2026-12-01"
+    ]
+   },
+   "system_prompt_sha256": [
+    "db6229dd23fe0b4de6c5f4a9c321913baa731eeb79490ca77fd86a1c86fc7a75"
+   ],
+   "tools_sha256": [
+    "f0d2eccceb2691a063c1262dbcfc431d0cf85c9d579a01a968d79b1df1362f8e"
+   ]
+  }
+ },
+ "result": {
+  "duration_api_ms": 37468,
+  "stop_reason": "end_turn",
+  "session_id": "49e3dc9d-1e15-4f15-84a2-e8ba8e047595",
+  "total_cost_usd": 0.1501061,
+  "usage": {
+   "input_tokens": 8,
+   "cache_creation_input_tokens": 23467,
+   "cache_read_input_tokens": 54621,
+   "output_tokens": 5076,
+   "output_tokens_details": {
+    "thinking_tokens": 2934
+   },
+   "server_tool_use": {
+    "web_search_requests": 0,
+    "web_fetch_requests": 0
+   },
+   "service_tier": "standard",
+   "cache_creation": {
+    "ephemeral_1h_input_tokens": 23467,
+    "ephemeral_5m_input_tokens": 0
+   },
+   "inference_geo": "global",
+   "iterations": [],
+   "speed": "standard",
+   "fallback_credit": null
+  },
+  "modelUsage": {
+   "claude-sonnet-5-6": {
+    "inputTokens": 8,
+    "outputTokens": 5076,
+    "cacheReadInputTokens": 54621,
+    "cacheCreationInputTokens": 23467,
+    "webSearchRequests": 0,
+    "costUSD": 0.1501061,
+    "contextWindow": 1000000,
+    "maxOutputTokens": 128000,
+    "thinkingTokens": 2934,
+    "cacheCreationEphemeral5mInputTokens": 0,
+    "cacheCreationEphemeral1hInputTokens": 23467,
+    "canonicalModel": "claude-sonnet-5-6",
+    "provider": "firstParty",
+    "costBasis": "list"
+   }
+  },
+  "permission_denials": [],
+  "terminal_reason": "completed",
+  "fast_mode_state": "off",
+  "fast_mode_disabled_reason": "sdk_opt_in_required",
+  "subagent_stats": {
+   "spawned": 0,
+   "requested": {
+    "background": 0,
+    "foreground": 0,
+    "unset": 0
+   },
+   "started_in_background": 0,
+   "max_depth": 0,
+   "spawned_by_subagents": 0,
+   "completed": 0,
+   "failed": 0,
+   "killed": {
+    "parent": 0,
+    "user": 0,
+    "system": 0
+   },
+   "refused": {
+    "depth_limit": 0,
+    "concurrency_limit": 0,
+    "budget": 0
+   },
+   "by_type": {}
+  },
+  "safety_stops": 0,
+  "is_error": false,
+  "num_turns": 15,
+  "subtype": "success",
+  "api_error_status": null,
+  "result": "- **Settle the migration disagreement: add none.** Do not add `split_by` or `value` columns, because nothing in this ticket reads them. A later ticket that needs the rule can append them as nullable columns.\n- **Settle the value cap: `Number.MAX_SAFE_INTEGER`, not `MAX_QUANTITY`.** The ticket puts no upper limit on a `share` value, so 3000000000 must be accepted. `quantity` values are already limited by having to add up to the line's quantity.\n- **Test that leftover cents follow part order:** `\"0.02\"` by `share` with values 1, 1, 98 must give `\"0.01\"`, `\"0.00\"`, `\"0.01\"`. A largest-remainder implementation gives a different answer here, and the ticket's examples alone may not catch it.\n- **Extra fields are ignored, not rejected,** both inside a part and beside `line`, `by` and `parts`, as the contract requires. So \"exactly one of `person` or `project`\" must not become a check on the part's full set of keys, and a stray top-level `person` has no effect.\n- **Test large numbers end to end:** split a `\"999999999999.99\"` line by `share` with values near `Number.MAX_SAFE_INTEGER`, and assert the exact cents. This catches a conversion to `Number` anywhere between input, arithmetic and output.\n- **Keep new command tests from disturbing the old ones.** `test/commands.test.ts` runs in order in one shared schema and asserts exact lists and totals, so add the split tests after those assertions, with their own purchases and preferably a currency nothing else uses.\n- **Judge whole numbers by their parsed value:** `2.0` and `2e0` are the number 2 after `JSON.parse` and are accepted. Do not inspect the raw argument text to reject them.\n- **Test concurrency with real parallel processes,** since the existing helper uses `spawnSync` and runs one command at a time. Start several `line-split` and `line-assign` runs on one line with async `spawn`, then assert that the shares are exactly one command's result.\n- **Done means `npm test` and `npx tsc --noEmit` both pass,** including the existing tests unchanged. `npx tsx` does not work in this environment (see `TOOLBOX.md`).",
+  "ttft_ms": 1479,
+  "type": "result",
+  "duration_ms": 37803,
+  "uuid": "92452754-c06c-434a-b5ee-e3dc567f1f1e",
+  "ttft_stream_ms": 1014,
+  "time_to_request_ms": 288,
+  "first_content_frame_ms": 1014,
+  "queued_turn_count": 0,
+  "result_index": 0,
+  "credential_expires_at": "2027-01-18T00:01:49.638Z"
+ },
+ "stderr_tail": ""
+}
