@@ -1,0 +1,122 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..c26533a 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -7,7 +7,7 @@ import { currencyInfo } from "../core/currency.ts";
+ import type { Clock, Files, IdSource } from "../core/ports.ts";
+ import { addPurchase, assignLine, getPurchase, listPurchases } from "../core/purchases.ts";
+ import { listReaders, listWaiting, type ReceiptReader, readReceipt, retryReceipts } from "../core/receipts.ts";
+-import { addRule, applyRules, listRules } from "../core/rules.ts";
++import { addRule, applyRules, listRules, releaseLine } from "../core/rules.ts";
+ import { countPurchases, searchPurchases } from "../core/search.ts";
+ import { splitLine } from "../core/split.ts";
+ import { addReturn } from "../core/returns.ts";
+@@ -55,6 +55,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["purchase-count", async ({ storage }, input) => countJson(await countPurchases(storage, input))],
+   ["line-assign", async ({ storage, clock }, input) => lineJson(await assignLine(storage, clock, input))],
+   ["line-split", async ({ storage, clock }, input) => lineJson(await splitLine(storage, clock, input))],
++  ["line-release", async ({ storage, clock }, input) => lineJson(await releaseLine(storage, clock, input))],
+   ["rule-add", async ({ storage, ids }, input) => ruleJson(await addRule(storage, ids, input))],
+   ["rule-list", async ({ storage }) => (await listRules(storage)).map(ruleJson)],
+   ["rule-apply", ({ storage, clock }) => applyRules(storage, clock)],
+diff --git a/src/core/rules.ts b/src/core/rules.ts
+index 1414757..85a34bf 100644
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -1,10 +1,10 @@
+-import { invalid } from "./errors.ts";
+-import { type Fields, target, text } from "./input.ts";
+-import { sharesByRule } from "./matching.ts";
++import { EngineError, invalid } from "./errors.ts";
++import { type Fields, id, target, text } from "./input.ts";
++import { reasonOf, sharesByRule } from "./matching.ts";
+ import type { Clock, IdSource } from "./ports.ts";
+-import { requireTarget } from "./purchases.ts";
++import { requireLine, requireNotUndone, requireTarget } from "./purchases.ts";
+ import type { Rule } from "./records.ts";
+-import type { Storage } from "../storage/storage.ts";
++import type { Storage, StoredLine } from "../storage/storage.ts";
+ 
+ export function addRule(storage: Storage, ids: IdSource, input: Fields): Promise<Rule> {
+   const match = text(input.match, "match");
+@@ -38,3 +38,16 @@ export function applyRules(storage: Storage, clock: Clock): Promise<{ assigned:
+     return { assigned };
+   });
+ }
++
++/** Takes a line's hand assignment off and runs the rules on it at once. */
++export function releaseLine(storage: Storage, clock: Clock, input: Fields): Promise<StoredLine> {
++  const lineId = id(input.line, "line");
++  return storage.write(async (writer) => {
++    const line = await requireLine(writer, lineId);
++    requireNotUndone(line);
++    if (reasonOf(line)?.by !== "hand") throw new EngineError("conflict", "that line was not assigned by hand");
++    const shares = sharesByRule(await writer.listRules(), line);
++    await writer.replaceShares(lineId, shares, { at: clock.now(), why: "line-release" });
++    return { ...line, shares };
++  });
++}
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 2761df1..eb6410d 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -196,6 +196,14 @@ test("rules and reasons are kept in Postgres", { skip }, async () => {
+   const line = (await ok("purchase-get", { id: before.id })).lines[0];
+   assert.deepEqual([line.shares, line.reason], [[{ project: shed.id, amount: "2.00" }], { by: "rule", rule: nails.id }]);
+   assert.deepEqual((await ok("line-assign", { line: line.id, person: ana.id })).reason, { by: "hand" });
++  const released = await ok("line-release", { line: line.id });
++  assert.deepEqual(released, line);
++  assert.deepEqual((await ok("purchase-get", { id: before.id })).lines[0], released);
++  assert.equal((await engine("line-release", { line: line.id })).value.error.code, "conflict");
++  assert.deepEqual(
++    await sql(`SELECT removed_why FROM shares WHERE line_id = '${line.id}' AND person_id IS NOT NULL`),
++    [{ removed_why: "line-release" }],
++  );
+   assert.ok(Array.isArray(await ok("rule-suggest")));
+ });
+ 
+diff --git a/tests/rules.test.ts b/tests/rules.test.ts
+index c35bbb6..8366b0b 100644
+--- a/tests/rules.test.ts
++++ b/tests/rules.test.ts
+@@ -96,3 +96,40 @@ test("lines a rule assigned do not count towards a suggestion", async () => {
+   await add("jam jar", "jam jar", "jam jar");
+   assert.deepEqual(await engine.ok("rule-suggest"), []);
+ });
++
++test("line-release hands a line back to the earliest rule that fits, or to nobody", async () => {
++  const { engine, ana, bo, kitchen, add } = await setup();
++  const [tea, bread] = await add({ description: "Green tea", for: { person: bo } }, { description: "Bread", for: { person: bo } });
++  const gone = (await engine.ok("rule-add", { match: "green", person: bo })).id;
++  await engine.ok("undo", { rule: gone });
++  const rule = (await engine.ok("rule-add", { match: "TEA", project: kitchen })).id;
++  await engine.ok("rule-add", { match: "green", person: ana });
++  await engine.ok("gift-mark", { line: tea.id, to: ana });
++
++  const released = await engine.ok("line-release", { line: tea.id });
++  assert.deepEqual(who(released), [[{ project: kitchen }], { by: "rule", rule }]);
++  assert.equal(released.shares[0].amount, "1.00");
++  assert.deepEqual((await engine.ok("purchase-list"))[0].lines[0], released);
++  assert.deepEqual(who(await engine.ok("line-release", { line: bread.id })), [[], null]);
++  assert.deepEqual(
++    engine.storage.removedShares.map(({ lineId }) => lineId),
++    [tea.id, bread.id],
++  );
++  // Now assigned by a rule, or for nobody: nothing of a person's to take off.
++  await engine.fails("conflict", "line-release", { line: tea.id });
++  await engine.fails("conflict", "line-release", { line: bread.id });
++});
++
++test("line-release takes a split line, and refuses undone and unknown ones", async () => {
++  const { engine, ana, bo, add } = await setup();
++  const [line] = await add("Rice");
++  await engine.ok("line-split", { line: line.id, by: "share", parts: [{ person: ana, value: 1 }, { person: bo, value: 1 }] });
++  const purchase = (await engine.ok("purchase-list"))[0].id;
++  await engine.ok("undo", { purchase });
++  await engine.fails("conflict", "line-release", { line: line.id });
++  await engine.ok("redo", { purchase });
++  assert.equal((await engine.ok("purchase-get", { id: purchase })).lines[0].shares.length, 2);
++  assert.deepEqual(who(await engine.ok("line-release", { line: line.id })), [[], null]);
++  await engine.fails("not_found", "line-release", { line: "no" });
++  for (const input of [{}, { line: "" }, { line: 1 }]) await engine.fails("invalid_input", "line-release", input);
++});

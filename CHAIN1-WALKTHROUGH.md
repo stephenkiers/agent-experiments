@@ -114,3 +114,4 @@ Test 1 was run as GAP1 (`GAP1-RESULTS.md`) and the first half of test 3 as CLASH
 (`CLASH1-RESULTS.md`). Neither has run the held-out case through a build.
 A follow-up to CLASH1, on who may change a record, was run as CLASH2 (`CLASH2-RESULTS.md`).
 Buried clashes and look-alike tickets were run as CLASH3 (`CLASH3-RESULTS.md`).
+A sentence setting a record's decision apart from its description was run as CLASH4 (`CLASH4-RESULTS.md`), which also has one table for the four clash tests.

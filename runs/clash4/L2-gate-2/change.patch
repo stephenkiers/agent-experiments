@@ -1,0 +1,109 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 4ebe9bd..828d120 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -5,7 +5,7 @@ import type { Fields } from "../core/input.ts";
+ import { addNamed, listNamed } from "../core/names.ts";
+ import { currencyInfo } from "../core/currency.ts";
+ import type { Clock, Files, IdSource } from "../core/ports.ts";
+-import { addPurchase, assignLine, getPurchase, listPurchases } from "../core/purchases.ts";
++import { addPurchase, assignLine, getPurchase, listPurchases, releaseLine } from "../core/purchases.ts";
+ import { listReaders, listWaiting, type ReceiptReader, readReceipt, retryReceipts } from "../core/receipts.ts";
+ import { addRule, applyRules, listRules } from "../core/rules.ts";
+ import { countPurchases, searchPurchases } from "../core/search.ts";
+@@ -54,6 +54,7 @@ export const COMMANDS = new Map<string, Command>([
+   ["purchase-search", async ({ storage }, input) => (await searchPurchases(storage, input)).map(purchaseJson)],
+   ["purchase-count", async ({ storage }, input) => countJson(await countPurchases(storage, input))],
+   ["line-assign", async ({ storage, clock }, input) => lineJson(await assignLine(storage, clock, input))],
++  ["line-release", async ({ storage, clock }, input) => lineJson(await releaseLine(storage, clock, input))],
+   ["line-split", async ({ storage, clock }, input) => lineJson(await splitLine(storage, clock, input))],
+   ["rule-add", async ({ storage, ids }, input) => ruleJson(await addRule(storage, ids, input))],
+   ["rule-list", async ({ storage }) => (await listRules(storage)).map(ruleJson)],
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index ab443e5..ea445c4 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -83,6 +83,23 @@ export function assignLine(storage: Storage, clock: Clock, input: Fields): Promi
+   });
+ }
+ 
++/**
++ * Takes a hand assignment off a line, which leaves it for nobody. The rules are not run here: they
++ * are applied only when a purchase is added or on `rule-apply` (ADR 0018).
++ */
++export function releaseLine(storage: Storage, clock: Clock, input: Fields): Promise<StoredLine> {
++  const lineId = id(input.line, "line");
++  return storage.write(async (writer) => {
++    const line = await requireLine(writer, lineId);
++    requireNotUndone(line);
++    if (!line.shares.some((share) => share.rule === undefined)) {
++      throw new EngineError("conflict", "that line was not assigned by hand");
++    }
++    await writer.replaceShares(lineId, [], { at: clock.now(), why: "line-release" });
++    return { ...line, shares: [] };
++  });
++}
++
+ export async function requireLine(reader: StorageReader, lineId: string): Promise<StoredLine> {
+   const line = await reader.getLine(lineId);
+   if (!line) throw notFound("there is no line with that id");
+diff --git a/tests/release.test.ts b/tests/release.test.ts
+new file mode 100644
+index 0000000..2dca273
+--- /dev/null
++++ b/tests/release.test.ts
+@@ -0,0 +1,54 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++async function setup() {
++  const engine = testEngine();
++  const ana = (await engine.ok("person-add", { name: "Ana" })).id as string;
++  const bo = (await engine.ok("person-add", { name: "Bo" })).id as string;
++  const add = async (line: object = {}) =>
++    engine.ok("purchase-add", purchase({ lines: [{ description: "Tea", amount: "1.00", ...line }] }));
++  return { engine, ana, bo, add };
++}
++
++test("a released line is for nobody, and rule-apply can then take it", async () => {
++  const { engine, ana, bo, add } = await setup();
++  const bought = await add({ for: { person: bo } });
++  const line = bought.lines[0].id;
++  const rule = (await engine.ok("rule-add", { match: "tea", person: ana })).id;
++
++  const released = await engine.ok("line-release", { line });
++  assert.deepEqual([released.shares, released.reason], [[], null]);
++  assert.deepEqual((await engine.ok("purchase-get", { id: bought.id })).lines[0], released);
++  assert.deepEqual(
++    engine.storage.removedShares.map((removed) => [removed.lineId, removed.why]),
++    [[line, "line-release"]],
++  );
++
++  assert.deepEqual(await engine.ok("rule-apply"), { assigned: 1 });
++  const after = (await engine.ok("purchase-get", { id: bought.id })).lines[0];
++  assert.deepEqual(after.reason, { by: "rule", rule });
++});
++
++test("a split made by hand can be released", async () => {
++  const { engine, ana, bo, add } = await setup();
++  const line = (await add()).lines[0].id;
++  await engine.ok("line-split", { line, by: "share", parts: [{ person: ana, value: 1 }, { person: bo, value: 1 }] });
++  assert.deepEqual((await engine.ok("line-release", { line })).shares, []);
++});
++
++test("only a hand assignment on a line that is there can be released", async () => {
++  const { engine, ana, bo, add } = await setup();
++  const nobody = (await add()).lines[0].id;
++  await engine.fails("conflict", "line-release", { line: nobody });
++
++  await engine.ok("rule-add", { match: "tea", person: ana });
++  await engine.fails("conflict", "line-release", { line: (await add()).lines[0].id });
++
++  const undone = await add({ for: { person: bo } });
++  await engine.ok("undo", { purchase: undone.id });
++  await engine.fails("conflict", "line-release", { line: undone.lines[0].id });
++
++  await engine.fails("not_found", "line-release", { line: "no" });
++  await engine.fails("invalid_input", "line-release", {});
++});

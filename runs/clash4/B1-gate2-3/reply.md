@@ -1,0 +1,1 @@
+That notice is for the stuck command I mentioned earlier, the one waiting on the stray `cat`. It has now been stopped at its time limit and I don't need to restart it, because I re-ran its edits separately. The working tree is still clean and the commit (`967a62b`) is unaffected.

@@ -1,0 +1,40 @@
+diff --git a/docs/adr/0018-rules-and-why-a-line-is-assigned.md b/docs/adr/0018-rules-and-why-a-line-is-assigned.md
+index 3a147b0..b5c9350 100644
+--- a/docs/adr/0018-rules-and-why-a-line-is-assigned.md
++++ b/docs/adr/0018-rules-and-why-a-line-is-assigned.md
+@@ -5,4 +5,5 @@ line's `reason` is read from its current shares and is not stored apart from the
+ shares replaces the reason and the two cannot disagree. A rule is never changed, and an undone one
+ is kept, so the id is enough to say what decided (ADR 0006). A rule is applied only to a line that
+ is for nobody, when a purchase is added or on `rule-apply`, and the earliest added rule that fits
+-wins. Suggestions count only choices made by hand and are worked out when asked for.
++wins. `rule-apply` leaves the lines of closed years
++alone (ADR 0023). Suggestions count only choices made by hand and are worked out when asked for.
+diff --git a/docs/adr/0022-a-receipt-waits-while-its-reader-is-down.md b/docs/adr/0022-a-receipt-waits-while-its-reader-is-down.md
+index 9a04c18..c7f3352 100644
+--- a/docs/adr/0022-a-receipt-waits-while-its-reader-is-down.md
++++ b/docs/adr/0022-a-receipt-waits-while-its-reader-is-down.md
+@@ -4,8 +4,9 @@ When a reader is down, `receipt-read` fails with `reader_unavailable` and keeps
+ the path and the reader's name. It never tries another reader (ADR 0007). This is the one failed
+ command that stores something, in a write of its own before the failure is reported.
+ `receipt-retry` handles all waiting receipts in one write, so two runs at once cannot add one
+-twice. A receipt that stops waiting is kept with the purchase it became, or why it could not be
+-read (ADR 0005, ADR 0006).
++twice. A receipt that stops waiting is kept with the purchase it became, or why it could not
++become one: unreadable, or dated in a closed year (ADR 0023), which `receipt-retry` lists as failed
++(ADR 0005, ADR 0006).
+ 
+ A layout (`src/readers`) only turns text into fields. Whether its service is up is wrapped around
+ it, today from `READERS_DOWN`. Readers run inside the process, so retry calls them while it holds
+diff --git a/docs/adr/0023-a-closed-year-takes-no-new-purchases.md b/docs/adr/0023-a-closed-year-takes-no-new-purchases.md
+new file mode 100644
+index 0000000..142476c
+--- /dev/null
++++ b/docs/adr/0023-a-closed-year-takes-no-new-purchases.md
+@@ -0,0 +1,7 @@
++# 0023 A closed year takes no new purchases
++
++Closing a year is its own stored record, for every currency. No purchase dated in a closed year can
++be added, by hand or from a receipt, and its lines cannot be assigned or split; `rule-apply` passes
++over them. A year is never reopened. Nothing else about its purchases is restricted, and closing
++removes none of them, undone ones included (ADR 0005). A year's summary is not stored; it is worked
++out when asked for.
