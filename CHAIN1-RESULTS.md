@@ -169,3 +169,9 @@ $9.47. The smoke before release cost $1.16 under its own name and is not counted
 - **The project is small.** Nine tickets and about 80 checks. A probe of one feature found no
   cost to the untidy trees; a longer life might.
 - The final trees are kept outside this repository; each run folder's `final.json` holds the hash.
+
+## After the results (2026-12-28)
+
+One made-up receipt was run through the four Sonnet and Opus final builds, and the owner restated
+the hypothesis as two camps of decisions (architecture and product). See `CHAIN1-WALKTHROUGH.md`.
+It is an observation made after seeing the results above and changes none of them.
