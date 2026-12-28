@@ -107,3 +107,8 @@ engine, tickets, checks and final builds; CHAIN1 is the base, not a dead end.
 
 A held-out case for all of them, from the owner and not yet run through any build: one diner is
 exempt from sales tax, so tax cannot be split by what each person ate.
+
+## Run since (2026-12-28)
+
+Test 1 was run as GAP1 (`GAP1-RESULTS.md`) and the first half of test 3 as CLASH1
+(`CLASH1-RESULTS.md`). Neither has run the held-out case through a build.

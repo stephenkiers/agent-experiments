@@ -1,0 +1,1 @@
+The background command that stopped at its time limit was my first attempt, the one stuck on the stray `cat > /dev/null`. I'm not restarting it, because the corrected run already did the work. The working tree is clean and the last commit is still `75d848a`, so nothing in my earlier summary changes.
