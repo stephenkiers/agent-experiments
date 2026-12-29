@@ -1,0 +1,33 @@
+diff --git a/docs/adr/0020-undo-is-a-record-beside-the-thing.md b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+index ab017f7..f8f7d26 100644
+--- a/docs/adr/0020-undo-is-a-record-beside-the-thing.md
++++ b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+@@ -5,7 +5,7 @@ row as redone and keeps it. The thing itself is never touched, so bringing it ba
+ exactly, in its old place in every order. Reads leave out what has a current undo; `purchase-get`
+ and `include_undone` are the exceptions. `undo-list` follows the order of the undo rows.
+ 
+-A line of an undone purchase cannot be assigned, split, returned, or marked or unmarked as a gift
++The tax and tip of an undone purchase cannot be set, and a line of it cannot be assigned, split, returned, or marked or unmarked as a gift
+ (`conflict`), so that `redo`
+ brings back what was there. Its returns can still be undone and redone. Redoing a return is a
+ `conflict` when its amount no longer fits what is left of the line.
+diff --git a/docs/adr/0023-tax-and-tip-follow-the-shares.md b/docs/adr/0023-tax-and-tip-follow-the-shares.md
+new file mode 100644
+index 0000000..037f571
+--- /dev/null
++++ b/docs/adr/0023-tax-and-tip-follow-the-shares.md
+@@ -0,0 +1,14 @@
++# 0023 Tax and tip are apart from the lines and follow the shares
++
++The tax and tip of a purchase are their own record on it, not lines and not shares. Setting them
++again marks the old record and keeps it (ADR 0005). A purchase's total is its line amounts plus
++both; it is worked out when read, so no stored total or line is rewritten. That total is the one
++search, counting and duplicate detection use.
++
++Who bears them is worked out when totals are asked for. Tax and tip together are divided once with
++`divide` (ADR 0002) over the purchase's shares, in proportion to their amounts as bought, in line
++order and then share order. A line for nobody takes its part as unassigned, and a share of nothing
++takes none. If every line amount is zero, all of it is unassigned. It is fixed arithmetic on stored
++records, so its result and where a leftover went are not stored, as for returns (ADR 0015).
++
++A return gives back the line amount only. Tax and tip stay, and stay with the same shares.

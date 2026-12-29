@@ -1,0 +1,49 @@
+diff --git a/docs/adr/0015-returns-are-taken-off-when-reading.md b/docs/adr/0015-returns-are-taken-off-when-reading.md
+index 30cbdab..c12cb2f 100644
+--- a/docs/adr/0015-returns-are-taken-off-when-reading.md
++++ b/docs/adr/0015-returns-are-taken-off-when-reading.md
+@@ -1,7 +1,7 @@
+ # 0015 Returns are taken off when reading
+ 
+-A return is stored as its own record on a line. A purchase's total and a line's amount and shares
+-are never rewritten. What is left of each share is worked out when totals are asked for, from the
++A return is stored as its own record on a line. A return never rewrites a purchase's total or a
++line's amount and shares. What is left of each share is worked out when totals are asked for, from the
+ shares the line has then, so a return follows the line when it is assigned or split again. Each
+ return is divided with `divide` (ADR 0002), no share giving more than it has left. It is fixed
+ arithmetic on stored records, so its result is not stored.
+diff --git a/docs/adr/0020-undo-is-a-record-beside-the-thing.md b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+index ab017f7..8efc728 100644
+--- a/docs/adr/0020-undo-is-a-record-beside-the-thing.md
++++ b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+@@ -7,5 +7,6 @@ and `include_undone` are the exceptions. `undo-list` follows the order of the un
+ 
+ A line of an undone purchase cannot be assigned, split, returned, or marked or unmarked as a gift
+ (`conflict`), so that `redo`
+-brings back what was there. Its returns can still be undone and redone. Redoing a return is a
++brings back what was there. Its tax and
++tip cannot be set either. Its returns can still be undone and redone. Redoing a return is a
+ `conflict` when its amount no longer fits what is left of the line.
+diff --git a/docs/adr/0023-tax-and-tip-belong-to-the-purchase.md b/docs/adr/0023-tax-and-tip-belong-to-the-purchase.md
+new file mode 100644
+index 0000000..d78ef34
+--- /dev/null
++++ b/docs/adr/0023-tax-and-tip-belong-to-the-purchase.md
+@@ -0,0 +1,17 @@
++# 0023 Tax and tip belong to the purchase
++
++Tax and tip are two amounts of a purchase, in its currency. They are not lines: they cannot be
++assigned, split, returned or marked as a gift, and rules and gift amounts take no notice of them.
++A purchase's `total` is its items with both, and that total is what searches, counts and the
++duplicate check (ADR 0016) compare and add up. Setting them later does not check for duplicates
++again. A replaced tax or tip is kept (ADR 0005).
++
++Whose they are is worked out when totals are asked for, and not stored (as in ADR 0015). Tax and tip
++of one purchase are added together and divided once with `divide` (ADR 0002), in proportion to what
++each person, each project and nobody has of the line amounts, from the shares the lines have then.
++Leftover money goes in the order they first appear on the lines. Who has nothing of the items has no
++part; when the items come to nothing, tax and tip are unassigned.
++
++Returns change neither: a return is money given back on a line, and at most the line amount. So the
++weights are the amounts before returns, and a return never moves tax or tip from one person to
++another. Money given back on tax or tip is entered by setting a lower one.
