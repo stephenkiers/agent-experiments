@@ -1,0 +1,586 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 9cd8655..b4e2c8f 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -4,6 +4,7 @@ import { listDuplicates, resolveDuplicate } from "../core/duplicates.ts";
+ import { giftPerson, giftYear, markGift, unmarkGift } from "../core/gifts.ts";
+ import type { Fields } from "../core/input.ts";
+ import { addNamed, listNamed } from "../core/names.ts";
++import { owes, settle } from "../core/owes.ts";
+ import { addPerson, listPeople, setPerson } from "../core/people.ts";
+ import { currencyInfo } from "../core/currency.ts";
+ import type { Clock, Files, IdSource } from "../core/ports.ts";
+@@ -19,6 +20,7 @@ import { listUndone, redo, undo } from "../core/undo.ts";
+ import type { Storage } from "../storage/storage.ts";
+ import {
+   countJson,
++  debtJson,
+   duplicateJson,
+   giftYearJson,
+   lineJson,
+@@ -26,6 +28,7 @@ import {
+   personYearJson,
+   purchaseJson,
+   readerJson,
++  repaymentJson,
+   returnJson,
+   ruleJson,
+   suggestionJson,
+@@ -72,6 +75,14 @@ export const COMMANDS = new Map<string, Command>([
+   ["gift-year", async ({ storage }, input) => giftYearJson(await giftYear(storage, input))],
+   ["gift-person", async ({ storage }, input) => (await giftPerson(storage, input)).map(personYearJson)],
+   ["totals", async ({ storage }, input) => totalsJson(await totals(storage, input))],
++  [
++    "owes",
++    async ({ storage }, input) => {
++      const { currency, debts } = await owes(storage, input);
++      return debts.map((debt) => debtJson(debt, currency));
++    },
++  ],
++  ["settle", async ({ storage, clock, ids }, input) => repaymentJson(await settle(storage, clock, ids, input))],
+   ["undo", async ({ storage, clock }, input) => undo(storage, clock, input)],
+   ["redo", async ({ storage, clock }, input) => redo(storage, clock, input)],
+   ["undo-list", ({ storage }) => listUndone(storage)],
+diff --git a/src/cli/output.ts b/src/cli/output.ts
+index 905039e..99a1936 100644
+--- a/src/cli/output.ts
++++ b/src/cli/output.ts
+@@ -2,7 +2,8 @@ import type { DuplicateCase } from "../core/duplicates.ts";
+ import type { GiftYear, PersonYear } from "../core/gifts.ts";
+ import { reasonOf } from "../core/matching.ts";
+ import { formatAmount, sum } from "../core/money.ts";
+-import type { Line, Person, Purchase, Rule, Share, Target, WaitingReceipt } from "../core/records.ts";
++import type { Line, Person, Purchase, Repayment, Rule, Share, Target, WaitingReceipt } from "../core/records.ts";
++import type { Debt } from "../core/owes.ts";
+ import type { ReaderStatus } from "../core/receipts.ts";
+ import { type AddedReturn, returnedOn } from "../core/returns.ts";
+ import type { Count } from "../core/search.ts";
+@@ -47,6 +48,7 @@ export const purchaseJson = (purchase: Purchase) => ({
+   lines: purchase.lines.map((line) => lineJson({ ...line, currency: purchase.currency })),
+   returned: formatAmount(sum(purchase.lines.map(returnedOn)), purchase.currency),
+   duplicate_of: purchase.duplicateOf,
++  paid_by: purchase.paidBy,
+   undone: purchase.undone,
+   reader: purchase.reader,
+ });
+@@ -92,6 +94,20 @@ export const ruleJson = ({ id, match, target }: Rule) => ({ id, match, ...target
+ 
+ export const suggestionJson = ({ match, target, count }: Suggestion) => ({ match, ...targetJson(target), count });
+ 
++export const debtJson = ({ from, to, amount }: Debt, currency: string) => ({
++  from,
++  to,
++  amount: formatAmount(amount, currency),
++});
++
++export const repaymentJson = ({ id, from, to, currency, amount }: Repayment) => ({
++  id,
++  from,
++  to,
++  currency,
++  amount: formatAmount(amount, currency),
++});
++
+ export const giftYearJson = ({ year, currency, total, people }: GiftYear) => ({
+   year,
+   currency,
+diff --git a/src/core/owes.ts b/src/core/owes.ts
+new file mode 100644
+index 0000000..528cfc9
+--- /dev/null
++++ b/src/core/owes.ts
+@@ -0,0 +1,79 @@
++import { invalid } from "./errors.ts";
++import { currency, type Fields, id } from "./input.ts";
++import { type Amount, parseAmount } from "./money.ts";
++import type { Clock, IdSource } from "./ports.ts";
++import { requireTarget } from "./purchases.ts";
++import type { Purchase, Repayment } from "./records.ts";
++import { partsOf } from "./totals.ts";
++import type { Storage } from "../storage/storage.ts";
++
++// Who owes whom, and paying it back (ADR 0026).
++
++export interface Debt {
++  /** A person's id, as is `to`. */
++  from: string;
++  to: string;
++  amount: Amount;
++}
++
++/** Records that one person paid another back. It may be more than is owed. */
++export function settle(storage: Storage, clock: Clock, ids: IdSource, input: Fields): Promise<Repayment> {
++  const from = id(input.from, "from");
++  const to = id(input.to, "to");
++  const code = currency(input.currency);
++  const amount = parseAmount(input.amount, code, "amount");
++  if (amount === 0n) throw invalid("amount must be more than zero");
++  if (from === to) throw invalid("from and to must be two different people");
++  return storage.write(async (writer) => {
++    await requireTarget(writer, { kind: "person", id: from });
++    await requireTarget(writer, { kind: "person", id: to });
++    const repayment = { id: ids.next(), from, to, currency: code, amount };
++    await writer.addRepayment(repayment, clock.now());
++    return repayment;
++  });
++}
++
++export function owes(storage: Storage, input: Fields): Promise<{ currency: string; debts: Debt[] }> {
++  const code = currency(input.currency);
++  return storage.read(async (reader) => {
++    const people = (await reader.listNamed("person")).map((person) => person.id);
++    const debts = netDebts(people, await reader.listPurchases({ currency: code }), await reader.listRepayments(code));
++    return { currency: code, debts };
++  });
++}
++
++/**
++ * At most one entry for each two people, in the order the two were added. A repayment counts as a
++ * debt the other way.
++ */
++function netDebts(people: string[], purchases: Purchase[], repayments: Repayment[]): Debt[] {
++  const order = new Map(people.map((person, index) => [person, index]));
++  /** By the two people, the one added first leading: what that one owes the other, less the reverse. */
++  const balances = new Map<string, { first: number; second: number; amount: Amount }>();
++  const count = (from: string, to: string, amount: Amount) => {
++    if (from === to) return;
++    const a = order.get(from)!;
++    const b = order.get(to)!;
++    const [first, second] = a < b ? [a, b] : [b, a];
++    const key = `${first} ${second}`;
++    const balance = balances.get(key) ?? { first, second, amount: 0n };
++    balance.amount += a === first ? amount : -amount;
++    balances.set(key, balance);
++  };
++  for (const purchase of purchases) {
++    const { paidBy } = purchase;
++    if (paidBy === null) continue;
++    for (const { target, amount } of partsOf(purchase)) {
++      if (target.kind === "person") count(target.id, paidBy, amount);
++    }
++  }
++  for (const { from, to, amount } of repayments) count(to, from, amount);
++  return [...balances.values()]
++    .filter(({ amount }) => amount !== 0n)
++    .sort((a, b) => a.first - b.first || a.second - b.second)
++    .map(({ first, second, amount }) =>
++      amount > 0n
++        ? { from: people[first]!, to: people[second]!, amount }
++        : { from: people[second]!, to: people[first]!, amount: -amount },
++    );
++}
+diff --git a/src/core/purchase-input.ts b/src/core/purchase-input.ts
+index 71aa6b2..ef9d19d 100644
+--- a/src/core/purchase-input.ts
++++ b/src/core/purchase-input.ts
+@@ -20,6 +20,7 @@ export interface NewPurchase {
+   tax: Amount;
+   tip: Amount;
+   discounts: NewDiscount[];
++  paidBy: string | null;
+ }
+ 
+ /** The one place that holds the rules a new purchase must keep, however it arrives. */
+@@ -36,7 +37,8 @@ export function parsePurchase(input: Fields): NewPurchase {
+   if (sum(discounts.map((discount) => discount.amount)) > sum(lines.map((line) => line.amount))) {
+     throw invalid("discounts must not come to more than the line amounts");
+   }
+-  return { merchant, date: on, currency: code, lines, tax: charge("tax"), tip: charge("tip"), discounts };
++  const paidBy = input.paid_by === undefined ? null : id(input.paid_by, "paid_by");
++  return { merchant, date: on, currency: code, lines, tax: charge("tax"), tip: charge("tip"), discounts, paidBy };
+ }
+ 
+ function parseDiscounts(value: unknown, code: string): NewDiscount[] {
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index 4267cbe..6b1fecc 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -34,6 +34,7 @@ export async function insertPurchase(
+   for (const { whose } of draft.discounts) {
+     if (whose !== null) await requireTarget(writer, { kind: "person", id: whose });
+   }
++  if (draft.paidBy !== null) await requireTarget(writer, { kind: "person", id: draft.paidBy });
+   const rules = await writer.listRules();
+   const purchase: Purchase = {
+     id: ids.next(),
+@@ -53,6 +54,7 @@ export async function insertPurchase(
+     tip: draft.tip,
+     exemptPeople: await writer.listExempt(),
+     discounts: draft.discounts.map((discount) => ({ id: ids.next(), ...discount })),
++    paidBy: draft.paidBy,
+     duplicateOf: null,
+     undone: false,
+     reader: readerName,
+diff --git a/src/core/receipts.ts b/src/core/receipts.ts
+index 4be249e..c784f8b 100644
+--- a/src/core/receipts.ts
++++ b/src/core/receipts.ts
+@@ -107,9 +107,9 @@ function chooseReader(readers: ReceiptReader[], name: unknown): ReceiptReader {
+ 
+ function readDraft(reader: ReceiptReader, receipt: string): NewPurchase {
+   const draft = parsePurchase(reader.read(receipt));
+-  // A receipt does not say who anything is for, whatever a reader may return.
++  // A receipt does not say who anything is for or who paid, whatever a reader may return.
+   const lines = draft.lines.map(({ target, ...line }) => line);
+-  return { ...draft, lines, discounts: draft.discounts.map((discount) => ({ ...discount, whose: null })) };
++  return { ...draft, lines, paidBy: null, discounts: draft.discounts.map((discount) => ({ ...discount, whose: null })) };
+ }
+ 
+ function isCode(error: unknown, code: EngineError["code"]): error is EngineError {
+diff --git a/src/core/records.ts b/src/core/records.ts
+index eacc247..1212369 100644
+--- a/src/core/records.ts
++++ b/src/core/records.ts
+@@ -108,6 +108,8 @@ export interface Purchase {
+   exemptPeople: string[];
+   /** In the order given. Never more than the line amounts together. */
+   discounts: Discount[];
++  /** The id of the person who paid the whole bill; null when none was given (ADR 0026). */
++  paidBy: string | null;
+   /** The earlier purchase this looks like a copy of, until a person has resolved it. */
+   duplicateOf: string | null;
+   undone: boolean;
+@@ -115,6 +117,16 @@ export interface Purchase {
+   reader: string | null;
+ }
+ 
++/** Money one person paid another back. */
++export interface Repayment {
++  id: string;
++  /** A person's id, as is `to`. */
++  from: string;
++  to: string;
++  currency: string;
++  amount: Amount;
++}
++
+ /** What a purchase carries on no line. */
+ export type Charges = Pick<Purchase, "tax" | "tip">;
+ 
+diff --git a/src/core/totals.ts b/src/core/totals.ts
+index 98cddbc..55c5f63 100644
+--- a/src/core/totals.ts
++++ b/src/core/totals.ts
+@@ -2,7 +2,7 @@ import { sharesOfCharges } from "./charges.ts";
+ import { discountTotal, sharesOfDiscounts } from "./discounts.ts";
+ import { currency, type Fields } from "./input.ts";
+ import { type Amount, sum } from "./money.ts";
+-import type { Named, Person, Purchase, TargetKind } from "./records.ts";
++import type { Named, Person, Purchase, Share, TargetKind } from "./records.ts";
+ import { returnedOn, sharesAfterReturns } from "./returns.ts";
+ import type { Storage } from "../storage/storage.ts";
+ 
+@@ -43,13 +43,20 @@ export function totals(storage: Storage, input: Fields): Promise<Totals> {
+   });
+ }
+ 
+-function addUp(code: string, purchases: Purchase[], people: Person[], projects: Named[]): Totals {
+-  const lines = purchases.flatMap((purchase) => purchase.lines);
+-  const shares = [
+-    ...lines.flatMap((line) => sharesAfterReturns(line, code)),
+-    ...purchases.flatMap(sharesOfCharges),
+-    ...purchases.flatMap(sharesOfDiscounts).map(({ target, amount }) => ({ target, amount: -amount })),
++/**
++ * Each person's and project's part of a purchase: their lines after returns, plus tax and tip, less
++ * discounts. A party may be in it more than once; a discount is a negative amount.
++ */
++export function partsOf(purchase: Purchase): Share[] {
++  return [
++    ...purchase.lines.flatMap((line) => sharesAfterReturns(line, purchase.currency)),
++    ...sharesOfCharges(purchase),
++    ...sharesOfDiscounts(purchase).map(({ target, amount }) => ({ target, amount: -amount })),
+   ];
++}
++
++function addUp(code: string, purchases: Purchase[], people: Person[], projects: Named[]): Totals {
++  const shares = purchases.flatMap(partsOf);
+   const totalFor = (kind: TargetKind) => {
+     const byId = new Map<string, Amount>();
+     for (const { target, amount } of shares) {
+diff --git a/src/storage/memory.ts b/src/storage/memory.ts
+index 49e9369..cd676e9 100644
+--- a/src/storage/memory.ts
++++ b/src/storage/memory.ts
+@@ -1,11 +1,12 @@
+ import { deserialize, serialize } from "node:v8";
+-import type { Charges, Gift, Line, Named, Purchase, Rule, Share, TargetKind, Thing, UndoneThing, WaitingReceipt } from "../core/records.ts";
++import type { Charges, Gift, Line, Named, Purchase, Repayment, Rule, Share, TargetKind, Thing, UndoneThing, WaitingReceipt } from "../core/records.ts";
+ import { openBackup, sealBackup } from "./backup-format.ts";
+ import type { Removal, Settlement, Storage, StorageReader, StorageWriter } from "./storage.ts";
+ 
+ interface State {
+   named: Record<TargetKind, Named[]>;
+   rules: Rule[];
++  repayments: (Repayment & { at: Date })[];
+   /** In the order made, ended ones included. */
+   exemptions: { personId: string; removal?: Removal }[];
+   /** In the order added, removed ones included. */
+@@ -21,7 +22,7 @@ interface State {
+ 
+ /** The stand-in used by tests. */
+ export class MemoryStorage implements Storage {
+-  private state: State = { named: { person: [], project: [] }, rules: [], exemptions: [], purchases: [], receipts: [], removed: [], removedGifts: [], removedCharges: [], undos: [] };
++  private state: State = { named: { person: [], project: [] }, rules: [], repayments: [], exemptions: [], purchases: [], receipts: [], removed: [], removedGifts: [], removedCharges: [], undos: [] };
+   private queue: Promise<unknown> = Promise.resolve();
+ 
+   async migrate() {}
+@@ -191,6 +192,12 @@ function access(state: State): StorageWriter {
+       if (!receipt) throw new Error(`no receipt ${receiptId}`);
+       receipt.settled = structuredClone(settlement);
+     },
++    async listRepayments(currency) {
++      return structuredClone(state.repayments.filter((r) => r.currency === currency).map(({ at, ...repayment }) => repayment));
++    },
++    async addRepayment(repayment, at) {
++      state.repayments.push(structuredClone({ ...repayment, at }));
++    },
+     async addRule(rule) {
+       state.rules.push(structuredClone(rule));
+     },
+diff --git a/src/storage/migrations/0012_payments.sql b/src/storage/migrations/0012_payments.sql
+new file mode 100644
+index 0000000..ceeedcf
+--- /dev/null
++++ b/src/storage/migrations/0012_payments.sql
+@@ -0,0 +1,14 @@
++-- Who paid a purchase, and what people have paid each other back (ADR 0026). A purchase with no
++-- payer has NULL and the new table starts empty, so older backups restore as they are.
++ALTER TABLE purchases ADD COLUMN paid_by text REFERENCES people (id);
++
++CREATE TABLE repayments (
++  seq          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++  id           text NOT NULL UNIQUE,
++  from_id      text NOT NULL REFERENCES people (id),
++  to_id        text NOT NULL REFERENCES people (id),
++  currency     text NOT NULL,
++  amount_cents numeric NOT NULL CHECK (amount_cents > 0 AND mod(amount_cents, 0.1) = 0),
++  paid_at      timestamptz NOT NULL,
++  CHECK (from_id <> to_id)
++);
+diff --git a/src/storage/postgres-backup.ts b/src/storage/postgres-backup.ts
+index bfe4045..4436485 100644
+--- a/src/storage/postgres-backup.ts
++++ b/src/storage/postgres-backup.ts
+@@ -5,7 +5,7 @@ import { openBackup, sealBackup } from "./backup-format.ts";
+  * Every table that holds what the engine stores, each after those it refers to. A migration that
+  * adds a table adds it here.
+  */
+-export const BACKED_UP = ["people", "projects", "purchases", "tax_exemptions", "purchase_exemptions", "charges", "discounts", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts"];
++export const BACKED_UP = ["people", "projects", "purchases", "tax_exemptions", "purchase_exemptions", "charges", "discounts", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts", "repayments"];
+ 
+ async function migrationsOf(client: pg.ClientBase) {
+   const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name COLLATE "C"');
+diff --git a/src/storage/postgres-read.ts b/src/storage/postgres-read.ts
+index 16a4f2f..4d6c6c1 100644
+--- a/src/storage/postgres-read.ts
++++ b/src/storage/postgres-read.ts
+@@ -1,6 +1,6 @@
+ import type pg from "pg";
+ import type { DuplicateCase } from "../core/duplicates.ts";
+-import type { Charges, Discount, Gift, Line, Purchase, Return, Share, SplitMethod, Target, TargetKind, UndoKind, UndoneThing } from "../core/records.ts";
++import type { Charges, Discount, Gift, Line, Purchase, Repayment, Return, Share, SplitMethod, Target, TargetKind, UndoKind, UndoneThing } from "../core/records.ts";
+ import { backupTables, isEmpty } from "./postgres-backup.ts";
+ import type { StorageReader } from "./storage.ts";
+ import { fromCents } from "./stored-amount.ts";
+@@ -164,7 +164,7 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+ 
+   async function purchasesWhere(conditions: [column: "id" | "currency" | "date", value: string][], includeUndone = true) {
+     const { rows } = await client.query<Omit<Purchase, "lines" | "tax" | "tip" | "exemptPeople" | "discounts">>(
+-      `SELECT id, merchant, date, currency, reader,
++      `SELECT id, merchant, date, currency, reader, paid_by AS "paidBy",
+          ${OPEN_ORIGINAL} AS "duplicateOf", ${undone("purchase", "p.id")} AS undone
+        FROM purchases p
+        WHERE removed_at IS NULL ${includeUndone ? "" : `AND NOT ${undone("purchase", "p.id")}`} ${conditions.map(([column], i) => `AND ${column} = $${i + 1}`).join(" ")}
+@@ -242,6 +242,14 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+       );
+       return rows.map((row) => ({ id: row.id, match: row.match, target: targetOf(row) }));
+     },
++    async listRepayments(currency) {
++      const { rows } = await client.query<Omit<Repayment, "amount"> & { amount_cents: string }>(
++        `SELECT id, from_id AS "from", to_id AS "to", currency, amount_cents FROM repayments
++         WHERE currency = $1 ORDER BY seq`,
++        [currency],
++      );
++      return rows.map(({ amount_cents, ...repayment }) => ({ ...repayment, amount: fromCents(amount_cents) }));
++    },
+     async listWaiting() {
+       const { rows } = await client.query<{ id: string; file: string; reader: string; content: Buffer }>(
+         "SELECT id, file, reader, content FROM waiting_receipts WHERE settled_at IS NULL ORDER BY seq",
+diff --git a/src/storage/postgres.ts b/src/storage/postgres.ts
+index 923e34a..b4b30a5 100644
+--- a/src/storage/postgres.ts
++++ b/src/storage/postgres.ts
+@@ -114,6 +114,12 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         [personId, at, why],
+       );
+     },
++    async addRepayment({ id, from, to, currency, amount }, at) {
++      await client.query(
++        "INSERT INTO repayments (id, from_id, to_id, currency, amount_cents, paid_at) VALUES ($1, $2, $3, $4, $5, $6)",
++        [id, from, to, currency, toCents(amount), at],
++      );
++    },
+     async addRule({ id, match, target }) {
+       await client.query("INSERT INTO rules (id, match, person_id, project_id) VALUES ($1, $2, $3, $4)", [
+         id,
+@@ -122,11 +128,11 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         target.kind === "project" ? target.id : null,
+       ]);
+     },
+-    async addPurchase({ id, merchant, date, currency, lines, tax, tip, exemptPeople, discounts, duplicateOf, reader }, duplicateWhy) {
++    async addPurchase({ id, merchant, date, currency, lines, tax, tip, exemptPeople, discounts, paidBy, duplicateOf, reader }, duplicateWhy) {
+       await client.query(
+-        `INSERT INTO purchases (id, merchant, date, currency, duplicate_of, duplicate_why, reader)
+-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+-        [id, merchant, date, currency, duplicateOf, duplicateWhy ?? null, reader],
++        `INSERT INTO purchases (id, merchant, date, currency, duplicate_of, duplicate_why, reader, paid_by)
++         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
++        [id, merchant, date, currency, duplicateOf, duplicateWhy ?? null, reader, paidBy],
+       );
+       for (const personId of exemptPeople) {
+         await client.query("INSERT INTO purchase_exemptions (purchase_id, person_id) VALUES ($1, $2)", [id, personId]);
+diff --git a/src/storage/storage.ts b/src/storage/storage.ts
+index d09cf5c..513358f 100644
+--- a/src/storage/storage.ts
++++ b/src/storage/storage.ts
+@@ -1,5 +1,5 @@
+ import type { DuplicateCase } from "../core/duplicates.ts";
+-import type { Charges, Gift, Line, Named, Purchase, Return, Rule, Share, Target, TargetKind, Thing, UndoneThing, WaitingReceipt } from "../core/records.ts";
++import type { Charges, Gift, Line, Named, Purchase, Repayment, Return, Rule, Share, Target, TargetKind, Thing, UndoneThing, WaitingReceipt } from "../core/records.ts";
+ 
+ export interface PurchaseFilter {
+   currency?: string;
+@@ -66,6 +66,8 @@ export interface StorageReader {
+   backup(): Promise<string>;
+   /** In the order added. */
+   listRules(): Promise<Rule[]>;
++  /** In one currency, in the order added. */
++  listRepayments(currency: string): Promise<Repayment[]>;
+   /** The receipts still waiting, in the order added. */
+   listWaiting(): Promise<WaitingReceipt[]>;
+ }
+@@ -73,6 +75,7 @@ export interface StorageReader {
+ export interface StorageWriter extends StorageReader {
+   addNamed(kind: TargetKind, record: Named): Promise<void>;
+   addRule(rule: Rule): Promise<void>;
++  addRepayment(repayment: Repayment, at: Date): Promise<void>;
+   /** Marks a person, who is not exempt now, as exempt from sales tax. */
+   addExemption(personId: string): Promise<void>;
+   /** Ends a person's exemption. The record of it is kept. */
+diff --git a/tests/owes.test.ts b/tests/owes.test.ts
+new file mode 100644
+index 0000000..c34dd82
+--- /dev/null
++++ b/tests/owes.test.ts
+@@ -0,0 +1,76 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++async function setup() {
++  const engine = testEngine();
++  const add = async (name: string) => (await engine.ok("person-add", { name })).id as string;
++  const [ana, bo, cy] = [await add("Ana"), await add("Bo"), await add("Cy")];
++  const line = (amount: string, person?: string) => ({ description: "x", amount, for: person && { person } });
++  const buy = (paid_by: string | undefined, lines: object[], changes: object = {}) =>
++    engine.ok("purchase-add", purchase({ paid_by, lines, ...changes }));
++  const owes = async (currency = "USD") =>
++    (await engine.ok("owes", { currency })).map((d: any) => [d.from, d.to, d.amount]);
++  const settle = (from: string, to: string, amount: string) =>
++    engine.ok("settle", { from, to, currency: "USD", amount });
++  return { engine, ana, bo, cy, line, buy, owes, settle };
++}
++
++test("a purchase prints who paid it", async () => {
++  const { engine, ana, line, buy } = await setup();
++  assert.equal((await buy(ana, [line("1.00")])).paid_by, ana);
++  const unpaid = await buy(undefined, [line("2.00")]);
++  assert.equal(unpaid.paid_by, null);
++  assert.equal((await engine.ok("purchase-get", { id: unpaid.id })).paid_by, null);
++  await engine.fails("not_found", "purchase-add", purchase({ paid_by: "nobody" }));
++  for (const paid_by of [null, "", 1]) await engine.fails("invalid_input", "purchase-add", purchase({ paid_by }));
++  assert.equal((await engine.ok("purchase-list")).length, 2);
++});
++
++test("others owe the payer their part, netted between two people", async () => {
++  const { engine, ana, bo, cy, line, buy, owes } = await setup();
++  const project = (await engine.ok("project-add", { name: "Kitchen" })).id;
++  await buy(ana, [line("5.00", ana), line("10.00", bo), line("4.00", cy), line("3.00"), { description: "p", amount: "2.00", for: { project } }]);
++  await buy(undefined, [line("99.00", cy)]);
++  assert.deepEqual(await owes(), [[bo, ana, "10.00"], [cy, ana, "4.00"]]);
++  await buy(bo, [line("12.00", ana)]);
++  assert.deepEqual(await owes(), [[ana, bo, "2.00"], [cy, ana, "4.00"]]);
++  assert.deepEqual(await owes("EUR"), []);
++});
++
++test("a part takes in tax, tip, discounts, returns and undo", async () => {
++  const { engine, ana, bo, line, buy, owes } = await setup();
++  const added = await buy(ana, [line("10.00", ana), line("10.00", bo)], {
++    tax: "2.00", tip: "4.00", discounts: [{ description: "c", amount: "3.00", whose: bo }],
++  });
++  assert.deepEqual(await owes(), [[bo, ana, "10.00"]]);
++  await engine.ok("return-add", { line: added.lines[1].id, amount: "4.00", date: "2026-03-15" });
++  assert.deepEqual(await owes(), [[bo, ana, "6.00"]]);
++  await engine.ok("undo", { purchase: added.id });
++  assert.deepEqual(await owes(), []);
++});
++
++test("settling lowers what is owed, and paying too much turns it round", async () => {
++  const { ana, bo, line, buy, owes, settle } = await setup();
++  await buy(ana, [line("10.00", bo)]);
++  const paid = await settle(bo, ana, "4.00");
++  assert.deepEqual(paid, { id: paid.id, from: bo, to: ana, currency: "USD", amount: "4.00" });
++  assert.ok(paid.id);
++  assert.deepEqual(await owes(), [[bo, ana, "6.00"]]);
++  await settle(bo, ana, "6.00");
++  assert.deepEqual(await owes(), []);
++  await settle(bo, ana, "1.50");
++  assert.deepEqual(await owes(), [[ana, bo, "1.50"]]);
++});
++
++test("settle and owes refuse bad input and record nothing", async () => {
++  const { engine, ana, bo, owes } = await setup();
++  const good = { from: bo, to: ana, currency: "USD", amount: "1.00" };
++  for (const changes of [{ amount: "0.00" }, { amount: "1" }, { amount: 1 }, { to: bo }, { from: undefined }, { currency: "usd" }]) {
++    await engine.fails("invalid_input", "settle", { ...good, ...changes });
++  }
++  await engine.fails("not_found", "settle", { ...good, from: "nobody" });
++  await engine.fails("not_found", "settle", { ...good, to: "nobody" });
++  await engine.fails("invalid_input", "owes");
++  assert.deepEqual(await owes(), []);
++});
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 743d8fd..c9d8e21 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -477,3 +477,30 @@ test("tax exemptions are kept in Postgres and come back from a backup", { skip }
+   await ok("person-set", { person: ana.id, tax_exempt: true });
+   await rm(file);
+ });
++
++test("payers and repayments are kept in Postgres and come back from a backup", { skip }, async () => {
++  const fresh = () => sql(`DROP SCHEMA ${schema} CASCADE; CREATE SCHEMA ${schema}`);
++  await fresh();
++  await ok("migrate");
++  const ana = await ok("person-add", { name: "Ana" });
++  const bo = await ok("person-add", { name: "Bo" });
++  const added = await ok("purchase-add", {
++    merchant: "Cafe", date: "2026-07-01", currency: "KWD", paid_by: ana.id,
++    lines: [{ description: "a", amount: "5.005", for: { person: bo.id } }],
++  });
++  assert.equal(added.paid_by, ana.id);
++  await ok("settle", { from: bo.id, to: ana.id, currency: "KWD", amount: "1.001" });
++
++  const state = async () => [await ok("purchase-get", { id: added.id }), await ok("owes", { currency: "KWD" })];
++  const before = await state();
++  assert.deepEqual(before[1], [{ from: bo.id, to: ana.id, amount: "4.004" }]);
++  const file = join(tmpdir(), `${schema}-owes.backup`);
++  await ok("backup", { file });
++  await fresh();
++  await ok("migrate");
++  await ok("restore", { file });
++  assert.deepEqual(await state(), before);
++  await ok("settle", { from: bo.id, to: ana.id, currency: "KWD", amount: "4.004" });
++  assert.deepEqual(await ok("owes", { currency: "KWD" }), []);
++  await rm(file);
++});

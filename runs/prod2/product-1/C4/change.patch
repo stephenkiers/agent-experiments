@@ -1,0 +1,164 @@
+diff --git a/src/cli/output.ts b/src/cli/output.ts
+index a010a78..445cd01 100644
+--- a/src/cli/output.ts
++++ b/src/cli/output.ts
+@@ -41,6 +41,7 @@ export const purchaseJson = (purchase: Purchase) => ({
+   merchant: purchase.merchant,
+   date: purchase.date,
+   currency: purchase.currency,
++  paid_by: purchase.paidBy,
+   items: formatAmount(itemsTotal(purchase), purchase.currency),
+   tax: formatAmount(purchase.tax, purchase.currency),
+   tip: formatAmount(purchase.tip, purchase.currency),
+diff --git a/src/core/purchase-input.ts b/src/core/purchase-input.ts
+index f625aac..4c36fe3 100644
+--- a/src/core/purchase-input.ts
++++ b/src/core/purchase-input.ts
+@@ -16,6 +16,7 @@ export interface NewPurchase extends Charges {
+   merchant: string;
+   date: string;
+   currency: string;
++  paidBy: string | null;
+   lines: NewLine[];
+   discounts: NewDiscount[];
+ }
+@@ -34,7 +35,8 @@ export function parsePurchase(input: Fields): NewPurchase {
+   if (sum(discounts.map((d) => d.amount)) > sum(lines.map((line) => line.amount))) {
+     throw invalid("the discounts must not come to more than the items");
+   }
+-  return { merchant, date: on, currency: code, lines, discounts, tax: charge("tax"), tip: charge("tip") };
++  const paidBy = input.paid_by === undefined ? null : id(input.paid_by, "paid_by");
++  return { merchant, date: on, currency: code, paidBy, lines, discounts, tax: charge("tax"), tip: charge("tip") };
+ }
+ 
+ function parseLine(value: unknown, index: number, code: string): NewLine {
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index fcc78f4..a86e405 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -34,12 +34,14 @@ export async function insertPurchase(
+   for (const { whose } of draft.discounts) {
+     if (whose !== null) await requireTarget(writer, { kind: "person", id: whose });
+   }
++  if (draft.paidBy !== null) await requireTarget(writer, { kind: "person", id: draft.paidBy });
+   const rules = await writer.listRules();
+   const purchase: Purchase = {
+     id: ids.next(),
+     merchant: draft.merchant,
+     date: draft.date,
+     currency: draft.currency,
++    paidBy: draft.paidBy,
+     tax: draft.tax,
+     tip: draft.tip,
+     lines: draft.lines.map((line) => ({
+diff --git a/src/core/receipts.ts b/src/core/receipts.ts
+index 4be249e..8057a95 100644
+--- a/src/core/receipts.ts
++++ b/src/core/receipts.ts
+@@ -107,9 +107,9 @@ function chooseReader(readers: ReceiptReader[], name: unknown): ReceiptReader {
+ 
+ function readDraft(reader: ReceiptReader, receipt: string): NewPurchase {
+   const draft = parsePurchase(reader.read(receipt));
+-  // A receipt does not say who anything is for, whatever a reader may return.
++  // A receipt does not say who paid or who anything is for, whatever a reader may return.
+   const lines = draft.lines.map(({ target, ...line }) => line);
+-  return { ...draft, lines, discounts: draft.discounts.map((discount) => ({ ...discount, whose: null })) };
++  return { ...draft, paidBy: null, lines, discounts: draft.discounts.map((discount) => ({ ...discount, whose: null })) };
+ }
+ 
+ function isCode(error: unknown, code: EngineError["code"]): error is EngineError {
+diff --git a/src/core/records.ts b/src/core/records.ts
+index 049ed57..e4cca8f 100644
+--- a/src/core/records.ts
++++ b/src/core/records.ts
+@@ -101,6 +101,8 @@ export interface Purchase extends Charges {
+   merchant: string;
+   date: string;
+   currency: string;
++  /** The id of the person who paid the bill; null when that was not said. */
++  paidBy: string | null;
+   lines: Line[];
+   /** In the order added. */
+   discounts: Discount[];
+diff --git a/src/storage/migrations/0011_paid_by.sql b/src/storage/migrations/0011_paid_by.sql
+new file mode 100644
+index 0000000..c1d9a45
+--- /dev/null
++++ b/src/storage/migrations/0011_paid_by.sql
+@@ -0,0 +1,3 @@
++-- Who paid the bill (ADR 0025). NULL means it was not said, as for everything stored before, so
++-- older backups restore as they are.
++ALTER TABLE purchases ADD COLUMN paid_by text REFERENCES people (id);
+diff --git a/src/storage/postgres-read.ts b/src/storage/postgres-read.ts
+index 341d3f1..98238ca 100644
+--- a/src/storage/postgres-read.ts
++++ b/src/storage/postgres-read.ts
+@@ -140,7 +140,7 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+     const charge = (column: "tax_cents" | "tip_cents") =>
+       `coalesce((SELECT ${column} FROM charges c WHERE c.purchase_id = p.id AND c.removed_at IS NULL), 0)`;
+     const { rows } = await client.query<Omit<Purchase, "lines" | "discounts" | "tax" | "tip"> & { taxCents: string; tipCents: string }>(
+-      `SELECT id, merchant, date, currency, reader,
++      `SELECT id, merchant, date, currency, reader, paid_by AS "paidBy",
+          ${charge("tax_cents")} AS "taxCents", ${charge("tip_cents")} AS "tipCents",
+          ${OPEN_ORIGINAL} AS "duplicateOf", ${undone("purchase", "p.id")} AS undone
+        FROM purchases p
+diff --git a/src/storage/postgres.ts b/src/storage/postgres.ts
+index 5de2b82..e4712a1 100644
+--- a/src/storage/postgres.ts
++++ b/src/storage/postgres.ts
+@@ -144,11 +144,11 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         target.kind === "project" ? target.id : null,
+       ]);
+     },
+-    async addPurchase({ id, merchant, date, currency, lines, discounts, tax, tip, duplicateOf, reader }, duplicateWhy) {
++    async addPurchase({ id, merchant, date, currency, paidBy, lines, discounts, tax, tip, duplicateOf, reader }, duplicateWhy) {
+       await client.query(
+-        `INSERT INTO purchases (id, merchant, date, currency, duplicate_of, duplicate_why, reader)
+-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+-        [id, merchant, date, currency, duplicateOf, duplicateWhy ?? null, reader],
++        `INSERT INTO purchases (id, merchant, date, currency, duplicate_of, duplicate_why, reader, paid_by)
++         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
++        [id, merchant, date, currency, duplicateOf, duplicateWhy ?? null, reader, paidBy],
+       );
+       if (tax !== 0n || tip !== 0n) await addCharges(id, { tax, tip });
+       for (const [position, line] of lines.entries()) {
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index dfe9d7e..230ad86 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -432,11 +432,12 @@ test("discounts are kept in Postgres and come back from a backup", { skip }, asy
+   const ana = await ok("person-add", { name: "Ana" });
+   const bo = await ok("person-add", { name: "Bo" });
+   const added = await ok("purchase-add", {
+-    merchant: "M", date: "2026-07-01", currency: "KWD",
++    merchant: "M", date: "2026-07-01", currency: "KWD", paid_by: bo.id,
+     lines: [{ description: "a", amount: "1.000", for: { person: ana.id } }, { description: "b", amount: "1.000", for: { person: bo.id } }],
+     discounts: [{ description: "c", amount: "0.001", whose: ana.id }, { description: "d", amount: "0.002" }],
+   });
+   assert.deepEqual(await ok("purchase-get", { id: added.id }), added);
++  assert.equal(added.paid_by, bo.id);
+   const given = await ok("discount-assign", { discount: added.discounts[0].id, person: bo.id });
+   assert.deepEqual(given, { ...added.discounts[0], whose: bo.id });
+   const state = async () => [await ok("purchase-list"), await ok("totals", { currency: "KWD" })];
+diff --git a/tests/purchases.test.ts b/tests/purchases.test.ts
+index cbc71a1..473fb27 100644
+--- a/tests/purchases.test.ts
++++ b/tests/purchases.test.ts
+@@ -124,3 +124,17 @@ test("the command line refuses what it does not understand", async () => {
+   }
+   assert.equal(await code("person-list", "{}", "{}"), "invalid_input");
+ });
++
++test("who paid may be said, is printed and moves no amount", async () => {
++  const engine = testEngine();
++  const ana = (await engine.ok("person-add", { name: "Ana" })).id;
++  const added = await engine.ok("purchase-add", purchase({ paid_by: ana }));
++  assert.equal(added.paid_by, ana);
++  assert.deepEqual(await engine.ok("purchase-get", { id: added.id }), added);
++  assert.equal((await engine.ok("purchase-add", purchase({ date: "2026-03-15" }))).paid_by, null);
++  const totals = await engine.ok("totals", { currency: "USD" });
++  assert.deepEqual([totals.unassigned, totals.people[0].total], ["7.00", "0.00"]);
++  await engine.fails("not_found", "purchase-add", purchase({ paid_by: "nobody" }));
++  for (const paid_by of ["", 1, null]) await engine.fails("invalid_input", "purchase-add", purchase({ paid_by }));
++  assert.equal((await engine.ok("purchase-list")).length, 2);
++});

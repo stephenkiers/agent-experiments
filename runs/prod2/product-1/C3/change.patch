@@ -1,0 +1,166 @@
+diff --git a/src/cli/commands.ts b/src/cli/commands.ts
+index 59d7180..25b3659 100644
+--- a/src/cli/commands.ts
++++ b/src/cli/commands.ts
+@@ -4,7 +4,7 @@ import { listDuplicates, resolveDuplicate } from "../core/duplicates.ts";
+ import { giftPerson, giftYear, markGift, unmarkGift } from "../core/gifts.ts";
+ import type { Fields } from "../core/input.ts";
+ import { setCharges } from "../core/charges.ts";
+-import { addNamed, listNamed, setPerson } from "../core/names.ts";
++import { addPerson, addProject, listPeople, listProjects, setPerson } from "../core/names.ts";
+ import { currencyInfo } from "../core/currency.ts";
+ import type { Clock, Files, IdSource } from "../core/ports.ts";
+ import { addPurchase, assignLine, getPurchase, listPurchases } from "../core/purchases.ts";
+@@ -47,11 +47,11 @@ export type Command = (services: Services, input: Fields) => Promise<unknown>;
+ export const COMMANDS = new Map<string, Command>([
+   ["migrate", async ({ storage }) => (await storage.migrate(), { ok: true })],
+   ["currency-info", async (_services, input) => currencyInfo(input)],
+-  ["person-add", ({ storage, ids }, input) => addNamed(storage, ids, "person", input)],
+-  ["person-list", ({ storage }) => listNamed(storage, "person")],
++  ["person-add", ({ storage, clock, ids }, input) => addPerson(storage, clock, ids, input)],
++  ["person-list", ({ storage }) => listPeople(storage)],
+   ["person-set", ({ storage, clock }, input) => setPerson(storage, clock, input)],
+-  ["project-add", ({ storage, ids }, input) => addNamed(storage, ids, "project", input)],
+-  ["project-list", ({ storage }) => listNamed(storage, "project")],
++  ["project-add", ({ storage, ids }, input) => addProject(storage, ids, input)],
++  ["project-list", ({ storage }) => listProjects(storage)],
+   ["purchase-add", async ({ storage, ids }, input) => purchaseJson(await addPurchase(storage, ids, input))],
+   ["purchase-get", async ({ storage }, input) => purchaseJson(await getPurchase(storage, input))],
+   ["purchase-list", async ({ storage }, input) => (await listPurchases(storage, input)).map(purchaseJson)],
+diff --git a/src/core/names.ts b/src/core/names.ts
+index 8bd219d..9a649d5 100644
+--- a/src/core/names.ts
++++ b/src/core/names.ts
+@@ -1,24 +1,43 @@
+ import { notFound } from "./errors.ts";
+ import { boolean, type Fields, id, text } from "./input.ts";
+ import type { Clock, IdSource } from "./ports.ts";
+-import type { Named, TargetKind } from "./records.ts";
+-import type { Storage, StorageReader } from "../storage/storage.ts";
++import type { Named } from "./records.ts";
++import type { Storage } from "../storage/storage.ts";
+ 
+-export async function addNamed(storage: Storage, ids: IdSource, kind: TargetKind, input: Fields): Promise<Named> {
+-  const record = { id: ids.next(), name: text(input.name, "name") };
+-  await storage.write((writer) => writer.addNamed(kind, record));
++export type Person = Named & { tax_exempt: boolean };
++
++export async function addProject(storage: Storage, ids: IdSource, input: Fields): Promise<Named> {
++  const record = newNamed(ids, input);
++  await storage.write((writer) => writer.addNamed("project", record));
+   return record;
+ }
+ 
+-export function listNamed(storage: Storage, kind: TargetKind): Promise<Named[]> {
++export async function addPerson(storage: Storage, clock: Clock, ids: IdSource, input: Fields): Promise<Person> {
++  const record = newNamed(ids, input);
++  const exempt = input.tax_exempt === undefined ? false : boolean(input.tax_exempt, "tax_exempt");
++  await storage.write(async (writer) => {
++    await writer.addNamed("person", record);
++    if (exempt) await writer.setTaxExempt(record.id, true, { at: clock.now(), why: "person-add" });
++  });
++  return { ...record, tax_exempt: exempt };
++}
++
++const newNamed = (ids: IdSource, input: Fields): Named => ({ id: ids.next(), name: text(input.name, "name") });
++
++export function listProjects(storage: Storage): Promise<Named[]> {
++  return storage.read((reader) => reader.listNamed("project"));
++}
++
++export function listPeople(storage: Storage): Promise<Person[]> {
+   return storage.read(async (reader) => {
+-    const records = await reader.listNamed(kind);
+-    return kind === "person" ? markExempt(reader, records) : records;
++    const exempt = new Set(await reader.listTaxExempt());
++    const people = await reader.listNamed("person");
++    return people.map((person) => ({ ...person, tax_exempt: exempt.has(person.id) }));
+   });
+ }
+ 
+ /** Says whether a person pays sales tax. */
+-export function setPerson(storage: Storage, clock: Clock, input: Fields): Promise<Named & { tax_exempt: boolean }> {
++export function setPerson(storage: Storage, clock: Clock, input: Fields): Promise<Person> {
+   const personId = id(input.person, "person");
+   const exempt = boolean(input.tax_exempt, "tax_exempt");
+   return storage.write(async (writer) => {
+@@ -28,8 +47,3 @@ export function setPerson(storage: Storage, clock: Clock, input: Fields): Promis
+     return { ...person, tax_exempt: exempt };
+   });
+ }
+-
+-async function markExempt(reader: StorageReader, people: Named[]) {
+-  const exempt = new Set(await reader.listTaxExempt());
+-  return people.map((person) => (exempt.has(person.id) ? { ...person, tax_exempt: true } : person));
+-}
+diff --git a/tests/charges.test.ts b/tests/charges.test.ts
+index 58bf2b4..842255a 100644
+--- a/tests/charges.test.ts
++++ b/tests/charges.test.ts
+@@ -77,3 +77,31 @@ test("a return leaves tax and tip as they were", async () => {
+   await engine.ok("return-add", { line: added.lines[0].id, amount: "10.00", date: "2026-04-01" });
+   assert.deepEqual(await totals(), ["1.00", "1.00", "0.00", "0.00", "0.00"]);
+ });
++
++test("person-add takes tax_exempt, and every person prints it", async () => {
++  const engine = testEngine();
++  const ana = await engine.ok("person-add", { name: "Ana", tax_exempt: true });
++  const bo = await engine.ok("person-add", { name: "Bo" });
++  const cy = await engine.ok("person-add", { name: "Cy", tax_exempt: false });
++  assert.deepEqual([ana.tax_exempt, bo.tax_exempt, cy.tax_exempt], [true, false, false]);
++  assert.deepEqual(await engine.ok("person-list"), [ana, bo, cy]);
++  for (const tax_exempt of ["true", 1, null]) {
++    await engine.fails("invalid_input", "person-add", { name: "Di", tax_exempt });
++  }
++  assert.equal((await engine.ok("person-list")).length, 3);
++
++  const lines = [ana, bo].map((p) => ({ description: "x", amount: "10.00", for: { person: p.id } }));
++  await engine.ok("purchase-add", purchase({ lines, tax: "1.00" }));
++  const { total, people, unassigned } = await engine.ok("totals", { currency: "USD" });
++  assert.deepEqual([total, ...people.map((p: any) => p.total), unassigned], ["21.00", "10.00", "11.00", "0.00", "0.00"]);
++});
++
++test("discounts never move tax onto an exempt person", async () => {
++  const { engine, ana, bo, line, totals } = await setUp();
++  await engine.ok("person-set", { person: ana, tax_exempt: true });
++  const lines = [line("10.00", { person: ana }), line("10.00", { person: bo })];
++  const discounts = [{ description: "c", amount: "15.00", whose: bo }];
++  await engine.ok("purchase-add", purchase({ lines, tax: "2.00", discounts }));
++  // Bo's own money off takes all of Bo's part, tax included; the rest comes off the others.
++  assert.deepEqual(await totals(), ["7.00", "7.00", "0.00", "0.00", "0.00"]);
++});
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index 5a3833d..dfe9d7e 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -419,6 +419,9 @@ test("tax, tip and exemptions are kept in Postgres and come back from a backup",
+   await ok("charge-set", { purchase: added.id, tax: "0.000" });
+   assert.equal((await sql("SELECT count(*)::int AS n FROM charges"))[0]!.n, 3);
+   assert.equal((await sql("SELECT count(*)::int AS n FROM tax_exemptions"))[0]!.n, 2);
++  const cy = await ok("person-add", { name: "Cy", tax_exempt: true });
++  assert.equal(cy.tax_exempt, true);
++  assert.deepEqual((await ok("person-list")).at(-1), cy);
+   await rm(file);
+ });
+ 
+diff --git a/tests/purchases.test.ts b/tests/purchases.test.ts
+index 05faaa3..cbc71a1 100644
+--- a/tests/purchases.test.ts
++++ b/tests/purchases.test.ts
+@@ -39,14 +39,14 @@ test("a purchase prints its total, lines and shares", async () => {
+     currency: "USD",
+     total: "35.48",
+     unassigned: "3.50",
+-    people: [{ ...ana, total: "7.98" }],
++    people: [{ id: ana.id, name: "Ana", total: "7.98" }],
+     projects: [{ ...kitchen, total: "24.00" }],
+   });
+   assert.deepEqual(await engine.ok("totals", { currency: "EUR" }), {
+     currency: "EUR",
+     total: "0.00",
+     unassigned: "0.00",
+-    people: [{ ...ana, total: "0.00" }],
++    people: [{ id: ana.id, name: "Ana", total: "0.00" }],
+     projects: [{ ...kitchen, total: "0.00" }],
+   });
+ });

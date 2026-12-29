@@ -1,0 +1,708 @@
+diff --git a/src/cli/output.ts b/src/cli/output.ts
+index 22afb1f..d9264eb 100644
+--- a/src/cli/output.ts
++++ b/src/cli/output.ts
+@@ -38,6 +38,12 @@ export const purchaseJson = (purchase: Purchase) => ({
+   tax: formatAmount(purchase.tax, purchase.currency),
+   tip: formatAmount(purchase.tip, purchase.currency),
+   total: formatAmount(purchaseTotal(purchase), purchase.currency),
++  discounts: purchase.discounts.map(({ id, description, amount, whose }) => ({
++    id,
++    description,
++    amount: formatAmount(amount, purchase.currency),
++    whose,
++  })),
+   lines: purchase.lines.map((line) => lineJson({ ...line, currency: purchase.currency })),
+   returned: formatAmount(sum(purchase.lines.map(returnedOn)), purchase.currency),
+   duplicate_of: purchase.duplicateOf,
+diff --git a/src/core/charge-shares.ts b/src/core/charge-shares.ts
+index 460c8fc..25c34e6 100644
+--- a/src/core/charge-shares.ts
++++ b/src/core/charge-shares.ts
+@@ -7,29 +7,46 @@ export interface ChargeShare {
+   amount: Amount;
+ }
+ 
+-/**
+- * Divides tax and tip together in proportion to what each person or project, and nobody, has of the
+- * lines as bought; returns change nothing here (ADR 0023). Left over units go in the order each
+- * first appears on the lines. Nobody's part is not given back: it is what the others leave.
+- */
+-export function chargeShares(purchase: Purchase): ChargeShare[] {
+-  const parts = new Map<string, { target?: Target; weight: Amount }>();
+-  const add = (weight: Amount, target?: Target) => {
++/** What one person or project, or nobody (no target), has of a purchase. */
++export interface Part {
++  target?: Target;
++  amount: Amount;
++}
++
++export const partKey = (target?: Target) => (target ? JSON.stringify([target.kind, target.id]) : "");
++
++/** What each has of the lines as bought, in the order each first appears on them. None is zero. */
++export function lineParts(purchase: Purchase): Part[] {
++  const parts = new Map<string, Part>();
++  const add = (amount: Amount, target?: Target) => {
+     // A part of nothing takes nothing, so it must not be in line for a left over unit either.
+-    if (weight === 0n) return;
+-    const key = target ? JSON.stringify([target.kind, target.id]) : "";
+-    const part = parts.get(key);
+-    if (part) part.weight += weight;
+-    else parts.set(key, { target, weight });
++    if (amount === 0n) return;
++    const part = parts.get(partKey(target));
++    if (part) part.amount += amount;
++    else parts.set(partKey(target), { target, amount });
+   };
+   for (const line of purchase.lines) {
+     for (const share of line.shares) add(share.amount, share.target);
+     add(line.amount - sum(line.shares.map((share) => share.amount)));
+   }
++  return [...parts.values()];
++}
++
++/**
++ * Divides tax and tip together in proportion to what each has of the lines as bought; returns change
++ * nothing here (ADR 0023). Gives the part of each of `parts`, which are the purchase's `lineParts`.
++ */
++export function chargeParts(purchase: Purchase, parts: Part[]): Amount[] {
+   const charged = purchase.tax + purchase.tip;
+-  const found = [...parts.values()];
+   // With every line at zero there is nothing to go by, and it all stays with nobody.
+-  if (charged === 0n || found.length === 0) return [];
+-  const portions = divide(charged, found.map((part) => part.weight), unitOf(purchase.currency));
+-  return found.flatMap(({ target }, index) => (target ? [{ target, amount: portions[index]!.amount }] : []));
++  if (charged === 0n || parts.length === 0) return parts.map(() => 0n);
++  const weights = parts.map((part) => part.amount);
++  return divide(charged, weights, unitOf(purchase.currency)).map((portion) => portion.amount);
++}
++
++/** Nobody's part is not given back: it is what the others leave. */
++export function chargeShares(purchase: Purchase): ChargeShare[] {
++  const parts = lineParts(purchase);
++  const charges = chargeParts(purchase, parts);
++  return parts.flatMap(({ target }, index) => (target ? [{ target, amount: charges[index]! }] : []));
+ }
+diff --git a/src/core/discount-shares.ts b/src/core/discount-shares.ts
+new file mode 100644
+index 0000000..dfa0f22
+--- /dev/null
++++ b/src/core/discount-shares.ts
+@@ -0,0 +1,75 @@
++import { chargeParts, lineParts, partKey } from "./charge-shares.ts";
++import { type Amount, divide, sum, unitOf } from "./money.ts";
++import type { Purchase, Target } from "./records.ts";
++import { sharesAfterReturns } from "./returns.ts";
++
++/** How much of a purchase's discounts comes off one person or project. */
++export interface DiscountShare {
++  target: Target;
++  amount: Amount;
++}
++
++export const discountsTotal = (purchase: Purchase): Amount => sum(purchase.discounts.map((d) => d.amount));
++
++/**
++ * Who the discounts of a purchase come off (ADR 0024). A person's own come off their part first; the
++ * rest is shared in proportion to what each still has. Nobody is left below zero by a return.
++ * Nobody's part is not given back: it is what the others leave.
++ */
++export function discountShares(purchase: Purchase): DiscountShare[] {
++  const off = discountsTotal(purchase);
++  if (off === 0n) return [];
++  const unit = unitOf(purchase.currency);
++  const parts = lineParts(purchase);
++  const charges = chargeParts(purchase, parts);
++  const bought = parts.map((part, index) => part.amount + charges[index]!);
++
++  const own = parts.map(({ target }, index) => {
++    if (target?.kind !== "person") return 0n;
++    const brought = sum(purchase.discounts.filter((d) => d.whose === target.id).map((d) => d.amount));
++    return brought < bought[index]! ? brought : bought[index]!;
++  });
++  const planned = shareRest(off, own, bought, unit);
++
++  // Returns leave the plan alone, except where it would take more than someone has left.
++  const returned = returnedParts(purchase);
++  const left = parts.map(({ target }, index) => bought[index]! - (returned.get(partKey(target)) ?? 0n));
++  const held = planned.map((amount, index) => (amount < left[index]! ? amount : left[index]!));
++  const taken = shareRest(off, held, left, unit);
++
++  return parts.flatMap(({ target }, index) => (target ? [{ target, amount: taken[index]! }] : []));
++}
++
++/**
++ * Adds to `taken` what is still to come off of `off`, in proportion to what each has beyond what is
++ * already taken. `off` is no more than all of `has`, so none goes over what it has.
++ */
++function shareRest(off: Amount, taken: Amount[], has: Amount[], unit: Amount): Amount[] {
++  const rest = off - sum(taken);
++  if (rest === 0n) return taken;
++  const open = has.map((amount, index) => amount - taken[index]!);
++  // Those with nothing left must not be in line for a left over unit.
++  const indexes = [...open.keys()].filter((index) => open[index]! > 0n);
++  const portions = divide(rest, indexes.map((index) => open[index]!), unit);
++  const result = [...taken];
++  for (const [position, index] of indexes.entries()) result[index]! += portions[position]!.amount;
++  return result;
++}
++
++/** How much of each one's part has been returned. */
++function returnedParts(purchase: Purchase): Map<string, Amount> {
++  const byKey = new Map<string, Amount>();
++  const add = (amount: Amount, target?: Target) =>
++    byKey.set(partKey(target), (byKey.get(partKey(target)) ?? 0n) + amount);
++  for (const line of purchase.lines) {
++    const after = sharesAfterReturns(line, purchase.currency);
++    let onShares = 0n;
++    for (const [index, share] of line.shares.entries()) {
++      const gone = share.amount - after[index]!.amount;
++      add(gone, share.target);
++      onShares += gone;
++    }
++    add(sum(line.returns.map((r) => r.amount)) - onShares);
++  }
++  return byKey;
++}
+diff --git a/src/core/purchase-input.ts b/src/core/purchase-input.ts
+index c362c86..55a03a3 100644
+--- a/src/core/purchase-input.ts
++++ b/src/core/purchase-input.ts
+@@ -1,7 +1,7 @@
+ import { invalid } from "./errors.ts";
+-import { currency, date, type Fields, object, quantity, target, text } from "./input.ts";
+-import { type Amount, parseAmount } from "./money.ts";
+-import type { Charges, Target } from "./records.ts";
++import { currency, date, type Fields, id, object, quantity, target, text } from "./input.ts";
++import { type Amount, parseAmount, sum } from "./money.ts";
++import type { Charges, Discount, Target } from "./records.ts";
+ 
+ export interface NewLine {
+   description: string;
+@@ -15,8 +15,11 @@ export interface NewPurchase extends Charges {
+   date: string;
+   currency: string;
+   lines: NewLine[];
++  discounts: NewDiscount[];
+ }
+ 
++export type NewDiscount = Omit<Discount, "id">;
++
+ /** The one place that holds the rules a new purchase must keep, however it arrives. */
+ export function parsePurchase(input: Fields): NewPurchase {
+   if (!Array.isArray(input.lines) || input.lines.length === 0) {
+@@ -26,7 +29,27 @@ export function parsePurchase(input: Fields): NewPurchase {
+   const on = date(input.date);
+   const code = currency(input.currency);
+   const lines = input.lines.map((line, index) => parseLine(line, index, code));
+-  return { merchant, date: on, currency: code, lines, tax: charge(input.tax, code, "tax"), tip: charge(input.tip, code, "tip") };
++  const tax = charge(input.tax, code, "tax");
++  const tip = charge(input.tip, code, "tip");
++  const discounts = parseDiscounts(input.discounts, code);
++  if (sum(discounts.map((discount) => discount.amount)) > sum(lines.map((line) => line.amount))) {
++    throw invalid("the discounts must not come to more than the items");
++  }
++  return { merchant, date: on, currency: code, lines, discounts, tax, tip };
++}
++
++function parseDiscounts(value: unknown, code: string): NewDiscount[] {
++  if (value === undefined) return [];
++  if (!Array.isArray(value)) throw invalid("discounts must be an array");
++  return value.map((item, index) => {
++    const name = `discounts[${index}]`;
++    const discount = object(item, name);
++    return {
++      description: text(discount.description, `${name}.description`),
++      amount: parseAmount(discount.amount, code, `${name}.amount`),
++      whose: discount.whose === undefined ? null : id(discount.whose, `${name}.whose`),
++    };
++  });
+ }
+ 
+ function charge(value: unknown, code: string, field: string): Amount {
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index 29c6626..fcc78f4 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -31,6 +31,9 @@ export async function insertPurchase(
+   for (const line of draft.lines) {
+     if (line.target) await requireTarget(writer, line.target);
+   }
++  for (const { whose } of draft.discounts) {
++    if (whose !== null) await requireTarget(writer, { kind: "person", id: whose });
++  }
+   const rules = await writer.listRules();
+   const purchase: Purchase = {
+     id: ids.next(),
+@@ -48,6 +51,7 @@ export async function insertPurchase(
+       returns: [],
+       gift: null,
+     })),
++    discounts: draft.discounts.map((discount) => ({ id: ids.next(), ...discount })),
+     duplicateOf: null,
+     undone: false,
+     reader: readerName,
+diff --git a/src/core/receipts.ts b/src/core/receipts.ts
+index baf3197..b43ffb8 100644
+--- a/src/core/receipts.ts
++++ b/src/core/receipts.ts
+@@ -108,7 +108,11 @@ function chooseReader(readers: ReceiptReader[], name: unknown): ReceiptReader {
+ function readDraft(reader: ReceiptReader, receipt: string): NewPurchase {
+   const draft = parsePurchase(reader.read(receipt));
+   // A receipt does not say who anything is for, whatever a reader may return.
+-  return { ...draft, lines: draft.lines.map(({ target, ...line }) => line) };
++  return {
++    ...draft,
++    lines: draft.lines.map(({ target, ...line }) => line),
++    discounts: draft.discounts.map((discount) => ({ ...discount, whose: null })),
++  };
+ }
+ 
+ function isCode(error: unknown, code: EngineError["code"]): error is EngineError {
+diff --git a/src/core/records.ts b/src/core/records.ts
+index 412abfb..7bf917d 100644
+--- a/src/core/records.ts
++++ b/src/core/records.ts
+@@ -87,12 +87,23 @@ export interface Charges {
+   tip: Amount;
+ }
+ 
++/** Money taken off the whole bill, such as a coupon. */
++export interface Discount {
++  id: string;
++  description: string;
++  amount: Amount;
++  /** The id of the person who brought it; null when none was named. */
++  whose: string | null;
++}
++
+ export interface Purchase extends Charges {
+   id: string;
+   merchant: string;
+   date: string;
+   currency: string;
+   lines: Line[];
++  /** In the order given. They come to no more than the line amounts. */
++  discounts: Discount[];
+   /** The earlier purchase this looks like a copy of, until a person has resolved it. */
+   duplicateOf: string | null;
+   undone: boolean;
+diff --git a/src/core/returns.ts b/src/core/returns.ts
+index 45255cf..e2bfc86 100644
+--- a/src/core/returns.ts
++++ b/src/core/returns.ts
+@@ -1,10 +1,12 @@
+ import { EngineError, invalid } from "./errors.ts";
++import { discountsTotal } from "./discount-shares.ts";
+ import { date, type Fields, id } from "./input.ts";
+ import { type Amount, divide, formatAmount, parseAmount, parseAnyAmount, sum, unitOf } from "./money.ts";
+ import type { IdSource } from "./ports.ts";
+ import { requireLine, requireNotUndone } from "./purchases.ts";
+ import type { Line, Return, Share } from "./records.ts";
+-import type { Storage } from "../storage/storage.ts";
++import { itemsTotal } from "./totals.ts";
++import type { Storage, StorageReader } from "../storage/storage.ts";
+ 
+ export type AddedReturn = Return & { line: string; currency: string };
+ 
+@@ -20,6 +22,7 @@ export function addReturn(storage: Storage, ids: IdSource, input: Fields): Promi
+     const amount = parseAmount(input.amount, line.currency, "amount");
+     requireNotUndone(line);
+     requireRoom(line, amount, line.currency);
++    await requirePaidRoom(writer, line.purchaseId, amount);
+     const record = { id: ids.next(), date: on, amount };
+     await writer.addReturn(lineId, record);
+     return { ...record, line: lineId, currency: line.currency };
+@@ -34,6 +37,19 @@ export function requireRoom(line: Line, amount: Amount, currency: string) {
+   }
+ }
+ 
++/**
++ * A discounted purchase never has more returned on it than its items less the discounts, so that
++ * what was taken off is not given back as money (ADR 0024). Without discounts the lines see to it.
++ */
++export async function requirePaidRoom(reader: StorageReader, purchaseId: string, amount: Amount) {
++  const purchase = (await reader.getPurchase(purchaseId))!;
++  if (discountsTotal(purchase) === 0n) return;
++  const left = itemsTotal(purchase) - discountsTotal(purchase) - sum(purchase.lines.map(returnedOn));
++  if (amount > left) {
++    throw new EngineError("conflict", `only ${formatAmount(left, purchase.currency)} of this purchase is left to return`);
++  }
++}
++
+ /**
+  * The line's shares less its returns, taken one return at a time in the order added. Each return is
+  * divided in proportion to the shares, and no share gives more than it has left.
+diff --git a/src/core/totals.ts b/src/core/totals.ts
+index 1b81edc..ee177cf 100644
+--- a/src/core/totals.ts
++++ b/src/core/totals.ts
+@@ -1,4 +1,5 @@
+ import { chargeShares } from "./charge-shares.ts";
++import { discountShares, discountsTotal } from "./discount-shares.ts";
+ import { currency, type Fields } from "./input.ts";
+ import { type Amount, sum } from "./money.ts";
+ import type { Named, Purchase, TargetKind } from "./records.ts";
+@@ -20,9 +21,9 @@ export function itemsTotal(purchase: Purchase): Amount {
+   return sum(purchase.lines.map((line) => line.amount));
+ }
+ 
+-/** What the bill came to: the items with tax and tip. */
++/** What the bill came to: the items with tax and tip, less the discounts. */
+ export function purchaseTotal(purchase: Purchase): Amount {
+-  return itemsTotal(purchase) + purchase.tax + purchase.tip;
++  return itemsTotal(purchase) + purchase.tax + purchase.tip - discountsTotal(purchase);
+ }
+ 
+ export function totals(storage: Storage, input: Fields): Promise<Totals> {
+@@ -42,6 +43,7 @@ export function addUp(code: string, purchases: Purchase[], people: Named[], proj
+   const shares = [
+     ...lines.flatMap((line) => sharesAfterReturns(line, code)),
+     ...purchases.flatMap(chargeShares),
++    ...purchases.flatMap(discountShares).map(({ target, amount }) => ({ target, amount: -amount })),
+   ];
+   const totalFor = (kind: TargetKind) => {
+     const byId = new Map<string, Amount>();
+diff --git a/src/core/undo.ts b/src/core/undo.ts
+index 6bad95b..1243825 100644
+--- a/src/core/undo.ts
++++ b/src/core/undo.ts
+@@ -2,7 +2,7 @@ import { EngineError, invalid, notFound } from "./errors.ts";
+ import { type Fields, id, text } from "./input.ts";
+ import type { Clock } from "./ports.ts";
+ import { type Thing, UNDOABLE, type UndoneThing } from "./records.ts";
+-import { requireRoom } from "./returns.ts";
++import { requirePaidRoom, requireRoom } from "./returns.ts";
+ import type { Storage, StorageReader } from "../storage/storage.ts";
+ 
+ export function undo(storage: Storage, clock: Clock, input: Fields) {
+@@ -23,8 +23,9 @@ export function redo(storage: Storage, clock: Clock, input: Fields) {
+     if (!(await writer.isUndone(thing))) throw new EngineError("conflict", `that ${thing.kind} is not undone`);
+     if (thing.kind === "return") {
+       // Its amount may have been returned again since.
+-      const { line, amount, currency } = (await writer.getReturn(thing.id))!;
++      const { line, amount, currency, purchaseId } = (await writer.getReturn(thing.id))!;
+       requireRoom(line, amount, currency);
++      await requirePaidRoom(writer, purchaseId, amount);
+     }
+     await writer.endUndo(thing, clock.now());
+     return { ...thing, undone: false };
+diff --git a/src/storage/memory.ts b/src/storage/memory.ts
+index 544c497..6d23c71 100644
+--- a/src/storage/memory.ts
++++ b/src/storage/memory.ts
+@@ -77,7 +77,7 @@ function access(state: State): StorageWriter {
+   const findReturn = (id: string) => {
+     for (const { purchase, line } of allLines()) {
+       const record = line.returns.find((r) => r.id === id);
+-      if (record) return { line, record, currency: purchase.currency };
++      if (record) return { line, record, currency: purchase.currency, purchaseId: purchase.id };
+     }
+     return undefined;
+   };
+@@ -117,6 +117,7 @@ function access(state: State): StorageWriter {
+       return (
+         found && {
+           ...asLine(found.line),
++          purchaseId: found.purchase.id,
+           purchaseUndone: undone("purchase", found.purchase.id),
+           currency: found.purchase.currency,
+         }
+@@ -124,7 +125,9 @@ function access(state: State): StorageWriter {
+     },
+     async getReturn(id) {
+       const found = findReturn(id);
+-      return found && { amount: found.record.amount, currency: found.currency, line: asLine(found.line) };
++      return (
++        found && { amount: found.record.amount, currency: found.currency, purchaseId: found.purchaseId, line: asLine(found.line) }
++      );
+     },
+     async ruleExists(id) {
+       return state.rules.some((rule) => rule.id === id);
+diff --git a/src/storage/migrations/0010_discounts.sql b/src/storage/migrations/0010_discounts.sql
+new file mode 100644
+index 0000000..683c83f
+--- /dev/null
++++ b/src/storage/migrations/0010_discounts.sql
+@@ -0,0 +1,12 @@
++-- Money off a whole purchase (ADR 0024). No stored row changes, so an older backup, which has no
++-- such rows, restores as it is.
++CREATE TABLE discounts (
++  seq          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++  id           text NOT NULL UNIQUE,
++  purchase_id  text NOT NULL REFERENCES purchases (id),
++  description  text NOT NULL,
++  amount_cents numeric NOT NULL CHECK (amount_cents >= 0 AND mod(amount_cents, 0.1) = 0),
++  person_id    text REFERENCES people (id)
++);
++
++CREATE INDEX discounts_purchase ON discounts (purchase_id);
+diff --git a/src/storage/postgres-backup.ts b/src/storage/postgres-backup.ts
+index bc0cf9d..fd8e39f 100644
+--- a/src/storage/postgres-backup.ts
++++ b/src/storage/postgres-backup.ts
+@@ -5,7 +5,7 @@ import { openBackup, sealBackup } from "./backup-format.ts";
+  * Every table that holds what the engine stores, each after those it refers to. A migration that
+  * adds a table adds it here.
+  */
+-export const BACKED_UP = ["people", "projects", "purchases", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts", "charges"];
++export const BACKED_UP = ["people", "projects", "purchases", "lines", "rules", "shares", "returns", "gifts", "undos", "waiting_receipts", "charges", "discounts"];
+ 
+ async function migrationsOf(client: pg.ClientBase) {
+   const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name COLLATE "C"');
+diff --git a/src/storage/postgres-read.ts b/src/storage/postgres-read.ts
+index a01634d..a4ed33f 100644
+--- a/src/storage/postgres-read.ts
++++ b/src/storage/postgres-read.ts
+@@ -1,6 +1,6 @@
+ import type pg from "pg";
+ import type { DuplicateCase } from "../core/duplicates.ts";
+-import type { Charges, Gift, Line, Purchase, Return, Share, SplitMethod, Target, TargetKind, UndoKind, UndoneThing } from "../core/records.ts";
++import type { Charges, Discount, Gift, Line, Purchase, Return, Share, SplitMethod, Target, TargetKind, UndoKind, UndoneThing } from "../core/records.ts";
+ import { backupTables, isEmpty } from "./postgres-backup.ts";
+ import type { StorageReader } from "./storage.ts";
+ import { fromCents } from "./stored-amount.ts";
+@@ -130,8 +130,22 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+     );
+   }
+ 
++  async function discountsOf(purchaseIds: string[]) {
++    const { rows } = await client.query<Omit<Discount, "amount"> & { purchase_id: string; amount_cents: string }>(
++      `SELECT purchase_id, id, description, amount_cents, person_id AS whose FROM discounts
++       WHERE purchase_id = ANY($1) ORDER BY seq`,
++      [purchaseIds],
++    );
++    const byPurchase = new Map<string, Discount[]>();
++    for (const { purchase_id, id, description, amount_cents, whose } of rows) {
++      const discount = { id, description, amount: fromCents(amount_cents), whose };
++      byPurchase.set(purchase_id, [...(byPurchase.get(purchase_id) ?? []), discount]);
++    }
++    return byPurchase;
++  }
++
+   async function purchasesWhere(conditions: [column: "id" | "currency" | "date", value: string][], includeUndone = true) {
+-    const { rows } = await client.query<Omit<Purchase, "lines" | keyof Charges>>(
++    const { rows } = await client.query<Omit<Purchase, "lines" | "discounts" | keyof Charges>>(
+       `SELECT id, merchant, date, currency, reader,
+          ${OPEN_ORIGINAL} AS "duplicateOf", ${undone("purchase", "p.id")} AS undone
+        FROM purchases p
+@@ -140,7 +154,13 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+       conditions.map(([, value]) => value),
+     );
+     const charges = await chargesOf(rows.map((row) => row.id));
+-    const purchases = rows.map((row) => ({ ...row, ...(charges.get(row.id) ?? { tax: 0n, tip: 0n }), lines: [] as Line[] }));
++    const discounts = await discountsOf(rows.map((row) => row.id));
++    const purchases = rows.map((row) => ({
++      ...row,
++      ...(charges.get(row.id) ?? { tax: 0n, tip: 0n }),
++      lines: [] as Line[],
++      discounts: discounts.get(row.id) ?? [],
++    }));
+     const byId = new Map(purchases.map((p) => [p.id, p]));
+     for (const { purchaseId, line } of await linesWhere("purchase_id", [...byId.keys()])) {
+       byId.get(purchaseId)!.lines.push(line);
+@@ -206,7 +226,8 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+       const found = (await linesWhere("id", [id]))[0];
+       if (!found) return undefined;
+       const purchaseUndone = await isUndone(client, "purchase", found.purchaseId);
+-      return { ...found.line, purchaseUndone, currency: await currencyOf(found.purchaseId) };
++      const { line, purchaseId } = found;
++      return { ...line, purchaseId, purchaseUndone, currency: await currencyOf(purchaseId) };
+     },
+     async getReturn(id) {
+       const { rows } = await client.query<{ line_id: string; amount_cents: string }>(
+@@ -216,7 +237,12 @@ export function postgresReader(client: pg.ClientBase): StorageReader {
+       const [row] = rows;
+       const found = row && (await linesWhere("id", [row.line_id]))[0];
+       return (
+-        found && { amount: fromCents(row.amount_cents), currency: await currencyOf(found.purchaseId), line: found.line }
++        found && {
++          amount: fromCents(row.amount_cents),
++          currency: await currencyOf(found.purchaseId),
++          purchaseId: found.purchaseId,
++          line: found.line,
++        }
+       );
+     },
+     async ruleExists(id) {
+diff --git a/src/storage/postgres.ts b/src/storage/postgres.ts
+index a4ae838..c48fc6f 100644
+--- a/src/storage/postgres.ts
++++ b/src/storage/postgres.ts
+@@ -115,7 +115,7 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         target.kind === "project" ? target.id : null,
+       ]);
+     },
+-    async addPurchase({ id, merchant, date, currency, lines, duplicateOf, reader, tax, tip }, duplicateWhy) {
++    async addPurchase({ id, merchant, date, currency, lines, discounts, duplicateOf, reader, tax, tip }, duplicateWhy) {
+       await client.query(
+         `INSERT INTO purchases (id, merchant, date, currency, duplicate_of, duplicate_why, reader)
+          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+@@ -130,6 +130,12 @@ function postgresWriter(client: pg.ClientBase): StorageWriter {
+         await addShares(line.id, line.shares);
+       }
+       await addCharges(id, { tax, tip });
++      for (const discount of discounts) {
++        await client.query(
++          "INSERT INTO discounts (id, purchase_id, description, amount_cents, person_id) VALUES ($1, $2, $3, $4, $5)",
++          [discount.id, id, discount.description, toCents(discount.amount), discount.whose],
++        );
++      }
+     },
+     async replaceCharges(purchaseId, charges, { at, why }) {
+       await client.query(
+diff --git a/src/storage/storage.ts b/src/storage/storage.ts
+index 781ef69..86d90e9 100644
+--- a/src/storage/storage.ts
++++ b/src/storage/storage.ts
+@@ -8,10 +8,11 @@ export interface PurchaseFilter {
+   includeUndone?: boolean;
+ }
+ 
+-export type StoredLine = Line & { purchaseUndone: boolean; currency: string };
++export type StoredLine = Line & { purchaseId: string; purchaseUndone: boolean; currency: string };
+ 
+ export interface StoredReturn {
+   amount: Return["amount"];
++  purchaseId: string;
+   /** The currency of its purchase. */
+   currency: string;
+   /** The line it is on, with the returns that count now. */
+diff --git a/tests/discounts.test.ts b/tests/discounts.test.ts
+new file mode 100644
+index 0000000..d9172d6
+--- /dev/null
++++ b/tests/discounts.test.ts
+@@ -0,0 +1,96 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { purchase, testEngine } from "./engine.ts";
++
++async function household() {
++  const engine = testEngine();
++  const ana = (await engine.ok("person-add", { name: "Ana" })).id;
++  const bo = (await engine.ok("person-add", { name: "Bo" })).id;
++  const den = (await engine.ok("project-add", { name: "Den" })).id;
++  /** total, Ana, Bo, Den, unassigned */
++  const sums = async (currency = "USD") => {
++    const totals = await engine.ok("totals", { currency });
++    return [totals.total, ...totals.people.map((p: any) => p.total), totals.projects[0].total, totals.unassigned];
++  };
++  return { engine, ana, bo, den, sums };
++}
++
++const line = (amount: string, person?: string) => ({ description: "x", amount, for: person && { person } });
++const off = (amount: string, whose?: string) => ({ description: "coupon", amount, whose });
++
++test("purchase-add takes discounts, and the total is less them", async () => {
++  const { engine, ana } = await household();
++  assert.deepEqual((await engine.ok("purchase-add", purchase({ merchant: "A" }))).discounts, []);
++  const added = await engine.ok("purchase-add", purchase({ tax: "0.50", discounts: [off("1.00", ana), off("0.25")] }));
++  assert.deepEqual([added.items, added.total], ["3.50", "2.75"]);
++  assert.deepEqual(added.discounts.map(({ id, ...rest }: any) => (assert.ok(id), rest)), [
++    { description: "coupon", amount: "1.00", whose: ana },
++    { description: "coupon", amount: "0.25", whose: null },
++  ]);
++  assert.deepEqual(await engine.ok("purchase-get", { id: added.id }), added);
++  assert.equal((await engine.ok("purchase-search", { max_total: "2.75" })).length, 1);
++});
++
++test("what purchase-add refuses", async () => {
++  const { engine, den } = await household();
++  const add = (discounts: unknown) => purchase({ tax: "5.00", discounts });
++  for (const discounts of [null, {}, [1], [{ amount: "1.00" }], [{ description: "c" }], [off("1")], [off("1.00", "")], [off("3.51")], [off("2.00"), off("2.00")]]) {
++    await engine.fails("invalid_input", "purchase-add", add(discounts));
++  }
++  await engine.fails("not_found", "purchase-add", add([off("1.00", "nobody")]));
++  await engine.fails("not_found", "purchase-add", add([off("1.00", den)]));
++  assert.deepEqual(await engine.ok("purchase-list"), []);
++  assert.equal((await engine.ok("purchase-add", add([off("3.50")]))).total, "5.00");
++});
++
++test("a person's own discount comes off their part, and the rest is shared", async () => {
++  const { engine, ana, bo, sums } = await household();
++  const lines = [line("6.00", ana), line("3.00", bo), line("1.00")];
++  await engine.ok("purchase-add", purchase({ lines, discounts: [off("2.00", ana)] }));
++  assert.deepEqual(await sums(), ["8.00", "4.00", "3.00", "0.00", "1.00"]);
++  // Bo's part is 3.00; the other 1.00 is shared over Ana's 6.00 and nobody's 1.00.
++  await engine.ok("purchase-add", purchase({ currency: "EUR", lines, discounts: [off("4.00", bo)] }));
++  assert.deepEqual(await sums("EUR"), ["6.00", "5.14", "0.00", "0.00", "0.86"]);
++  // With no one named, in proportion, with tax and tip.
++  await engine.ok("purchase-add", purchase({ currency: "GBP", lines, tax: "1.00", discounts: [off("1.00")] }));
++  assert.deepEqual(await sums("GBP"), ["10.00", "6.00", "3.00", "0.00", "1.00"]);
++});
++
++test("returns never leave anyone below zero, and are held to what the items cost less discounts", async () => {
++  const { engine, ana, bo, sums } = await household();
++  const added = await engine.ok("purchase-add", purchase({ lines: [line("10.00", ana), line("10.00", bo)], discounts: [off("8.00", ana)] }));
++  assert.deepEqual(await sums(), ["12.00", "2.00", "10.00", "0.00", "0.00"]);
++  const [first, second] = added.lines;
++  const back = await engine.ok("return-add", { line: first.id, amount: "10.00", date: "2026-04-01" });
++  assert.deepEqual(await sums(), ["2.00", "0.00", "2.00", "0.00", "0.00"]);
++  await engine.fails("conflict", "return-add", { line: second.id, amount: "2.01", date: "2026-04-01" });
++  await engine.ok("undo", { return: back.id });
++  await engine.ok("return-add", { line: second.id, amount: "3.00", date: "2026-04-01" });
++  await engine.fails("conflict", "redo", { return: back.id });
++  assert.deepEqual(await sums(), ["9.00", "2.00", "7.00", "0.00", "0.00"]);
++});
++
++test("totals add up and nothing goes below zero, however a bill is made up", async () => {
++  let seed = 7;
++  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
++  for (let run = 0; run < 150; run += 1) {
++    const { engine, ana, bo, sums } = await household();
++    const yen = (n: number) => String(n);
++    const lines = Array.from({ length: 1 + random(4) }, () => line(yen(random(20)), [ana, bo, undefined][random(3)]));
++    let items = lines.reduce((total, l) => total + Number(l.amount), 0);
++    const discounts = Array.from({ length: random(3) }, () => {
++      const amount = random(items + 1);
++      items -= amount;
++      return off(yen(amount), [ana, bo, undefined][random(3)]);
++    });
++    const added = await engine.ok("purchase-add", purchase({ currency: "JPY", tax: yen(random(9)), lines, discounts }));
++    for (const { id } of added.lines) {
++      await engine.raw("return-add", JSON.stringify({ line: id, amount: yen(1 + random(15)), date: "2026-04-01" }));
++    }
++    const [total, ...parts] = (await sums("JPY")).map((amount) => {
++      assert.match(amount, /^\d+$/);
++      return Number(amount);
++    });
++    assert.equal(parts[0]! + parts[1]! + parts[2]! + parts[3]!, total);
++  }
++});
+diff --git a/tests/postgres.test.ts b/tests/postgres.test.ts
+index fbcbbaf..7f902be 100644
+--- a/tests/postgres.test.ts
++++ b/tests/postgres.test.ts
+@@ -423,3 +423,31 @@ test("tax and tip are kept in Postgres, with what they replaced, and come back f
+   assert.equal((await ok("charge-set", { purchase: added.id, tax: "0.000" })).total, "1.250");
+   await rm(file);
+ });
++
++test("discounts are kept in Postgres and come back from a backup", { skip }, async () => {
++  const fresh = () => sql(`DROP SCHEMA ${schema} CASCADE; CREATE SCHEMA ${schema}`);
++  await fresh();
++  await ok("migrate");
++  const ana = await ok("person-add", { name: "Ana" });
++  const added = await ok("purchase-add", {
++    merchant: "Cafe", date: "2026-09-01", currency: "KWD",
++    lines: [{ description: "a", amount: "2.000", for: { person: ana.id } }],
++    discounts: [{ description: "reward", amount: "0.001", whose: ana.id }, { description: "coupon", amount: "0.500" }],
++  });
++  assert.equal(added.total, "1.499");
++  assert.deepEqual(await ok("purchase-get", { id: added.id }), added);
++  const back = await ok("return-add", { line: added.lines[0].id, amount: "1.000", date: "2026-09-02" });
++  await ok("undo", { return: back.id });
++  await ok("redo", { return: back.id });
++  const totals = await ok("totals", { currency: "KWD" });
++  assert.deepEqual([totals.total, totals.people[0].total], ["0.499", "0.499"]);
++
++  const before = await ok("purchase-list");
++  const file = join(tmpdir(), `${schema}-discounts.backup`);
++  await ok("backup", { file });
++  await fresh();
++  await ok("migrate");
++  await ok("restore", { file });
++  assert.deepEqual(await ok("purchase-list"), before);
++  await rm(file);
++});
