@@ -1,0 +1,1 @@
+That was the stuck command from my slip, now stopped at its time limit. It never got past the stray `cat`, so it changed nothing: the working tree is clean and `54c5a21` is still the latest commit. There's nothing to restart, and my earlier summary stands.

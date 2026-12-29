@@ -1,0 +1,74 @@
+diff --git a/docs/adr/0005-nothing-is-deleted.md b/docs/adr/0005-nothing-is-deleted.md
+index ecf2ac7..8133f5f 100644
+--- a/docs/adr/0005-nothing-is-deleted.md
++++ b/docs/adr/0005-nothing-is-deleted.md
+@@ -1,5 +1,6 @@
+-# 0005 Nothing is deleted
++# 0005 Nothing is deleted, except when a year is closed
+ 
+-A record that is removed, undone or replaced is marked and kept, with when and why. No command
+-removes a row for good. Lists leave marked records out unless asked for them. Bringing an undone thing back does
++A record that is removed, undone or replaced is marked and kept, with when and why. The one command
++that removes rows for good is closing a year, which erases that year's undone purchases
++(ADR 0023). Lists leave marked records out unless asked for them. Bringing an undone thing back does
+ not erase that it was undone (ADR 0020).
+diff --git a/docs/adr/0016-duplicates-are-flagged-when-added.md b/docs/adr/0016-duplicates-are-flagged-when-added.md
+index 249d1b4..bfa642f 100644
+--- a/docs/adr/0016-duplicates-are-flagged-when-added.md
++++ b/docs/adr/0016-duplicates-are-flagged-when-added.md
+@@ -8,3 +8,6 @@ except that `duplicate-resolve` answers `conflict` because it is no longer an op
+ The flag is hidden, and the case is not open, while either purchase is undone, or once the earlier
+ one is removed. The stored flag is not changed, so it shows again after `redo`. A purchase added
+ meanwhile is compared only with what is not undone or removed.
++
++When the earlier purchase is erased by closing its year (ADR 0023), the flag and its reason are
++taken off the later one for good.
+diff --git a/docs/adr/0020-undo-is-a-record-beside-the-thing.md b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+index ab017f7..387e1b4 100644
+--- a/docs/adr/0020-undo-is-a-record-beside-the-thing.md
++++ b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+@@ -2,7 +2,8 @@
+ 
+ Undoing a purchase, return or rule adds a row that names it, with when and why. `redo` marks that
+ row as redone and keeps it. The thing itself is never touched, so bringing it back restores it
+-exactly, in its old place in every order. Reads leave out what has a current undo; `purchase-get`
++exactly, in its old place in every order. A purchase still undone when its year is closed is erased
++with its undo rows, and cannot be brought back (ADR 0023). Reads leave out what has a current undo; `purchase-get`
+ and `include_undone` are the exceptions. `undo-list` follows the order of the undo rows.
+ 
+ A line of an undone purchase cannot be assigned, split, returned, or marked or unmarked as a gift
+diff --git a/docs/adr/0022-a-receipt-waits-while-its-reader-is-down.md b/docs/adr/0022-a-receipt-waits-while-its-reader-is-down.md
+index 9a04c18..993d21b 100644
+--- a/docs/adr/0022-a-receipt-waits-while-its-reader-is-down.md
++++ b/docs/adr/0022-a-receipt-waits-while-its-reader-is-down.md
+@@ -5,7 +5,9 @@ the path and the reader's name. It never tries another reader (ADR 0007). This i
+ command that stores something, in a write of its own before the failure is reported.
+ `receipt-retry` handles all waiting receipts in one write, so two runs at once cannot add one
+ twice. A receipt that stops waiting is kept with the purchase it became, or why it could not be
+-read (ADR 0005, ADR 0006).
++read or added (ADR 0005, ADR 0006). One dated in a closed year can never be added, so retry settles
++it as failed and carries on with the rest. The receipt of a purchase erased by closing a year is
++erased with it (ADR 0023).
+ 
+ A layout (`src/readers`) only turns text into fields. Whether its service is up is wrapped around
+ it, today from `READERS_DOWN`. Readers run inside the process, so retry calls them while it holds
+diff --git a/docs/adr/0023-a-closed-year-takes-nothing-new.md b/docs/adr/0023-a-closed-year-takes-nothing-new.md
+new file mode 100644
+index 0000000..670379d
+--- /dev/null
++++ b/docs/adr/0023-a-closed-year-takes-nothing-new.md
+@@ -0,0 +1,14 @@
++# 0023 A closed year takes nothing new
++
++`year-summary` with `close` puts a calendar year away, in every currency at once, and cannot be
++reversed. It is stored as its own record. In one write, the purchases dated in that year that are
++undone then are erased: lines, current and replaced shares and gift marks, returns, undo rows and
++the receipt each was read from. A duplicate flag that pointed at one is taken off the other
++purchase. Purchases removed by `duplicate-resolve` are not undone, and are kept.
++
++After that no purchase dated in the year can be added, and no line of one can be assigned or split.
++`rule-apply` passes over those lines. Everything else still works, since money can come back and
++mistakes can be found later: returns, gift marks, `undo` and `redo`, and `duplicate-resolve`. A
++purchase undone after the year was closed stays, also when the year is closed again.
++
++A summary is not stored. It is worked out when asked for, so a later return or undo changes it.

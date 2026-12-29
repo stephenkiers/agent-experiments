@@ -1,0 +1,170 @@
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index 97657fc..1c7fad5 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -43,11 +43,13 @@ export async function storePurchase(
+   };
+   const owners = entered.lines.flatMap((line) => line.shares.map((share) => share.owner));
+   for (const owner of distinctOwners(owners)) await requireOwner(tx, owner);
++  // Before the rules are read: it holds new purchases, so a rule that is being applied cannot be missed.
++  const duplicate = await findDuplicate(tx, entered);
+   const sharesFor = sharesByRule(await tx.listRules());
+   const purchase = {
+     ...entered,
+     lines: entered.lines.map((line) => (line.shares.length > 0 ? line : { ...line, shares: sharesFor(line) })),
+-    duplicate: await findDuplicate(tx, entered),
++    duplicate,
+   };
+   await tx.addPurchase(purchase, deps.now());
+   return purchase;
+diff --git a/src/core/rules.ts b/src/core/rules.ts
+index 0d82a47..eb498ce 100644
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -1,18 +1,24 @@
+ /** Rules that say who or what a line is for: adding and listing them, and letting them assign lines. */
+ import type { Deps } from "./deps.ts";
+-import { asText, type JsonObject } from "./fields.ts";
++import { asBoolean, asText, type JsonObject } from "./fields.ts";
+ import { foldCase } from "./fold-case.ts";
+ import type { Line, Rule, Share } from "./model.ts";
+ import { parseRequiredOwnerRef, requireOwner, viewOwnerRef } from "./owners.ts";
++import type { StorageWriter } from "../storage/storage.ts";
+ 
++/** Adds a rule and, when asked to, lets it assign stored lines at once. */
+ export async function addRule(deps: Deps, input: JsonObject) {
+   const match = asText(input.match, "match");
+   const rule: Rule = { id: deps.newId(), match, owner: parseRequiredOwnerRef(input, "the input") };
+-  await deps.storage.write(async (tx) => {
++  const apply = input.apply !== undefined && asBoolean(input.apply, "apply");
++  const assigned = await deps.storage.write(async (tx) => {
+     await requireOwner(tx, rule.owner);
++    // A purchase that is being added has either read this rule, or is stored in time to be assigned.
++    if (apply) await tx.holdNewPurchases();
+     await tx.addRule(rule, deps.now());
++    return apply ? assignUnassigned(deps, tx, rule.id) : undefined;
+   });
+-  return viewRule(rule);
++  return { ...viewRule(rule), ...(assigned === undefined ? {} : { assigned }) };
+ }
+ 
+ export async function listRules(deps: Deps) {
+@@ -21,15 +27,22 @@ export async function listRules(deps: Deps) {
+ 
+ /** Lets the rules assign every stored line that is for nobody. */
+ export async function applyRules(deps: Deps) {
+-  const assigned = await deps.storage.write(async (tx) => {
+-    const sharesFor = sharesByRule(await tx.listRules());
+-    const lines = await tx.listUnassignedLinesForUpdate();
+-    const shares = lines.flatMap((line) => sharesFor(line).map((share) => ({ ...share, lineId: line.id })));
+-    await tx.addShares(shares, deps.now());
+-    // A rule gives a line one share, so there are as many as there are lines assigned.
+-    return shares.length;
+-  });
+-  return { assigned };
++  return { assigned: await deps.storage.write((tx) => assignUnassigned(deps, tx)) };
++}
++
++/**
++ * Assigns the lines that are for nobody, and gives how many it assigned. With `only`, it assigns just
++ * the lines that this rule wins; those an earlier rule fits are left as they are.
++ */
++async function assignUnassigned(deps: Deps, tx: StorageWriter, only?: string): Promise<number> {
++  const sharesFor = sharesByRule(await tx.listRules());
++  const lines = await tx.listUnassignedLinesForUpdate();
++  const shares = lines
++    .flatMap((line) => sharesFor(line).map((share) => ({ ...share, lineId: line.id })))
++    .filter((share) => only === undefined || share.rule === only);
++  await tx.addShares(shares, deps.now());
++  // A rule gives a line one share, so there are as many as there are lines assigned.
++  return shares.length;
+ }
+ 
+ /** Gives the shares of a line that is for nobody: all of it by the first rule that fits, or none. */
+diff --git a/tests/rules.test.ts b/tests/rules.test.ts
+index 296d2f7..92d3d29 100644
+--- a/tests/rules.test.ts
++++ b/tests/rules.test.ts
+@@ -88,6 +88,50 @@ async function assignsAndSaysWhy(engine?: ReturnType<typeof memoryEngine>) {
+ 
+ test("rules assign lines that are for nobody, and each line says why", () => assignsAndSaysWhy());
+ 
++async function appliesAtOnce(engine?: ReturnType<typeof memoryEngine>) {
++  const { ok, fails, ana, ben, kitchen, buy, reasons } = await withOwners(engine);
++  await buy(["Oat bar"]);
++  const earlier = await ok("rule-add", { match: "bar", project: kitchen, apply: true });
++  assert.equal(earlier.assigned, 1);
++  const [both, mine] = await buy(["Oat snack", "Oat drink"], { person: ben });
++  await buy(["Oats", "Bread", "Oat cake"]);
++  // For nobody, and fitting a rule that was added but not applied.
++  const cake = await ok("rule-add", { match: "cake", person: ben });
++  const [undone] = await buy(["Oat undone"]);
++  const last = (await ok("purchase-list")).at(-1).id;
++  assert.equal(undone.reason, null);
++  await ok("undo", { purchase: last });
++
++  const rule = await ok("rule-add", { match: "OAT", person: ana, apply: true });
++  assert.deepEqual(rule, { id: rule.id, match: "OAT", person: ana, assigned: 1 });
++  await ok("redo", { purchase: last });
++  assert.deepEqual(await reasons(), [
++    ["Oat bar", { by: "rule", rule: earlier.id }],
++    ["Oat snack", hand],
++    ["Oat drink", hand],
++    ["Oats", { by: "rule", rule: rule.id }],
++    ["Bread", null],
++    ["Oat cake", null],
++    ["Oat undone", null],
++  ]);
++  // What a person said stays theirs.
++  const lines = (await ok("purchase-list")).flatMap((p: any) => p.lines);
++  for (const line of [both, mine]) assert.deepEqual(lines.find((each: any) => each.id === line.id), line);
++  assert.deepEqual(await ok("rule-apply"), { assigned: 2 });
++  assert.equal((await reasons()).find(([name]: any) => name === "Oat cake")![1].rule, cake.id);
++
++  for (const apply of [null, 1, "true"]) await fails("invalid_input", "rule-add", { match: "x", person: ana, apply });
++  await fails("invalid_input", "rule-add", { match: "x", person: "nobody", apply: "yes" });
++  await fails("not_found", "rule-add", { match: "bread", person: "nobody", apply: true });
++  const plain = await ok("rule-add", { match: "bread", person: ana, apply: false });
++  assert.deepEqual(plain, { id: plain.id, match: "bread", person: ana });
++  assert.equal((await reasons()).find(([name]: any) => name === "Bread")![1], null);
++  assert.equal((await ok("rule-list")).length, 4);
++  assert.equal("assigned" in (await ok("rule-list"))[0], false);
++}
++
++test("a rule that is added with apply takes its lines at once", () => appliesAtOnce());
++
+ test("a receipt that is read goes by the rules", async () => {
+   const text = "merchant: Market\ndate: 2026-03-14\ncurrency: USD\n2 x Oat milk = 7.98\n1 x Bread = 3.50\n";
+   const { ok, ana } = await withOwners(memoryEngine({ "r.txt": text }));
+@@ -171,6 +215,31 @@ describe("in Postgres", needsDatabase, () => {
+ 
+   test("rules assign lines that are for nobody, and each line says why", () => inPostgres((engine) => assignsAndSaysWhy(engine)));
+ 
++  test("a rule that is added with apply takes its lines at once", () => inPostgres((engine) => appliesAtOnce(engine)));
++
++  test("a purchase that is being added while a rule is applied is not missed", () =>
++    inPostgres(async (engine, url) => {
++      const { ok, ana, buy, reasons } = await withOwners(engine);
++      const other = new PostgresStorage(url);
++      try {
++        let adding: Promise<any> | undefined;
++        await other.write(async (tx) => {
++          await tx.holdNewPurchases();
++          adding = ok("rule-add", { match: "oat", person: ana, apply: true });
++          await new Promise((resolve) => setTimeout(resolve, 200));
++          const line = { id: "l", description: "Oats", quantity: 1, amount: 300n, shares: [], returns: [], gift: null };
++          const purchase = { id: "p", merchant: "Shop", date: "2026-01-01", currency: "USD", reader: null };
++          await tx.addPurchase({ ...purchase, lines: [line], duplicate: null, undone: false }, new Date());
++        });
++        assert.equal((await adding).assigned, 1);
++      } finally {
++        await other.close();
++      }
++      // And the other way round: a purchase that waited reads the rule.
++      await buy(["Oat milk"]);
++      assert.deepEqual((await reasons()).map(([, reason]: any) => reason.by), ["rule", "rule"]);
++    }));
++
+   test("a rule waits for a person who is assigning the line, and then leaves it", () =>
+     inPostgres(async (engine, url) => {
+       const { ok, ana, ben, buy, reasons } = await withOwners(engine);

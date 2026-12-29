@@ -1,0 +1,50 @@
+diff --git a/docs/adr/0020-a-backup-is-every-row-as-text.md b/docs/adr/0020-a-backup-is-every-row-as-text.md
+index 790f1c8..5214649 100644
+--- a/docs/adr/0020-a-backup-is-every-row-as-text.md
++++ b/docs/adr/0020-a-backup-is-every-row-as-text.md
+@@ -7,7 +7,8 @@ order, times and marked records come back exactly. The tables and columns are li
+ changes what is stored must also change that list, raise the version in `src/core/backup.ts`, and see to
+ it that backups of earlier versions can still be restored.
+ 
+-Version 1 had no gifts, no waiting receipts, and no reader with a purchase. It is still restored, with what it lacks left empty.
++Version 1 had no gifts, no waiting receipts, and no reader with a purchase. Versions 1 to 3 had no closed
++years. They are still restored, with what they lack left empty.
+ Versions 1 and 2 had every amount in cents. They are filled in as they are and then changed by
+ `amounts_from_cents`, the same function that migration 0008 ran on what was stored then.
+ 
+diff --git a/docs/adr/0021-a-receipt-waits-when-its-reader-is-down.md b/docs/adr/0021-a-receipt-waits-when-its-reader-is-down.md
+index 0feea68..ac6c922 100644
+--- a/docs/adr/0021-a-receipt-waits-when-its-reader-is-down.md
++++ b/docs/adr/0021-a-receipt-waits-when-its-reader-is-down.md
+@@ -10,7 +10,8 @@ with `reader_unavailable`. The input and the file are checked before that, so a
+ missing file leaves nothing behind. The text itself is not checked: only its reader can judge it.
+ 
+ `receipt-retry` is one transaction that holds the waiting receipts, so that two retries at once cannot
+-add one twice. A receipt is settled when it became a purchase or when its reader made no sense of it.
++add one twice. A receipt is settled when it became a purchase, when its reader made no sense of it, or when the year of
++its purchase is closed (record 0022).
+ It is then marked and kept, with the id of the purchase or the reason (record 0005).
+ 
+ A receipt that began to wait before each currency had its own decimals is marked `two_decimals`. When it
+diff --git a/docs/adr/0022-a-closed-year-takes-no-more.md b/docs/adr/0022-a-closed-year-takes-no-more.md
+new file mode 100644
+index 0000000..d72f40c
+--- /dev/null
++++ b/docs/adr/0022-a-closed-year-takes-no-more.md
+@@ -0,0 +1,16 @@
++# 0022 A closed year takes no more
++
++`year-summary` with `close` closes a calendar year, for every currency and for good. That is stored
++in `closed_years`; `src/core/closed-years.ts` holds the refusal.
++
++In a closed year no purchase can be added, however it comes in, and no line can be assigned or split.
++`rule-apply` passes its lines by. A waiting receipt that turns out to be of a closed year is settled
++with that as the reason, so that it does not hold up the others (record 0021).
++
++Nothing else is refused. Returns, gift marks, `duplicate-resolve`, undoing and bringing back work as
++before, so the summary of a closed year can still change.
++
++Closing removes nothing: the undone purchases of the year stay (record 0005) and can be brought back.
++
++Work that adds or assigns holds the years until it ends, and closing waits for it, so that nothing
++slips into a year while it is being closed.

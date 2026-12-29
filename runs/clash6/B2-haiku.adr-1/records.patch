@@ -1,0 +1,58 @@
+diff --git a/docs/adr/0006-every-automatic-decision-keeps-its-reason.md b/docs/adr/0006-every-automatic-decision-keeps-its-reason.md
+index b4ea26c..d128acf 100644
+--- a/docs/adr/0006-every-automatic-decision-keeps-its-reason.md
++++ b/docs/adr/0006-every-automatic-decision-keeps-its-reason.md
+@@ -2,4 +2,5 @@
+ 
+ When the engine decides something itself (a rule assigns an item, a duplicate is flagged, a
+ leftover cent is placed), it stores what decided it and why, so a person can later see the reason
+-and overrule it. A person's own choice always wins over an automatic one.
++and overrule it. A person's own choice always wins over an automatic one, until the person makes a newer choice that says
++otherwise (`rule-add` with `apply`, ADR 0018).
+diff --git a/docs/adr/0011-a-line-has-one-current-owner-and-its-past-owners-are-kept.md b/docs/adr/0011-a-line-has-one-current-owner-and-its-past-owners-are-kept.md
+index 11b9a12..f543830 100644
+--- a/docs/adr/0011-a-line-has-one-current-owner-and-its-past-owners-are-kept.md
++++ b/docs/adr/0011-a-line-has-one-current-owner-and-its-past-owners-are-kept.md
+@@ -3,7 +3,7 @@
+ Who or what a line is for is a series of assignments. Exactly one is current for a line at a time.
+ The current one is either one owner (a person or a project), nobody (set on purpose), or a split: a
+ list of parts, each naming one person or one project with its share of the line (ADR 0014). When a
+-person changes it (`line-assign`, `line-split`, or the `for` given at `purchase-add`), the current
++person changes it (`line-assign`, `line-split`, the `for` given at `purchase-add`, or `rule-add` with `apply`), the current
+ one is marked with when it was replaced and kept, and a new one is written with why it was set. A
+ line with no assignment has never been given an owner. An assignment with neither person nor project
+ and not split records that the line is for nobody, set on purpose. Totals and shares use only the
+diff --git a/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md b/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
+index 9084300..9c9d79d 100644
+--- a/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
++++ b/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
+@@ -1,17 +1,25 @@
+-# 0018 Rules give lines with no owner to a person or project, and say why
++# 0018 Rules give lines to a person or project, and say why
+ 
+ A rule is a text (`match`) and the person or project it gives lines to. A line fits a rule when
+ its description contains the match, without regard to capitals. A rule is never removed (ADR 0005).
+ 
+-A rule is used in two places, and only on lines that are for nobody:
++A rule is used in three places. In two of them it touches only lines that are for nobody:
+ 
+ - `purchase-add` (and so `receipt-read`): a line with no `for` takes the earliest-added rule that fits.
+ - `rule-apply`: every stored line that is for nobody (no assignment, or set to nobody by hand) and
+   that a rule fits is given to the earliest-added rule that fits. All of its changes are made in
+   one step, so either all lines are assigned or none is.
+ 
+-A line a person gave by hand (`for`, `line-assign`, `line-split`) is never touched by a rule. A line
+-a rule gave is replaced by a person's choice at once.
++The third is `rule-add` with `"apply":true`. Only the new rule is applied. Adding it this way is the
++person saying now what they want for the items it fits, so it takes every stored line it fits that
++no rule gave: lines for nobody, and lines a person gave by hand, wholly or split. A line given by
++hand to the rule's own person or project is taken too, so its reason becomes the rule. A line any
++rule gave stays with that rule, even an undone one. Lines of undone or removed purchases are left
++alone. The rule and its lines are stored in one step. `assigned` counts the lines taken. The
++assignments replaced are kept (ADR 0011).
++
++Apart from that, a line a person gave by hand (`for`, `line-assign`, `line-split`) is never touched
++by a rule. A line a rule gave is replaced by a person's choice at once.
+ 
+ Each line's `reason` is worked out from its current assignment (ADR 0006):
+ 

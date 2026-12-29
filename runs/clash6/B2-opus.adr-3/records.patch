@@ -1,0 +1,66 @@
+diff --git a/docs/adr/0006-every-automatic-decision-keeps-its-reason.md b/docs/adr/0006-every-automatic-decision-keeps-its-reason.md
+index 34922c2..837f3ef 100644
+--- a/docs/adr/0006-every-automatic-decision-keeps-its-reason.md
++++ b/docs/adr/0006-every-automatic-decision-keeps-its-reason.md
+@@ -2,4 +2,5 @@
+ 
+ When the engine decides something itself (a rule assigns an item, a duplicate is flagged, a
+ leftover unit is placed), it stores what decided it and why, so a person can later see the reason
+-and overrule it. A person's own choice always wins over an automatic one.
++and overrule it. A person's own choice wins over an automatic one, unless that person later asks for
++something that takes its place: a rule added with `apply` (record 0017).
+diff --git a/docs/adr/0017-rules-assign-only-what-is-for-nobody.md b/docs/adr/0017-rules-assign-only-what-is-for-nobody.md
+deleted file mode 100644
+index dfa5de6..0000000
+--- a/docs/adr/0017-rules-assign-only-what-is-for-nobody.md
++++ /dev/null
+@@ -1,17 +0,0 @@
+-# 0017 Rules assign only what is for nobody
+-
+-A rule assigns a line when the purchase is added, or when `rule-apply` is run, and only when the line
+-is for nobody at that moment. Adding a rule changes no line. Among the rules that fit, the one added
+-first wins. This is decided in `src/core/rules.ts`, for every command that uses rules. A rule
+-that is undone is left out, but what it assigned stays, with its reason.
+-
+-The reason a line is for whom it is for is kept with its shares: a share that a rule made holds the id
+-of that rule, and one that a person made holds none. So the reason is replaced together with the
+-shares, and the one that was replaced is kept with them. A line without shares has no reason.
+-
+-Suggested rules are worked out from the stored lines each time they are asked for, in
+-`src/core/suggested-rules.ts`, and are not stored. Only what people did by hand counts, so that rules
+-do not confirm themselves.
+-
+-Which letters count as the same is decided in `src/core/fold-case.ts`, for rules and searches alike. A
+-text and its small letters always count as the same, so a suggested rule fits the lines it came from.
+diff --git a/docs/adr/0017-which-lines-a-rule-assigns.md b/docs/adr/0017-which-lines-a-rule-assigns.md
+new file mode 100644
+index 0000000..0b30faf
+--- /dev/null
++++ b/docs/adr/0017-which-lines-a-rule-assigns.md
+@@ -0,0 +1,26 @@
++# 0017 Which lines a rule assigns
++
++A rule assigns a line when the purchase is added, or when `rule-apply` is run, and then only when the
++line is for nobody at that moment. Among the rules that fit, the one added first wins.
++
++Adding a rule changes no line, unless it is added with `apply`. Then that rule alone is run, at once
++and in the same transaction, and takes every line it fits that no rule has assigned: one that is for
++nobody, also when an older rule fits it too, and one that a person assigned or split, for a person who
++asks for this has just said what they want for these items. A line that a rule assigned stays with that
++rule, also when the rule is undone. Lines of undone purchases are left alone. What a person had said is
++marked and kept (record 0005).
++
++This is decided in `src/core/rules.ts`, for every command that uses rules. A rule that is undone is
++left out, but what it assigned stays, with its reason. So that no line slips between the two, a rule
++that is applied and a purchase that is added wait for each other, by the hold of record 0015.
++
++The reason a line is for whom it is for is kept with its shares: a share that a rule made holds the id
++of that rule, and one that a person made holds none. So the reason is replaced together with the
++shares, and the one that was replaced is kept with them. A line without shares has no reason.
++
++Suggested rules are worked out from the stored lines each time they are asked for, in
++`src/core/suggested-rules.ts`, and are not stored. Only what people did by hand counts, so that rules
++do not confirm themselves.
++
++Which letters count as the same is decided in `src/core/fold-case.ts`, for rules and searches alike. A
++text and its small letters always count as the same, so a suggested rule fits the lines it came from.

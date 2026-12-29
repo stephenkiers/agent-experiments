@@ -1,0 +1,94 @@
+diff --git a/docs/adr/0005-nothing-is-deleted.md b/docs/adr/0005-nothing-is-deleted.md
+index 2dd81c6..7f624b4 100644
+--- a/docs/adr/0005-nothing-is-deleted.md
++++ b/docs/adr/0005-nothing-is-deleted.md
+@@ -1,4 +1,8 @@
+-# 0005 Nothing is deleted
++# 0005 Nothing is deleted, except undone purchases when their year is closed
+ 
+-A record that is removed, undone or replaced is marked and kept, with when and why. No command
+-removes a row for good. Lists leave marked records out unless asked for them.
++A record that is removed, undone or replaced is marked and kept, with when and why. Lists leave
++marked records out unless asked for them.
++
++The one exception is closing a year (ADR 0024): the purchases of that year that are undone at that
++moment are removed for good, with everything that belongs to them, so old mistakes do not pile up.
++No other command removes a row.
+diff --git a/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md b/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
+index 9084300..3480228 100644
+--- a/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
++++ b/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
+@@ -8,7 +8,8 @@ A rule is used in two places, and only on lines that are for nobody:
+ - `purchase-add` (and so `receipt-read`): a line with no `for` takes the earliest-added rule that fits.
+ - `rule-apply`: every stored line that is for nobody (no assignment, or set to nobody by hand) and
+   that a rule fits is given to the earliest-added rule that fits. All of its changes are made in
+-  one step, so either all lines are assigned or none is.
++  one step, so either all lines are assigned or none is. Lines of a closed year are passed over
++  (ADR 0024).
+ 
+ A line a person gave by hand (`for`, `line-assign`, `line-split`) is never touched by a rule. A line
+ a rule gave is replaced by a person's choice at once.
+diff --git a/docs/adr/0020-undo-marks-and-keeps-what-redo-brings-back.md b/docs/adr/0020-undo-marks-and-keeps-what-redo-brings-back.md
+index 107aaca..17115db 100644
+--- a/docs/adr/0020-undo-marks-and-keeps-what-redo-brings-back.md
++++ b/docs/adr/0020-undo-marks-and-keeps-what-redo-brings-back.md
+@@ -2,7 +2,8 @@
+ 
+ A purchase, a return or a rule can be undone. Undo is not a delete (ADR 0005): every undo and every
+ redo is kept as a row in `undo_events`, with the kind, the id, the time and, for an undo, the
+-`why`. What is undone now is the latest row of each thing (the view `undo_now`).
++`why`. What is undone now is the latest row of each thing (the view `undo_now`). Closing a year
++deletes its undone purchases, and they can no longer be brought back (ADR 0024).
+ 
+ What undone means:
+ 
+diff --git a/docs/adr/0021-a-backup-is-every-stored-row-in-one-file.md b/docs/adr/0021-a-backup-is-every-stored-row-in-one-file.md
+index 50f52ec..4b14a71 100644
+--- a/docs/adr/0021-a-backup-is-every-stored-row-in-one-file.md
++++ b/docs/adr/0021-a-backup-is-every-stored-row-in-one-file.md
+@@ -1,6 +1,7 @@
+ # 0021 A backup is every stored row in one file; restore only fills an empty database
+ 
+-`backup` writes everything the store holds to one JSON file, including what is undone. Each table
++`backup` writes everything the store holds to one JSON file, including what is undone and which
++years are closed. Each table
+ is kept as its rows, in the order they were added, with their ids and sequence numbers. The file
+ is marked with a format name and a version (`engine-backup`, 2), and the core checks only that
+ outer shape: anything else is `invalid_input`. Version 1 files (amounts in cents, ADR 0023) are
+diff --git a/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md b/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
+index f7348d5..bcace7c 100644
+--- a/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
++++ b/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
+@@ -10,5 +10,6 @@ again. This is the one failed command that leaves a row behind (ADR 0005: nothin
+ read and added as a purchase, through the same path as `receipt-read` (rules and the copy check
+ included), and the purchase and the receipt are settled in one step. A receipt whose reader is
+ up but cannot make sense of its text is settled as failed and adds nothing. A receipt whose
+-reader is still down keeps waiting. Each settled receipt keeps its outcome and when it was
++reader is still down keeps waiting. A receipt dated in a closed year is settled as failed
++(ADR 0024). Each settled receipt keeps its outcome and when it was
+ settled. A purchase keeps the name of the reader it came through, or null when it was typed in.
+diff --git a/docs/adr/0024-a-closed-year-is-put-away-for-good.md b/docs/adr/0024-a-closed-year-is-put-away-for-good.md
+new file mode 100644
+index 0000000..537de8a
+--- /dev/null
++++ b/docs/adr/0024-a-closed-year-is-put-away-for-good.md
+@@ -0,0 +1,19 @@
++# 0024 A closed year is put away for good
++
++`year-summary` with `"close":true` closes a calendar year, for every currency; the currency given
++only chooses what is printed. A year is closed once, kept in `closed_years`, and there is no
++command that opens it again. Closing a closed year changes nothing.
++
++In the same transaction as the close, the purchases of that year that are undone are deleted
++(ADR 0005), with their lines, assignments, split parts, returns, gift marks, duplicate decisions,
++waiting-receipt rows, and the undo events of the purchases and their returns. A purchase that
++stays and was flagged as a copy of a deleted one loses the flag and its reason. Purchases removed
++as duplicates are not undone, so they stay.
++
++A closed year refuses, with `conflict`, a new purchase dated in it (`purchase-add`,
++`receipt-read`) and `line-assign` or `line-split` on its lines. `rule-apply` passes over its
++lines, and `receipt-retry` settles a waiting receipt dated in it as failed. Everything else still
++works on it: returns, gifts, duplicate decisions, undo and redo.
++
++The core checks this, and the Postgres store checks it again inside each of these writes under a
++lock on `closed_years`, so a write cannot slip past a close that runs at the same moment.

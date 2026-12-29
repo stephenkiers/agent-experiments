@@ -1,0 +1,104 @@
+diff --git a/docs/adr/0005-nothing-is-deleted-except-by-closing-a-year.md b/docs/adr/0005-nothing-is-deleted-except-by-closing-a-year.md
+new file mode 100644
+index 0000000..029cac1
+--- /dev/null
++++ b/docs/adr/0005-nothing-is-deleted-except-by-closing-a-year.md
+@@ -0,0 +1,7 @@
++# 0005 Nothing is deleted, except by closing a year
++
++A record that is removed, undone or replaced is marked and kept, with when and why. Lists leave
++marked records out unless asked for them.
++
++The one command that removes rows for good is `year-summary` with `close`, which clears out the
++purchases of that year that are undone (record 0022).
+diff --git a/docs/adr/0005-nothing-is-deleted.md b/docs/adr/0005-nothing-is-deleted.md
+deleted file mode 100644
+index 2dd81c6..0000000
+--- a/docs/adr/0005-nothing-is-deleted.md
++++ /dev/null
+@@ -1,4 +0,0 @@
+-# 0005 Nothing is deleted
+-
+-A record that is removed, undone or replaced is marked and kept, with when and why. No command
+-removes a row for good. Lists leave marked records out unless asked for them.
+diff --git a/docs/adr/0017-rules-assign-only-what-is-for-nobody.md b/docs/adr/0017-rules-assign-only-what-is-for-nobody.md
+index dfa5de6..b0536fb 100644
+--- a/docs/adr/0017-rules-assign-only-what-is-for-nobody.md
++++ b/docs/adr/0017-rules-assign-only-what-is-for-nobody.md
+@@ -1,7 +1,8 @@
+ # 0017 Rules assign only what is for nobody
+ 
+ A rule assigns a line when the purchase is added, or when `rule-apply` is run, and only when the line
+-is for nobody at that moment. Adding a rule changes no line. Among the rules that fit, the one added
++is for nobody at that moment. Adding a rule changes no line. A line of a purchase in a closed year
++is not assigned (record 0022). Among the rules that fit, the one added
+ first wins. This is decided in `src/core/rules.ts`, for every command that uses rules. A rule
+ that is undone is left out, but what it assigned stays, with its reason.
+ 
+diff --git a/docs/adr/0019-undoing-is-a-mark-beside-the-thing.md b/docs/adr/0019-undoing-is-a-mark-beside-the-thing.md
+index c07c2d1..2edc34d 100644
+--- a/docs/adr/0019-undoing-is-a-mark-beside-the-thing.md
++++ b/docs/adr/0019-undoing-is-a-mark-beside-the-thing.md
+@@ -3,7 +3,8 @@
+ Every time a purchase, a return or a rule is undone, a row is added to `undos`, with when and why. It
+ is undone while that row has no `redone_at`; bringing it back fills that in and changes nothing else.
+ So the thing itself stays as it was, in its old place in every order. Storage leaves undone things out
+-unless asked for them; `src/core/undo.ts` holds the rules.
++unless asked for them; `src/core/undo.ts` holds the rules. Closing a year deletes its undone
++purchases, which then cannot be brought back (record 0022).
+ 
+ The lines of an undone purchase cannot be assigned, split, returned, or marked or unmarked as a gift
+ (`conflict`), so that it comes back as it was. Its returns can be undone and brought back by themselves. A return cannot come back
+diff --git a/docs/adr/0020-a-backup-is-every-row-as-text.md b/docs/adr/0020-a-backup-is-every-row-as-text.md
+index 790f1c8..10dc91f 100644
+--- a/docs/adr/0020-a-backup-is-every-row-as-text.md
++++ b/docs/adr/0020-a-backup-is-every-row-as-text.md
+@@ -7,7 +7,7 @@ order, times and marked records come back exactly. The tables and columns are li
+ changes what is stored must also change that list, raise the version in `src/core/backup.ts`, and see to
+ it that backups of earlier versions can still be restored.
+ 
+-Version 1 had no gifts, no waiting receipts, and no reader with a purchase. It is still restored, with what it lacks left empty.
++Versions 1 to 3 had no closed years. Version 1 had no gifts, no waiting receipts, and no reader with a purchase. It is still restored, with what it lacks left empty.
+ Versions 1 and 2 had every amount in cents. They are filled in as they are and then changed by
+ `amounts_from_cents`, the same function that migration 0008 ran on what was stored then.
+ 
+diff --git a/docs/adr/0021-a-receipt-waits-when-its-reader-is-down.md b/docs/adr/0021-a-receipt-waits-when-its-reader-is-down.md
+index 0feea68..86b32d7 100644
+--- a/docs/adr/0021-a-receipt-waits-when-its-reader-is-down.md
++++ b/docs/adr/0021-a-receipt-waits-when-its-reader-is-down.md
+@@ -10,8 +10,9 @@ with `reader_unavailable`. The input and the file are checked before that, so a
+ missing file leaves nothing behind. The text itself is not checked: only its reader can judge it.
+ 
+ `receipt-retry` is one transaction that holds the waiting receipts, so that two retries at once cannot
+-add one twice. A receipt is settled when it became a purchase or when its reader made no sense of it.
+-It is then marked and kept, with the id of the purchase or the reason (record 0005).
++add one twice. A receipt is settled when it became a purchase, when its reader made no sense of it, or when it is
++dated in a closed year, which counts as failed.
++It is then marked and kept, with the id of the purchase or the reason (record 0005), until its purchase is cleared by closing a year (record 0022).
+ 
+ A receipt that began to wait before each currency had its own decimals is marked `two_decimals`. When it
+ makes no sense by the rules of now, it is read once more with two decimals for every currency.
+diff --git a/docs/adr/0022-closing-a-year-is-for-good.md b/docs/adr/0022-closing-a-year-is-for-good.md
+new file mode 100644
+index 0000000..7f7b46e
+--- /dev/null
++++ b/docs/adr/0022-closing-a-year-is-for-good.md
+@@ -0,0 +1,18 @@
++# 0022 Closing a year is for good
++
++A closed year is a row in `closed_years`; no command takes it away. Closing covers every currency,
++whichever one the summary is asked in. The year of a purchase is the year of its date.
++
++Closing deletes the purchases of the year that are undone at that moment, with everything that belongs
++to them: lines, shares and gift marks (also replaced ones), returns and their undoings, the receipt a
++purchase was read from, and every duplicate case that names it, also the case of another purchase.
++Their ids are then `not_found`. Nothing else is deleted: not a purchase that `duplicate-resolve`
++removed, and not an undone return of a purchase that stays. Closing a year that is closed does nothing,
++so what is undone after closing stays.
++
++A closed year refuses two things: adding a purchase, and changing who or what a line is for
++(`line-assign`, `line-split`; `rule-apply` passes such lines over). Everything else works as before,
++such as returns, gift marks, undoing and bringing back, and settling duplicates.
++
++Closing, adding a purchase and assigning lines all call `holdNewPurchases` first, so that none of
++them happens in the middle of another.

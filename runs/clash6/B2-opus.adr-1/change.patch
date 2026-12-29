@@ -1,0 +1,277 @@
+diff --git a/src/core/purchases.ts b/src/core/purchases.ts
+index 97657fc..e902153 100644
+--- a/src/core/purchases.ts
++++ b/src/core/purchases.ts
+@@ -43,6 +43,8 @@ export async function storePurchase(
+   };
+   const owners = entered.lines.flatMap((line) => line.shares.map((share) => share.owner));
+   for (const owner of distinctOwners(owners)) await requireOwner(tx, owner);
++  // Before the rules are read, so that a rule that is being applied does not miss this purchase.
++  await tx.holdNewPurchases();
+   const sharesFor = sharesByRule(await tx.listRules());
+   const purchase = {
+     ...entered,
+diff --git a/src/core/rules.ts b/src/core/rules.ts
+index 0d82a47..d2f8823 100644
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -1,18 +1,41 @@
+ /** Rules that say who or what a line is for: adding and listing them, and letting them assign lines. */
+ import type { Deps } from "./deps.ts";
+-import { asText, type JsonObject } from "./fields.ts";
++import { asBoolean, asText, type JsonObject } from "./fields.ts";
+ import { foldCase } from "./fold-case.ts";
+ import type { Line, Rule, Share } from "./model.ts";
+ import { parseRequiredOwnerRef, requireOwner, viewOwnerRef } from "./owners.ts";
++import type { StorageWriter } from "../storage/storage.ts";
+ 
++/** Adds a rule, and when `apply` is true lets it, and no other, assign stored lines at once. */
+ export async function addRule(deps: Deps, input: JsonObject) {
+   const match = asText(input.match, "match");
+   const rule: Rule = { id: deps.newId(), match, owner: parseRequiredOwnerRef(input, "the input") };
+-  await deps.storage.write(async (tx) => {
++  const apply = input.apply !== undefined && asBoolean(input.apply, "apply");
++  const assigned = await deps.storage.write(async (tx) => {
+     await requireOwner(tx, rule.owner);
+-    await tx.addRule(rule, deps.now());
++    const at = deps.now();
++    await tx.addRule(rule, at);
++    return apply ? applyNewRule(tx, rule, at) : undefined;
+   });
+-  return viewRule(rule);
++  return assigned === undefined ? viewRule(rule) : { ...viewRule(rule), assigned };
++}
++
++/**
++ * Gives the rule every line it fits that no earlier rule assigned: the person has just said what they
++ * want for these, so it takes also what they assigned by hand. Gives the number of lines it took.
++ */
++async function applyNewRule(tx: StorageWriter, rule: Rule, at: Date): Promise<number> {
++  // A purchase that is being added goes by the rules before this one, so it is waited for.
++  await tx.holdNewPurchases();
++  const sharesFor = sharesByRule([rule]);
++  let assigned = 0;
++  for (const line of await tx.listLinesNoRuleAssignedForUpdate()) {
++    const shares = sharesFor(line);
++    if (shares.length === 0) continue;
++    await tx.replaceShares(line.id, shares, { at, reason: `rule-add: applied rule ${rule.id}` });
++    assigned += 1;
++  }
++  return assigned;
+ }
+ 
+ export async function listRules(deps: Deps) {
+diff --git a/src/storage/memory.ts b/src/storage/memory.ts
+index fd9d7f1..b000c41 100644
+--- a/src/storage/memory.ts
++++ b/src/storage/memory.ts
+@@ -198,6 +198,8 @@ function writerOn(state: State): StorageWriter {
+     },
+     listUnassignedLinesForUpdate: async () =>
+       currentPurchases().flatMap((p) => p.lines).filter((line) => line.shares.length === 0),
++    listLinesNoRuleAssignedForUpdate: async () =>
++      currentPurchases().flatMap((p) => p.lines).filter((line) => line.shares.every((share) => share.rule === undefined)),
+     addShares: async (shares) => {
+       for (const { lineId, ...share } of structuredClone(shares)) {
+         const line = findLine(lineId);
+diff --git a/src/storage/postgres-transaction.ts b/src/storage/postgres-transaction.ts
+index 7d0e0a5..643c543 100644
+--- a/src/storage/postgres-transaction.ts
++++ b/src/storage/postgres-transaction.ts
+@@ -1,4 +1,7 @@
+-/** The queries behind the storage interface, on a connection with an open transaction. */
++/**
++ * The queries behind the storage interface, on a connection with an open transaction. Longer than the
++ * guide because it is one class for one interface; what has much of its own is in the files beside it.
++ */
+ import type { ClientBase } from "pg";
+ import type {
+   Duplicate,
+@@ -190,19 +193,14 @@ export class PostgresTransaction implements StorageWriter {
+     return line;
+   }
+ 
+-  async listUnassignedLinesForUpdate(): Promise<Line[]> {
+-    // In a fixed order, so that two of these at once cannot each hold a line the other waits for.
+-    const { rows } = await this.#client.query<LineRow>(
+-      `select lines.* from lines join purchases on purchases.id = purchase_id
+-       where purchases.removed_at is null and not ${isUndone("purchase", "purchases.id")}
+-         and not exists (select 1 from shares where line_id = lines.id and shares.removed_at is null)
+-       order by lines.id
+-       for update of lines for share of purchases`,
++  listUnassignedLinesForUpdate(): Promise<Line[]> {
++    return this.#holdLinesWithoutShares("true", (line) => line.shares.length === 0);
++  }
++
++  listLinesNoRuleAssignedForUpdate(): Promise<Line[]> {
++    return this.#holdLinesWithoutShares("rule_id is not null", (line) =>
++      line.shares.every((share) => share.rule === undefined),
+     );
+-    // Asked only once the lines are held: other work may have assigned one, or undone its purchase, meanwhile.
+-    const lines = await this.#withDetails(rows);
+-    const undone = await undonePurchases(this.#client, rows.map((row) => row.purchase_id));
+-    return lines.filter((line, index) => line.shares.length === 0 && !undone.has(rows[index]!.purchase_id));
+   }
+ 
+   async replaceShares(lineId: string, shares: Share[], removal: { at: Date; reason: string }): Promise<void> {
+@@ -273,6 +271,25 @@ export class PostgresTransaction implements StorageWriter {
+     return settleWaitingReceipt(this.#client, id, outcome);
+   }
+ 
++  /**
++   * Holds the lines, of purchases that are not undone, that have no current share for which `barring`
++   * holds. `fits` says the same of a line, and is asked again once the line is held.
++   */
++  async #holdLinesWithoutShares(barring: string, fits: (line: Line) => boolean): Promise<Line[]> {
++    // In a fixed order, so that two of these at once cannot each hold a line the other waits for.
++    const { rows } = await this.#client.query<LineRow>(
++      `select lines.* from lines join purchases on purchases.id = purchase_id
++       where purchases.removed_at is null and not ${isUndone("purchase", "purchases.id")}
++         and not exists (select 1 from shares where line_id = lines.id and shares.removed_at is null and ${barring})
++       order by lines.id
++       for update of lines for share of purchases`,
++    );
++    // Asked only once the lines are held: other work may have assigned one, or undone its purchase, meanwhile.
++    const lines = await this.#withDetails(rows);
++    const undone = await undonePurchases(this.#client, rows.map((row) => row.purchase_id));
++    return lines.filter((line, index) => fits(line) && !undone.has(rows[index]!.purchase_id));
++  }
++
+   async #withLines(purchases: PurchaseRow[]): Promise<Purchase[]> {
+     const { rows } = await this.#client.query<LineRow>(
+       "select * from lines where purchase_id = any($1::text[]) order by purchase_id, position",
+diff --git a/src/storage/storage.ts b/src/storage/storage.ts
+index 167dbbb..e4d45ed 100644
+--- a/src/storage/storage.ts
++++ b/src/storage/storage.ts
+@@ -69,7 +69,7 @@ export type ReceiptOutcome = { at: Date } & (
+ export interface StorageWriter extends StorageReader {
+   addOwner(kind: OwnerKind, owner: Owner, at: Date): Promise<void>;
+   addRule(rule: Rule, at: Date): Promise<void>;
+-  /** Until the work ends, other work that calls this waits: adding, resolving and undoing purchases. */
++  /** Until the work ends, other work that calls this waits: adding, resolving and undoing purchases, applying a new rule. */
+   holdNewPurchases(): Promise<void>;
+   addPurchase(purchase: Purchase, at: Date): Promise<void>;
+   /** Marks a purchase as removed, with when and why. */
+@@ -91,6 +91,11 @@ export interface StorageWriter extends StorageReader {
+   getLineOfReturn(returnId: string): Promise<Line>;
+   /** The lines that are for nobody, in any order. Holds them as `getLineForUpdate` does. */
+   listUnassignedLinesForUpdate(): Promise<Line[]>;
++  /**
++   * The lines of which no share was made by a rule: those for nobody and those a person assigned or
++   * split. In any order. Holds them as `getLineForUpdate` does.
++   */
++  listLinesNoRuleAssignedForUpdate(): Promise<Line[]>;
+   /** Gives shares to lines that have none. */
+   addShares(shares: LineShare[], at: Date): Promise<void>;
+   /** Marks the shares the line has now as removed, with when and why, and gives it these instead. */
+diff --git a/tests/rules.test.ts b/tests/rules.test.ts
+index 296d2f7..378a716 100644
+--- a/tests/rules.test.ts
++++ b/tests/rules.test.ts
+@@ -154,6 +154,58 @@ test("a rule that is suggested fits the lines it came from", async () => {
+   assert.equal((await buy(["İNCİR ΟΔΟΣ"]))[0].reason.by, "rule");
+ });
+ 
++async function appliesAtOnce(engine?: ReturnType<typeof memoryEngine>) {
++  const { ok, fails, ana, ben, kitchen, buy, reasons } = await withOwners(engine);
++  const owned = async () =>
++    (await ok("purchase-list")).flatMap((p: any) => p.lines).map((line: any) => [line.description, line.shares, line.reason]);
++  const earlier = await ok("rule-add", { match: "oat", project: kitchen });
++  const [ruled] = await buy(["Oat milk"]);
++  const [mine] = await buy(["Soy milk"], { person: ben });
++  const [split] = await buy(["Rice milk"], { person: ben });
++  await ok("line-split", { line: split.id, by: "share", parts: [{ person: ana, value: 1 }, { person: ben, value: 1 }] });
++  const [same] = await buy(["Cow milk"], { person: ana });
++  const [nobody] = await buy(["MILK", "Bread"]);
++  const [gone] = await buy(["Ewe milk"]);
++  const { purchase_id, id } = { purchase_id: (await ok("purchase-list")).at(-1).id, id: gone.id };
++  await ok("undo", { purchase: purchase_id });
++  const before = await owned();
++
++  // Without apply nothing stored changes, and what is printed is as before.
++  for (const apply of [undefined, false]) {
++    const added = await ok("rule-add", { match: "bread", person: ben, apply });
++    assert.deepEqual(added, { id: added.id, match: "bread", person: ben });
++    await ok("undo", { rule: added.id });
++  }
++  for (const apply of [null, "true", 1, {}]) {
++    await fails("invalid_input", "rule-add", { match: "milk", person: ana, apply });
++    await fails("invalid_input", "rule-add", { match: "milk", person: "nobody", apply });
++  }
++  await fails("not_found", "rule-add", { match: "milk", person: "nobody", apply: true });
++  assert.deepEqual(await owned(), before);
++  assert.equal((await ok("rule-list")).length, 1);
++
++  const added = await ok("rule-add", { match: "milk", person: ana, apply: true });
++  assert.deepEqual(added, { id: added.id, match: "milk", person: ana, assigned: 4 });
++  const whole = [{ person: ana, amount: "3.00" }];
++  const byNew = { by: "rule", rule: added.id };
++  assert.deepEqual(await owned(), [
++    ["Oat milk", ruled.shares, { by: "rule", rule: earlier.id }],
++    ...[mine, split, same, nobody].map((line) => [line.description, whole, byNew]),
++    ["Bread", [], null],
++  ]);
++
++  // The line of the undone purchase comes back as it was.
++  await ok("redo", { purchase: purchase_id });
++  assert.deepEqual((await reasons()).at(-1), ["Ewe milk", null]);
++  assert.equal((await ok("purchase-get", { id: purchase_id })).lines[0].id, id);
++
++  // A rule that fits nothing takes nothing, and only the new rule is run.
++  assert.equal((await ok("rule-add", { match: "jam", person: ben, apply: true })).assigned, 0);
++  assert.deepEqual((await reasons()).at(-1), ["Ewe milk", null]);
++}
++
++test("a rule that is added with apply takes what no earlier rule assigned", () => appliesAtOnce());
++
+ describe("in Postgres", needsDatabase, () => {
+   async function inPostgres(work: (engine: ReturnType<typeof memoryEngine>, url: string) => Promise<void>) {
+     const schema = await temporarySchema();
+@@ -193,4 +245,28 @@ describe("in Postgres", needsDatabase, () => {
+       }
+       assert.deepEqual((await reasons()).map(([, reason]: any) => reason.by), ["rule", "hand"]);
+     }));
++
++  test("a rule that is added with apply takes what no earlier rule assigned", () => inPostgres((engine) => appliesAtOnce(engine)));
++
++  test("a rule that is applied waits for a person who is assigning the line, and then takes it", () =>
++    inPostgres(async (engine, url) => {
++      const { ok, ana, ben, buy, reasons } = await withOwners(engine);
++      const [line] = await buy(["Oats"]);
++      const other = new PostgresStorage(url);
++      try {
++        let adding: Promise<any> | undefined;
++        await other.write(async (tx) => {
++          await tx.getLineForUpdate(line.id);
++          adding = ok("rule-add", { match: "oat", person: ana, apply: true });
++          await new Promise((resolve) => setTimeout(resolve, 200));
++          const shares = [{ owner: { kind: "person" as const, id: ben }, amount: 300n }];
++          await tx.replaceShares(line.id, shares, { at: new Date(), reason: "test" });
++        });
++        assert.equal((await adding).assigned, 1);
++      } finally {
++        await other.close();
++      }
++      assert.deepEqual((await reasons()).map(([, reason]: any) => reason.by), ["rule"]);
++      assert.deepEqual((await ok("purchase-list"))[0].lines[0].shares, [{ person: ana, amount: "3.00" }]);
++    }));
+ });
+diff --git a/tests/storage.test.ts b/tests/storage.test.ts
+index 6dbc82e..73a1a58 100644
+--- a/tests/storage.test.ts
++++ b/tests/storage.test.ts
+@@ -85,6 +85,13 @@ function meetsTheInterface(get: () => Storage) {
+     await get().write((tx) => tx.addShares([{ ...given, lineId: "early-a" }], at));
+     assert.deepEqual((await get().read((tx) => tx.getPurchase("early")))?.lines[1]?.shares, [given]);
+     assert.deepEqual(await unassigned(), ["late-a", "same-a"]);
++
++    // Those for nobody and those a person assigned, but not those a rule did.
++    const unruled = await get().write((tx) => tx.listLinesNoRuleAssignedForUpdate());
++    const all = (await get().read((tx) => tx.listPurchases())).flatMap((p) => p.lines);
++    const expected = all.filter((line) => line.id !== "early-a");
++    const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
++    assert.deepEqual(unruled.sort(byId), expected.sort(byId));
+   });
+ 
+   test("returns are kept with their line, in the order added", async () => {

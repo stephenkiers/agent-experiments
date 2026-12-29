@@ -1,0 +1,48 @@
+diff --git a/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md b/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
+index 9084300..44d14ce 100644
+--- a/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
++++ b/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
+@@ -6,7 +6,7 @@ its description contains the match, without regard to capitals. A rule is never
+ A rule is used in two places, and only on lines that are for nobody:
+ 
+ - `purchase-add` (and so `receipt-read`): a line with no `for` takes the earliest-added rule that fits.
+-- `rule-apply`: every stored line that is for nobody (no assignment, or set to nobody by hand) and
++- `rule-apply`: every stored line of an open year (ADR 0024) that is for nobody (no assignment, or set to nobody by hand) and
+   that a rule fits is given to the earliest-added rule that fits. All of its changes are made in
+   one step, so either all lines are assigned or none is.
+ 
+diff --git a/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md b/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
+index f7348d5..c3582cb 100644
+--- a/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
++++ b/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
+@@ -9,6 +9,7 @@ again. This is the one failed command that leaves a row behind (ADR 0005: nothin
+ `receipt-retry` reads the waiting receipts in the order added. A receipt whose reader is up is
+ read and added as a purchase, through the same path as `receipt-read` (rules and the copy check
+ included), and the purchase and the receipt are settled in one step. A receipt whose reader is
+-up but cannot make sense of its text is settled as failed and adds nothing. A receipt whose
++up but cannot make sense of its text, or whose date is in a closed year (ADR 0024), is settled as
++failed and adds nothing. A receipt whose
+ reader is still down keeps waiting. Each settled receipt keeps its outcome and when it was
+ settled. A purchase keeps the name of the reader it came through, or null when it was typed in.
+diff --git a/docs/adr/0024-a-closed-year-takes-no-new-purchases-or-owners.md b/docs/adr/0024-a-closed-year-takes-no-new-purchases-or-owners.md
+new file mode 100644
+index 0000000..822b027
+--- /dev/null
++++ b/docs/adr/0024-a-closed-year-takes-no-new-purchases-or-owners.md
+@@ -0,0 +1,16 @@
++# 0024 A closed year takes no new purchases and no changes of owner
++
++`year-summary` with `close` puts a calendar year away, for every currency. The year is kept in
++`closed_years`; there is no command that opens it again. A purchase belongs to the year of its date.
++
++In a closed year:
++
++- `purchase-add` and `receipt-read` refuse a purchase dated in it with `conflict`;
++- `receipt-retry` settles a waiting receipt dated in it as failed, since it can never be added,
++  and carries on with the others;
++- `line-assign` and `line-split` refuse its lines with `conflict`;
++- `rule-apply` passes over its lines.
++
++Closing removes and marks nothing (ADR 0005): undone purchases stay as they are. Returns, gifts,
++undo, redo and duplicate decisions work as in an open year, so a closed year's totals can still
++change through them.

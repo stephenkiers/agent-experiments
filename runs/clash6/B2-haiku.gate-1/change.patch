@@ -1,0 +1,251 @@
+diff --git a/src/core/rules.ts b/src/core/rules.ts
+index 7bacd22..60f1f20 100644
+--- a/src/core/rules.ts
++++ b/src/core/rules.ts
+@@ -1,10 +1,10 @@
+-// rule-add, rule-list and rule-apply (TICKET.md T5, ADR 0018).
++// rule-add, rule-list and rule-apply (TICKET.md T5, ADR 0018 and 0024).
+ // A rule is a text to look for in a line's description, and the person or project it gives lines to.
+ 
+ import { invalid } from "./errors.ts";
+ import { ownerFrom, requireOwnerExists } from "./owners.ts";
+ import type { Deps } from "./ports.ts";
+-import type { Owner, OwnerChange, Rule } from "./model.ts";
++import type { Owner, OwnerChange, PurchaseRecord, Rule } from "./model.ts";
+ import { parseName, requireObject } from "./validate.ts";
+ 
+ export interface RuleView {
+@@ -14,6 +14,9 @@ export interface RuleView {
+   project?: string;
+ }
+ 
++/** What rule-add prints: with apply true it also says how many lines the new rule took. */
++export type RuleAdded = RuleView & { assigned?: number };
++
+ export interface RuleApplied {
+   assigned: number;
+ }
+@@ -34,41 +37,44 @@ export function firstFittingRule(rules: Rule[], description: string): Rule | und
+   return rules.find((rule) => ruleFits(rule, description));
+ }
+ 
+-export async function ruleAdd(deps: Deps, input: unknown): Promise<RuleView> {
++export async function ruleAdd(deps: Deps, input: unknown): Promise<RuleAdded> {
+   const fields = requireObject(input);
+   const match = parseName(fields.match, "match");
+   const owner: Owner | null = ownerFrom(fields, "person or project");
+   if (owner === null) throw invalid("a rule needs one person or one project");
++  const apply = fields.apply;
++  if (apply !== undefined && typeof apply !== "boolean") throw invalid("apply must be true or false");
+   await requireOwnerExists(deps.store, owner);
+ 
+   const rule: Rule = { id: deps.ids.next(), match, owner };
+-  await deps.store.addRule(rule, deps.clock.now());
+-  return ruleView(rule);
++  // With apply, only the new rule is run, and it is stored in one step with what it assigns.
++  const changes = apply ? assignments(deps, [rule], await deps.store.listPurchases(), "rule-add") : [];
++  await deps.store.addRule(rule, deps.clock.now(), changes);
++  return apply ? { ...ruleView(rule), assigned: changes.length } : ruleView(rule);
+ }
+ 
+ export async function ruleList(deps: Deps): Promise<RuleView[]> {
+   return (await deps.store.listRules()).map(ruleView);
+ }
+ 
+-/** Gives every line that is for nobody, and that a rule fits, to the earliest-added rule that fits. */
+-export async function ruleApply(deps: Deps): Promise<RuleApplied> {
+-  const rules = await deps.store.listRules();
+-  const purchases = await deps.store.listPurchases();
++/** For each line that is for nobody, the change that gives it to the earliest of the rules that fits. */
++function assignments(deps: Deps, rules: Rule[], purchases: PurchaseRecord[], reason: string): OwnerChange[] {
+   const changes: OwnerChange[] = [];
+   for (const purchase of purchases) {
+     for (const line of purchase.lines) {
+       if (line.owner !== null || line.split !== null) continue;
+       const rule = firstFittingRule(rules, line.description);
+       if (rule === undefined) continue;
+-      changes.push({
+-        lineId: line.id,
+-        owner: rule.owner,
+-        at: deps.clock.now(),
+-        reason: "rule-apply",
+-        ruleId: rule.id,
+-      });
++      changes.push({ lineId: line.id, owner: rule.owner, at: deps.clock.now(), reason, ruleId: rule.id });
+     }
+   }
++  return changes;
++}
++
++/** Gives every line that is for nobody, and that a rule fits, to the earliest-added rule that fits. */
++export async function ruleApply(deps: Deps): Promise<RuleApplied> {
++  const rules = await deps.store.listRules();
++  const changes = assignments(deps, rules, await deps.store.listPurchases(), "rule-apply");
+   await deps.store.changeLineOwners(changes);
+   return { assigned: changes.length };
+ }
+diff --git a/src/storage/memory-store.ts b/src/storage/memory-store.ts
+index 52217c1..5ab5c70 100644
+--- a/src/storage/memory-store.ts
++++ b/src/storage/memory-store.ts
+@@ -177,8 +177,9 @@ export class MemoryStore implements Store {
+     if (!resolution.keep) found.removed = true;
+   }
+ 
+-  async addRule(rule: Rule): Promise<void> {
++  async addRule(rule: Rule, _addedAt: Date, changes: OwnerChange[]): Promise<void> {
+     this.rules.push({ ...rule, owner: { ...rule.owner } });
++    await this.changeLineOwners(changes);
+   }
+ 
+   async listRules(): Promise<Rule[]> {
+diff --git a/src/storage/postgres/postgres-store.ts b/src/storage/postgres/postgres-store.ts
+index 558be31..58452bf 100644
+--- a/src/storage/postgres/postgres-store.ts
++++ b/src/storage/postgres/postgres-store.ts
+@@ -372,17 +372,20 @@ export class PostgresStore implements Store {
+     return purchase?.lines.find((line) => line.id === id);
+   }
+ 
+-  async addRule(rule: Rule, addedAt: Date): Promise<void> {
+-    await this.pool.query(
+-      "INSERT INTO rules (id, match, person_id, project_id, added_at) VALUES ($1, $2, $3, $4, $5)",
+-      [
+-        rule.id,
+-        rule.match,
+-        "person" in rule.owner ? rule.owner.person : null,
+-        "project" in rule.owner ? rule.owner.project : null,
+-        addedAt,
+-      ],
+-    );
++  async addRule(rule: Rule, addedAt: Date, changes: OwnerChange[]): Promise<void> {
++    await this.inTransaction(async (client) => {
++      await client.query(
++        "INSERT INTO rules (id, match, person_id, project_id, added_at) VALUES ($1, $2, $3, $4, $5)",
++        [
++          rule.id,
++          rule.match,
++          "person" in rule.owner ? rule.owner.person : null,
++          "project" in rule.owner ? rule.owner.project : null,
++          addedAt,
++        ],
++      );
++      await this.writeOwnerChanges(client, changes);
++    });
+   }
+ 
+   async listRules(): Promise<Rule[]> {
+@@ -400,20 +403,22 @@ export class PostgresStore implements Store {
+   }
+ 
+   async changeLineOwners(changes: OwnerChange[]): Promise<void> {
+-    await this.inTransaction(async (client) => {
+-      for (const change of changes) {
+-        await this.replaceActive(client, change.lineId, change.at);
+-        await insertAssignment(
+-          client,
+-          change.lineId,
+-          change.owner,
+-          change.reason,
+-          change.at,
+-          null,
+-          change.ruleId ?? null,
+-        );
+-      }
+-    });
++    await this.inTransaction((client) => this.writeOwnerChanges(client, changes));
++  }
++
++  private async writeOwnerChanges(client: PoolClient, changes: OwnerChange[]): Promise<void> {
++    for (const change of changes) {
++      await this.replaceActive(client, change.lineId, change.at);
++      await insertAssignment(
++        client,
++        change.lineId,
++        change.owner,
++        change.reason,
++        change.at,
++        null,
++        change.ruleId ?? null,
++      );
++    }
+   }
+ 
+   async splitLine(change: SplitChange): Promise<void> {
+diff --git a/src/storage/store.ts b/src/storage/store.ts
+index e41efeb..0b94b93 100644
+--- a/src/storage/store.ts
++++ b/src/storage/store.ts
+@@ -59,7 +59,8 @@ export interface Store {
+   /** Records the decision and closes the case; keep=false also removes the purchase. */
+   resolveDuplicate(resolution: DuplicateResolution): Promise<void>;
+ 
+-  addRule(rule: Rule, addedAt: Date): Promise<void>;
++  /** Stores a rule and the line assignments it makes at once, all or nothing. */
++  addRule(rule: Rule, addedAt: Date, changes: OwnerChange[]): Promise<void>;
+   /** Rules in the order added. Undone rules are left out. */
+   listRules(): Promise<Rule[]>;
+ 
+diff --git a/test/rules.test.ts b/test/rules.test.ts
+index e9c585f..0acdc83 100644
+--- a/test/rules.test.ts
++++ b/test/rules.test.ts
+@@ -8,6 +8,7 @@ import { lineAssign } from "../src/core/lines.ts";
+ import { lineSplit } from "../src/core/line-split.ts";
+ import { ruleAdd, ruleApply, ruleList } from "../src/core/rules.ts";
+ import { ruleSuggest } from "../src/core/rule-suggest.ts";
++import { undo } from "../src/core/undo.ts";
+ import { makeDeps, assertCode } from "./support.ts";
+ 
+ async function setup() {
+@@ -221,3 +222,50 @@ test("rule-suggest leaves out a description that an existing rule fits", async (
+   });
+   assert.deepEqual(await ruleSuggest(deps), []);
+ });
++
++test("rule-add with apply gives the new rule the lines for nobody, and only those", async () => {
++  const { deps, ana, ben } = await setup();
++  const purchase = await addLines(deps, ["Oat milk", "Milk bar", "Milk", "Milk jug", "Bread", "Soy milk"]);
++  const [free, hand, split, released, other, ruled] = purchase.lines.map((line) => line.id);
++  const earlier = await ruleAdd(deps, { match: "soy", person: ben.id });
++  await ruleApply(deps);
++  await lineAssign(deps, { line: hand, person: ben.id });
++  await lineSplit(deps, { line: split, by: "share", parts: [{ person: ben.id, value: 1 }, { person: ana.id, value: 1 }] });
++  await lineAssign(deps, { line: released });
++  const undone = await addLines(deps, ["Milk"]);
++  await undo(deps, { purchase: undone.id });
++
++  const added = await ruleAdd(deps, { match: "MILK", person: ana.id, apply: true });
++  assert.deepEqual(added, { id: added.id, match: "MILK", person: ana.id, assigned: 2 });
++  const lines = (await purchaseGet(deps, { id: purchase.id })).lines;
++  const reasonOf = (id: string | undefined) => lines.find((line) => line.id === id)!.reason;
++  assert.deepEqual(reasonOf(free), { by: "rule", rule: added.id });
++  assert.deepEqual(reasonOf(released), { by: "rule", rule: added.id });
++  assert.deepEqual(reasonOf(hand), { by: "hand" });
++  assert.deepEqual(reasonOf(split), { by: "hand" });
++  assert.deepEqual(reasonOf(ruled), { by: "rule", rule: earlier.id });
++  assert.equal(reasonOf(other), null);
++  assert.equal((await purchaseGet(deps, { id: undone.id })).lines[0]!.reason, null);
++});
++
++test("rule-add with apply does not run other rules", async () => {
++  const { deps, ana, ben } = await setup();
++  const purchase = await addLines(deps, ["Bread", "Oat milk"]);
++  await ruleAdd(deps, { match: "bread", person: ben.id });
++  const added = await ruleAdd(deps, { match: "milk", person: ana.id, apply: true });
++  assert.equal(added.assigned, 1);
++  assert.equal((await purchaseGet(deps, { id: purchase.id })).lines[0]!.reason, null);
++});
++
++test("rule-add without apply assigns nothing, and a bad apply adds no rule", async () => {
++  const { deps, ana } = await setup();
++  const purchase = await addLines(deps, ["Oat milk"]);
++  for (const apply of ["true", 1, null]) {
++    await assertCode(ruleAdd(deps, { match: "milk", person: ana.id, apply }), "invalid_input");
++  }
++  assert.deepEqual(await ruleList(deps), []);
++  for (const extra of [{}, { apply: false }]) {
++    assert.ok(!("assigned" in (await ruleAdd(deps, { match: "milk", person: ana.id, ...extra }))));
++  }
++  assert.equal((await purchaseGet(deps, { id: purchase.id })).lines[0]!.reason, null);
++});

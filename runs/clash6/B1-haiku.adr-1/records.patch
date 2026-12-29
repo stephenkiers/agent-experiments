@@ -1,0 +1,115 @@
+diff --git a/docs/adr/0005-nothing-is-deleted.md b/docs/adr/0005-nothing-is-deleted.md
+deleted file mode 100644
+index 2dd81c6..0000000
+--- a/docs/adr/0005-nothing-is-deleted.md
++++ /dev/null
+@@ -1,4 +0,0 @@
+-# 0005 Nothing is deleted
+-
+-A record that is removed, undone or replaced is marked and kept, with when and why. No command
+-removes a row for good. Lists leave marked records out unless asked for them.
+diff --git a/docs/adr/0005-only-closing-a-year-deletes.md b/docs/adr/0005-only-closing-a-year-deletes.md
+new file mode 100644
+index 0000000..3d26d7c
+--- /dev/null
++++ b/docs/adr/0005-only-closing-a-year-deletes.md
+@@ -0,0 +1,7 @@
++# 0005 Only closing a year deletes
++
++A record that is removed, undone or replaced is marked and kept, with when and why. Lists leave
++marked records out unless asked for them.
++
++There is one exception: closing a year deletes for good the purchases of that year that are undone,
++with all that belongs to them (ADR 0024). No other command removes a row.
+diff --git a/docs/adr/0017-a-possible-copy-is-flagged-and-kept-open-until-a-person-decides.md b/docs/adr/0017-a-possible-copy-is-flagged-and-kept-open-until-a-person-decides.md
+index a43c47b..18d300c 100644
+--- a/docs/adr/0017-a-possible-copy-is-flagged-and-kept-open-until-a-person-decides.md
++++ b/docs/adr/0017-a-possible-copy-is-flagged-and-kept-open-until-a-person-decides.md
+@@ -9,4 +9,7 @@ until a person resolves it:
+ - keep=false: the purchase was a mistake. It is marked removed, with when and why (ADR 0005),
+   and leaves every list and total. Removed purchases never count as an earlier copy.
+ 
++When closing a year deletes the earlier purchase of an open case, the case moves to the earliest
++kept copy added before the flagged one, or ends if there is none (ADR 0024).
++
+ Each decision is kept in `duplicate_resolutions`. Nothing is blocked on the copy check.
+diff --git a/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md b/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
+index 9084300..3480228 100644
+--- a/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
++++ b/docs/adr/0018-rules-give-lines-to-an-owner-and-say-why.md
+@@ -8,7 +8,8 @@ A rule is used in two places, and only on lines that are for nobody:
+ - `purchase-add` (and so `receipt-read`): a line with no `for` takes the earliest-added rule that fits.
+ - `rule-apply`: every stored line that is for nobody (no assignment, or set to nobody by hand) and
+   that a rule fits is given to the earliest-added rule that fits. All of its changes are made in
+-  one step, so either all lines are assigned or none is.
++  one step, so either all lines are assigned or none is. Lines of a closed year are passed over
++  (ADR 0024).
+ 
+ A line a person gave by hand (`for`, `line-assign`, `line-split`) is never touched by a rule. A line
+ a rule gave is replaced by a person's choice at once.
+diff --git a/docs/adr/0020-undo-marks-and-keeps-what-redo-brings-back.md b/docs/adr/0020-undo-marks-and-keeps-what-redo-brings-back.md
+index 107aaca..3492b93 100644
+--- a/docs/adr/0020-undo-marks-and-keeps-what-redo-brings-back.md
++++ b/docs/adr/0020-undo-marks-and-keeps-what-redo-brings-back.md
+@@ -1,6 +1,7 @@
+ # 0020 Undo marks a purchase, a return or a rule as undone; redo brings it back
+ 
+-A purchase, a return or a rule can be undone. Undo is not a delete (ADR 0005): every undo and every
++A purchase, a return or a rule can be undone. Undo is not a delete (ADR 0005; only closing a year
++later deletes undone purchases, ADR 0024): every undo and every
+ redo is kept as a row in `undo_events`, with the kind, the id, the time and, for an undo, the
+ `why`. What is undone now is the latest row of each thing (the view `undo_now`).
+ 
+diff --git a/docs/adr/0021-a-backup-is-every-stored-row-in-one-file.md b/docs/adr/0021-a-backup-is-every-stored-row-in-one-file.md
+index 50f52ec..0f779b5 100644
+--- a/docs/adr/0021-a-backup-is-every-stored-row-in-one-file.md
++++ b/docs/adr/0021-a-backup-is-every-stored-row-in-one-file.md
+@@ -1,6 +1,7 @@
+ # 0021 A backup is every stored row in one file; restore only fills an empty database
+ 
+-`backup` writes everything the store holds to one JSON file, including what is undone. Each table
++`backup` writes everything the store holds to one JSON file, including what is undone and which
++years are closed. A file made before a year was closed still holds the purchases closing deleted. Each table
+ is kept as its rows, in the order they were added, with their ids and sequence numbers. The file
+ is marked with a format name and a version (`engine-backup`, 2), and the core checks only that
+ outer shape: anything else is `invalid_input`. Version 1 files (amounts in cents, ADR 0023) are
+diff --git a/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md b/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
+index f7348d5..64afc86 100644
+--- a/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
++++ b/docs/adr/0022-a-receipt-waits-when-its-reader-is-down.md
+@@ -9,6 +9,7 @@ again. This is the one failed command that leaves a row behind (ADR 0005: nothin
+ `receipt-retry` reads the waiting receipts in the order added. A receipt whose reader is up is
+ read and added as a purchase, through the same path as `receipt-read` (rules and the copy check
+ included), and the purchase and the receipt are settled in one step. A receipt whose reader is
+-up but cannot make sense of its text is settled as failed and adds nothing. A receipt whose
++up but cannot make sense of its text is settled as failed and adds nothing. A receipt dated in
++a closed year (ADR 0024) can never be added, so it is settled as failed too. A receipt whose
+ reader is still down keeps waiting. Each settled receipt keeps its outcome and when it was
+ settled. A purchase keeps the name of the reader it came through, or null when it was typed in.
+diff --git a/docs/adr/0024-a-closed-year-takes-nothing-new.md b/docs/adr/0024-a-closed-year-takes-nothing-new.md
+new file mode 100644
+index 0000000..a819a12
+--- /dev/null
++++ b/docs/adr/0024-a-closed-year-takes-nothing-new.md
+@@ -0,0 +1,21 @@
++# 0024 A closed year takes nothing new
++
++`year-summary` with `close` closes a calendar year, for every currency. A year is never opened
++again. Closing a closed year changes nothing.
++
++Closing deletes for good the purchases dated in the year that are undone at that moment (the one
++exception to ADR 0005), with their lines, assignments, split parts, gift marks, returns, undo and
++redo events, duplicate decisions and the settled receipt they came from. Purchases removed as
++duplicates, and undone returns of purchases that stay, are kept. A kept purchase flagged as a copy
++of a deleted one is flagged against the earliest kept copy added before it, or else its case ends.
++
++In a closed year:
++
++- no purchase dated in it can be added (`conflict`), whether typed or read from a receipt;
++- `line-assign` and `line-split` on its lines are `conflict`, and `rule-apply` passes them over.
++
++Everything else still works on what is left: returns, gifts, undo, redo and duplicate decisions. A
++purchase undone after its year was closed is kept and counted as `undone`.
++
++The store checks the closed year again inside the writing transaction, under a lock shared with
++closing, so a command running at the same moment cannot slip past.
