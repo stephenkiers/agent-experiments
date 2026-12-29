@@ -1,0 +1,36 @@
+diff --git a/docs/adr/0020-undo-is-a-record-beside-the-thing.md b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+index ab017f7..47f8f7b 100644
+--- a/docs/adr/0020-undo-is-a-record-beside-the-thing.md
++++ b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+@@ -5,7 +5,8 @@ row as redone and keeps it. The thing itself is never touched, so bringing it ba
+ exactly, in its old place in every order. Reads leave out what has a current undo; `purchase-get`
+ and `include_undone` are the exceptions. `undo-list` follows the order of the undo rows.
+ 
+-A line of an undone purchase cannot be assigned, split, returned, or marked or unmarked as a gift
++An undone purchase cannot have its tax or tip set, and a line of it cannot be assigned, split,
++returned, or marked or unmarked as a gift
+ (`conflict`), so that `redo`
+ brings back what was there. Its returns can still be undone and redone. Redoing a return is a
+ `conflict` when its amount no longer fits what is left of the line.
+diff --git a/docs/adr/0023-tax-and-tip-are-shared-out-when-reading.md b/docs/adr/0023-tax-and-tip-are-shared-out-when-reading.md
+new file mode 100644
+index 0000000..bbb1cdf
+--- /dev/null
++++ b/docs/adr/0023-tax-and-tip-are-shared-out-when-reading.md
+@@ -0,0 +1,16 @@
++# 0023 Tax and tip are shared out when reading
++
++Tax and tip belong to the purchase, not to a line. They are stored in a record of their own, and a
++replaced one is kept (ADR 0005). A purchase's total is its items plus both, and that total is what
++search, counts and the duplicate check go by. A duplicate flag is made when a purchase is added
++(ADR 0016) and is not looked at again when tax or tip is set.
++
++Who carries them follows product record 0001 and is worked out when totals are asked for, so it
++follows the lines when they are assigned or split again. Tax and tip are added together and divided
++once per purchase with `divide` (ADR 0002), in proportion to the item amounts of each person, each
++project and nobody, in the order first met line by line. Like a return (ADR 0015) it is fixed
++arithmetic on stored records, so its result is not stored.
++
++Returns do not change it: money is given back on a line only, so tax and tip stay in the total, and
++with whoever had the items. When the items of a purchase add up to nothing, its tax and tip are
++unassigned.

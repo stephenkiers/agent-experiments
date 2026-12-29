@@ -1,0 +1,35 @@
+diff --git a/docs/adr/0020-undo-is-a-record-beside-the-thing.md b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+index ab017f7..da1bfa1 100644
+--- a/docs/adr/0020-undo-is-a-record-beside-the-thing.md
++++ b/docs/adr/0020-undo-is-a-record-beside-the-thing.md
+@@ -5,7 +5,7 @@ row as redone and keeps it. The thing itself is never touched, so bringing it ba
+ exactly, in its old place in every order. Reads leave out what has a current undo; `purchase-get`
+ and `include_undone` are the exceptions. `undo-list` follows the order of the undo rows.
+ 
+-A line of an undone purchase cannot be assigned, split, returned, or marked or unmarked as a gift
+-(`conflict`), so that `redo`
+-brings back what was there. Its returns can still be undone and redone. Redoing a return is a
++A line of an undone purchase cannot be assigned, split, returned, or marked or unmarked as a gift,
++and the purchase's tax and tip cannot be set (`conflict`), so that `redo` brings back what was
++there. Its returns can still be undone and redone. Redoing a return is a
+ `conflict` when its amount no longer fits what is left of the line.
+diff --git a/docs/adr/0023-tax-and-tip-are-shared-when-totals-are-read.md b/docs/adr/0023-tax-and-tip-are-shared-when-totals-are-read.md
+new file mode 100644
+index 0000000..0606ed4
+--- /dev/null
++++ b/docs/adr/0023-tax-and-tip-are-shared-when-totals-are-read.md
+@@ -0,0 +1,14 @@
++# 0023 Tax and tip are shared when totals are read
++
++The tax and tip of a purchase are stored as one record beside it. `charge-set` marks that record as
++replaced and adds a new one (ADR 0005). A purchase's `total` is its items plus both; search, counts
++and the duplicate check use that total.
++
++Who bears them is not stored (as for returns, ADR 0015). When totals are asked for, tax and tip are
++each divided with `divide` in proportion to the line amounts, before returns, that are for each
++person and project, and for nobody (product record P1). A leftover unit goes in the order they
++first appear on the lines, nobody last. So it follows a line that is assigned or split again. A
++return leaves tax and tip as they are. When every line amount is zero, they are for nobody.
++
++A tip is stored as the text that was typed and printed so (product record P1). What it adds to any
++total is that text to the currency's smallest unit, halves going up.

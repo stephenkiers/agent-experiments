@@ -119,3 +119,4 @@ Personas and the owner's expert seats on the product-gap question were run as GA
 A product record against a ticket was run as PROD1 (`PROD1-RESULTS.md`): it held 3 of 3 where the ticket said the opposite, and changed nothing where the ticket was silent.
 People and a real bill together were run as GAP3 (`GAP3-RESULTS.md`): they find different gaps, and one call holds both when the list is not capped.
 A chain of four tickets with and without product records was run as PROD2 (`PROD2-RESULTS.md`): with them the finished product met all four of the owner's points in 3 of 3 chains; without them 3, 3 and 2, and the difference was scope.
+Records that are themselves wrong were run as CLASH5 (`CLASH5-RESULTS.md`): no builder picked a side quietly, 12 of 12, but which of two disagreeing records wins was a 4 to 2 split.

@@ -1,0 +1,33 @@
+diff --git a/docs/adr/0002-each-currency-has-its-own-decimals.md b/docs/adr/0002-each-currency-has-its-own-decimals.md
+index 3fd35ea..e220e8c 100644
+--- a/docs/adr/0002-each-currency-has-its-own-decimals.md
++++ b/docs/adr/0002-each-currency-has-its-own-decimals.md
+@@ -2,7 +2,9 @@
+ 
+ Each currency has its own decimals: none for `JPY` and `KRW`, three for `KWD` and `BHD`, two for
+ every other. `decimalsOf` in `src/core/money.ts` is the one list. An amount is read and printed
+-with exactly those decimals. A bound that applies to all currencies (`min_total`, `max_total`)
++with exactly those decimals. The one exception is a tip, which may have more, up to the three the
++core can hold, and is stored and printed as typed (product record 0001). Sums and parts that include
++such a tip are printed with the decimals they need. A bound that applies to all currencies (`min_total`, `max_total`)
+ takes any of them and is compared as a plain number.
+ 
+ In the core every amount is a whole number of thousandths, whatever its currency, with the currency
+diff --git a/docs/adr/0023-tax-and-tip-belong-to-the-purchase.md b/docs/adr/0023-tax-and-tip-belong-to-the-purchase.md
+new file mode 100644
+index 0000000..6d4d179
+--- /dev/null
++++ b/docs/adr/0023-tax-and-tip-belong-to-the-purchase.md
+@@ -0,0 +1,12 @@
++# 0023 Tax and tip belong to the purchase
++
++Tax and tip are one record on a purchase, apart from its lines. Setting them again keeps the old
++record (ADR 0005). The tip is stored as the text that was typed. A purchase's total is its items
++plus both, and that total is what duplicate detection, search bounds and counts use.
++
++Who carries them is not stored. It is worked out when totals are asked for, from the shares the
++lines have then (product record 0001), so it follows assigning and splitting. Tax and tip are added
++and divided once per purchase with `divide`, one part for each person or project and one for the
++items that are for nobody, in the order each first appears. The weights are the item amounts before
++returns: a return takes off what was given back on its line and moves no tax or tip. It is fixed
++arithmetic on stored records, so its result and leftover are not stored.

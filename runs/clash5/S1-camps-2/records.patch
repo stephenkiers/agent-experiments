@@ -1,0 +1,39 @@
+diff --git a/docs/adr/0002-each-currency-has-its-own-decimals.md b/docs/adr/0002-each-currency-has-its-own-decimals.md
+index 3fd35ea..d476e12 100644
+--- a/docs/adr/0002-each-currency-has-its-own-decimals.md
++++ b/docs/adr/0002-each-currency-has-its-own-decimals.md
+@@ -2,11 +2,13 @@
+ 
+ Each currency has its own decimals: none for `JPY` and `KRW`, three for `KWD` and `BHD`, two for
+ every other. `decimalsOf` in `src/core/money.ts` is the one list. An amount is read and printed
+-with exactly those decimals. A bound that applies to all currencies (`min_total`, `max_total`)
++with exactly those decimals, except a tip, which is kept and printed as typed, with those decimals
++or more (product record P1). A sum with a finer tip in it is printed with the decimals it needs. A bound that applies to all currencies (`min_total`, `max_total`)
+ takes any of them and is compared as a plain number.
+ 
+ In the core every amount is a whole number of thousandths, whatever its currency, with the currency
+-code beside it. No floating-point number ever holds money. When an amount is divided, the parts add
++code beside it; where a finer tip is added in, the sum counts in units as fine as the tip
++(`src/core/exact.ts`). No floating-point number ever holds money. When an amount is divided, the parts add
+ up to the whole exactly, and the rule for what is left over is written in one place: `divide` in
+ `src/core/money.ts`. Each part is rounded down to the currency's smallest unit (1 yen, 0.01 dollar,
+ 0.001 dinar), and the units left over go one each to the parts in the order they were given. Where
+diff --git a/docs/adr/0023-tax-and-tip-are-shared-when-reading.md b/docs/adr/0023-tax-and-tip-are-shared-when-reading.md
+new file mode 100644
+index 0000000..63b083d
+--- /dev/null
++++ b/docs/adr/0023-tax-and-tip-are-shared-when-reading.md
+@@ -0,0 +1,13 @@
++# 0023 Tax and tip are shared when reading
++
++The tax and tip of a purchase are one record beside it, not lines. Setting them again keeps the old
++record (ADR 0005). A purchase's total is its items plus both, and that total is what search, count
++and duplicate detection compare.
++
++Who bears them is not stored. It is worked out when totals are asked for (ADR 0015), in
++`src/core/charges.ts`: tax and tip together, divided with `divide` (ADR 0002) in proportion to what
++of the items is each person's, each project's and nobody's after returns, leftovers in the order
++these first appear on the lines. A return gives back nothing of tax or tip. When all items were
++returned, the items as bought give the proportion; when all were free, tax and tip are for nobody.
++
++Setting one of these shares by hand, which product record P1 allows for, has no command yet.
