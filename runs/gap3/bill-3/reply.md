@@ -1,0 +1,20 @@
+1. **Tax and tip have nowhere to go.** The diner's items come to 53.64 but the card was charged 66.80 (2.97 tax and 10.19 tip), so we need to decide whether these are their own lines or spread over the items in proportion, including when an item is split or returned.
+2. **A stored purchase can't be corrected.** A tip added later, or a mistyped amount, date, merchant or currency, means undoing and re-entering it, which loses splits, gifts, returns and rule history.
+3. **One meal can arrive as two slips.** Entering both the itemised bill and the card slip counts it twice, and the duplicate check misses it because the totals differ (56.61 or 53.64 against 66.80) and so may the merchant spelling (`#0319` against `319`).
+4. **Who paid is not recorded.** A household will likely want to know which person, card or cash paid, who owes whom, and when that has been settled.
+5. **Neither reader can read this bill.** The person has paper slips, so ask whether they need to photograph them, have them read, check and fix the result before saving, and keep the image as proof.
+6. **Discounts, coupons and negative lines can't be entered.** Amounts have no sign, so there is no way to record money off one item or off the whole bill, or a gift card or points paying part of it.
+7. **Real receipts have sub-items.** Here there are free choices, "No Beverage" at 0.00, and a 3.98 pancake add-on under the omelette, so ask whether these are separate lines or part of the parent dish when assigning, searching and returning.
+8. **There is no quick way to assign or split many lines at once.** This bill groups items by guest, and the person will want to say "all of Guest 02 is Ben's" or "split the whole bill evenly".
+9. **There are no spending categories, budgets or monthly reports.** Other tools of this kind answer "how much on eating out this month?", while this one totals only by person and project, over all time.
+10. **Statements can't be matched.** Importing bank or card transactions and ticking them off against purchases would show what was never entered, was entered twice, or was charged differently.
+11. **Foreign purchases stay separate by currency.** The household will likely want one total in its home currency, using the rate the card actually charged, including any fees.
+12. **The duplicate check can be wrong both ways.** Two identical coffees on one day get flagged, while the same receipt with a slightly different merchant name, or a date taken from the card posting, slips through.
+13. **Rules are blunt and can't be edited.** Matching any part of a description means "cola" also catches "chocolate", and there is no matching by whole word or merchant, no reordering and no preview before `rule-apply`.
+14. **Gifts aren't secret.** In a shared household the recipient can see their present in purchase lists, searches and gift reports.
+15. **People and projects can't be renamed, merged, closed or removed.** Typos, someone moving out and finished projects stay in every list, and adding the same name twice isn't prevented.
+16. **Several household members will want to use it, probably from their phones.** Ask who may enter and change things, whether each change should show who made it, and what happens when two people edit at once.
+17. **Return deadlines and warranties aren't tracked.** A reminder before a return window closes, with the receipt at hand, is a common need.
+18. **Data can't be taken out in a usable form.** A spreadsheet or CSV export is needed for taxes, reimbursements and leaving the tool, and backups should probably run automatically and be kept off the machine.
+19. **Some currency decimals may still be wrong, and old amounts may not fit.** Currencies such as CLP, VND, OMR and JOD need checking, and an already stored `"1200.50"` JPY can't both keep its value and print with no decimals.
+20. **Regular bills must be typed in every time.** Rent, subscriptions and utilities could repeat automatically, with a notice when one is missing or its price changes.

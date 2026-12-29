@@ -117,3 +117,4 @@ Buried clashes and look-alike tickets were run as CLASH3 (`CLASH3-RESULTS.md`).
 A sentence setting a record's decision apart from its description was run as CLASH4 (`CLASH4-RESULTS.md`), which also has one table for the four clash tests.
 Personas and the owner's expert seats on the product-gap question were run as GAP2 (`GAP2-RESULTS.md`): only the owner's own people moved the result, and they brought the tax-exempt case in 5 of 5.
 A product record against a ticket was run as PROD1 (`PROD1-RESULTS.md`): it held 3 of 3 where the ticket said the opposite, and changed nothing where the ticket was silent.
+People and a real bill together were run as GAP3 (`GAP3-RESULTS.md`): they find different gaps, and one call holds both when the list is not capped.

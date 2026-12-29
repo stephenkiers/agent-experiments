@@ -1,0 +1,20 @@
+1. **No automatic way in.** Almost none of the six will type, and the readers only take two neat text layouts, not a photo, emailed receipt, or bank or card statement. Without statement import, the family store-account charges and the son's subscription are never seen.
+2. **The diner bill can't be entered faithfully.** Tax (2.97) and tip (10.19) have nowhere to go, so we must decide whether they are lines or a separate field, how they are shared across the people's items, and how a tip that appears only on the card slip raises 56.61 to 66.80.
+3. **Two slips, one purchase.** A receipt and its card slip or statement entry need to be linked as one, even though the totals differ by the tip and the printed times differ (11:42 and 10:44). The current duplicate check would miss this, and also misses the same shop spelled "MAPLE DINER #0319" and "MAPLE DINER 319".
+4. **Nothing records who paid, or with what.** Graham needs the card or account, the cardholder and business versus personal, including a list of business items charged to a personal card.
+5. **No money owed or paid back.** When Jordan buys all the tickets, totals show it all as his spending; when family pays and he e-transfers his share, the whole bill or only the transfer gets recorded, or both.
+6. **No recurring charges.** People need subscriptions and regular payments such as Doreen's home listed, with warnings for a new one, a price rise, a missed one or an unfamiliar charge.
+7. **No categories.** "Eating out", "medical" or "sports" is different from who or what it was for, and one line can't currently say both "for this child" and "sports", which Tessa's insurance claim and Hannah's per-child costs need.
+8. **A purchase can't be corrected.** A wrong date, merchant, amount or missed line means undoing and re-entering, which loses splits, gifts and returns, and a misread receipt has no review step where a person confirms it.
+9. **No trusted helper or separate access.** Doreen's son, Graham's spouse and Jordan's mother may need to see or change things, with limits and a record of who did what.
+10. **No reports over time.** People need spending by month, merchant, person and category, compared with earlier periods; `totals` covers only all time, in one currency.
+11. **No budgets.** Tessa and Hannah need to set a limit and see how much is left before it is overspent.
+12. **Discounts and credits can't be entered.** Coupons, Jordan's staff discount, tax exemption with status, deposits and gift cards need negative lines or separate fields, or the lines won't match what was paid.
+13. **Whole households are hard to assign.** Most people need whole-receipt or "everyone" assignment, defaults by merchant or card, and a short queue of only the uncertain items.
+14. **Rules can be silently wrong.** Matching any part of a description means "tea" also catches "steak", receipt abbreviations often won't match at all, and there is no preview, edit or easy way to reverse what a rule did.
+15. **Returns don't match real refunds.** A shop may refund tax too, give store credit, refund to another card or show only a credit on a statement with no line to attach it to.
+16. **No way to get the data out.** A backup is not a spreadsheet: Graham needs CSV export and import of his existing history, and Tessa or Doreen's son needs a readable report with the original receipts attached as proof.
+17. **Gift surprises are exposed.** Anyone sharing the account or looking over the list can see what they are getting, so shared access needs a way to hide gifts from the recipient.
+18. **Private data is unprotected.** The database, backups and waiting receipts hold family, medical and card details, so decide on sign-in, encryption, deletion and what is stripped from card slips.
+19. **Foreign purchases don't add up.** The bank charges in home currency with a fee, while totals are kept separately per currency with no link between the two amounts.
+20. **People and projects can't be renamed, merged or retired.** A typo, a duplicate "Ben", a child who leaves home or a finished project stays in every list.

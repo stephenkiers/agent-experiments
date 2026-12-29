@@ -1,0 +1,31 @@
+1. Nothing gets in without work: there is no photo, PDF, email or share-from-phone capture, and the two readers handle tidy layouts that real receipts, including both Maple Diner slips, do not follow. Everyone but Graham would stop before starting.
+2. There is no import of bank and card statements, which is the only near-automatic record of subscriptions, e-transfers, automatic payments and family members' charges. It should also show which statement charges have no receipt and which receipts have no charge.
+3. A purchase's total is just the sum of its lines, so there is nowhere to put tax, tip, fees, deposits, discounts or rounding. The diner bill would read 53.64 when 66.80 left the card, unless someone invents fake lines and decides who bears them.
+4. One purchase often arrives as several records (itemised bill, card slip, statement line, emailed receipt), and these need to be joined into one. Here the times differ (11:42 and 10:44) and so do the totals (56.61 and 66.80), so the duplicate check would miss it or the money would count twice.
+5. The tool does not separate what the bill came to, who paid it, and whose cost it was. Jordan's split bills, paid-back tickets and e-transfer shares would overstate or miss what he spent, and repayments have nowhere to go.
+6. A purchase does not record the card, account or cash used, or which family member made it. Graham cannot find wrong-card charges, reconcile a statement or see who is spending on a shared account.
+7. A command line is unusable for most of these people. They need a phone or web app where adding and checking takes seconds.
+8. A stored purchase cannot be corrected: merchant, date, amounts and lines can only be fixed by undoing and re-entering, which loses assignments, gifts and returns. A history of who changed what is also needed.
+9. To trust automatic work, people need the original image or text kept with the purchase, a check that the lines match the amount paid, and a "needs review" state for anything uncertain or guessed.
+10. Several people need access, with their own logins and limits, such as Doreen's son under a power of attorney, a spouse, or Jordan's mother on joint accounts only. It must be clear who may see and change what, and who did it.
+11. This is highly sensitive financial and health data, yet there is no authentication, encryption (including of backups), consent for sharing or way to erase something permanently.
+12. There are no categories such as eating out, books, sports or medical, so "where does the money go" has no answer. Assigning to people and projects does not replace this.
+13. `totals` has no date range, and there are no monthly or yearly views, comparisons or breakdowns by merchant, category or person. "What did each child cost this year?" and "what do I normally spend eating out?" cannot be asked.
+14. Recurring charges are not detected or listed, with their next date, yearly cost and price increases. This covers the forgotten subscription and Doreen's provider quietly charging more.
+15. Nothing warns anyone about a new spender, a new merchant or recurring payment, or an unusually large charge. A problem is found only if someone goes looking, and an alert to a trusted helper would matter for Doreen.
+16. There are no budgets or remaining-amount view, which Tessa, Hannah and Doreen need, including an allowance for fixed bills still to come.
+17. Automatic assignment needs far more than substring rules on descriptions: merchant, card and category defaults, default splits, learning from corrections, and assigning a whole purchase at once. "ice" currently matches "rice", and receipt abbreviations will defeat both rules and search.
+18. A receipt that cannot be parsed on retry is dropped from the waiting list, so the only stored copy may be lost. It should be kept for fixing by hand, and waiting receipts should be retried automatically and be removable.
+19. The duplicate rule flags two genuine identical coffees and misses the same purchase with a differently written merchant, a posting date a day later or a tip added. Suspected copies also count in totals until someone resolves them.
+20. Refunds need more than a line amount: returned tax and tip, exchanges, store credit, a refund to a different card, price adjustments, chargebacks and returns with no matching purchase. A later refund also silently changes the earlier period's totals.
+21. There is no export to a spreadsheet, accountant or insurer, and no import of Graham's existing history. He will compare tools on this, and Tessa's kind of claim needs a dated report with receipts attached.
+22. Business use needs a business or personal marker separate from person and project, sales tax recorded apart, and a list of what the business owes back for charges on personal cards.
+23. Foreign purchases need the amount actually charged in the home currency, exchange fees and a combined total. A receipt showing only "$" may also be given the wrong currency.
+24. People and projects cannot be renamed, merged or retired, and there are no groups such as "the kids" or "household". Shared spending stays "unassigned", which looks like work left undone.
+25. Medical and other claimable costs need tracking of what was claimed, what was repaid and what is still outstanding, by insurer, benefit plan or status entitlement.
+26. Discounts and exemptions, such as Jordan's staff discount and status tax exemption, are not recorded. The amount actually paid and the proof of exemption may both matter.
+27. Gifts can be seen by anyone with access, which spoils surprises in a shared household. Gifts of money or whole experiences, and recipients outside the household, also need to fit without cluttering spending totals.
+28. Much spending has no receipt (rent or the seniors' home, cash, transfers, pre-authorised bills). It needs one-step or repeating entry with just a payee and amount.
+29. Quantities must be whole numbers, so goods sold by weight or volume, such as produce and fuel, cannot be recorded as printed.
+30. Receipts are also proof for warranties, return deadlines and insurance inventories. There are no attachments or reminders for these.
+31. Siegfried's wish for net worth, and any view of income against spending, is outside this design. The person should say plainly whether it is out of scope.

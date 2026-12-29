@@ -1,0 +1,20 @@
+1. **Tax and tip have nowhere to go.** The diner bill's lines sum to 53.64 but the card was charged 66.80, so the household needs tax and tip recorded and shared out (in proportion, evenly, or by hand) with a rule for leftover cents.
+2. **One purchase can arrive as two slips.** The itemised bill and card slip need to be joined into one purchase, even though they differ in merchant spelling (`#0319` and `319`), time (11:42 and 10:44) and total (56.61 before tip, 66.80 after).
+3. **There is no record of who paid or who owes whom.** `for` says who consumed an item, but a household will want to know which person or card paid, settle up, and record repayments.
+4. **A saved purchase can't be corrected.** A typo, a forgotten line, a tip added later or a wrong date means undoing and re-entering, which loses assignments, splits, gifts and returns.
+5. **Real receipts won't fit either reader.** This one has guest sections, indented modifiers, free (`N/C`) and 0.00 items, and a priced sub-item, so decide whether people type it in, photograph it, or get a new reader, and let them review the result before it is saved.
+6. **Discounts and other adjustments are missing.** Coupons, loyalty rewards, bill-wide discounts, service charges, bottle deposits and cash rounding need negative or extra amounts that are allocated across lines.
+7. **Refunds don't always match a line.** A shop refunds the item plus tax, which `return-add` rejects as more than the line, and there are also restocking fees, price adjustments, exchanges, store credit and whole-order refunds.
+8. **Spending can't be viewed by period.** `totals` covers all time, while people will ask what was spent this month or year, per person or project, and whether a refund counts in the month of purchase or of return.
+9. **There are no categories or budgets.** Similar tools answer "how much on groceries or eating out?" and warn when a monthly or project budget is nearly used up.
+10. **Nothing checks against the bank or card statement.** Other tools import transactions, match them to receipts and show charges with no receipt, pending amounts that changed, and cash purchases.
+11. **The duplicate check is both too strict and too loose.** It misses the same bill entered with and without tip or with a slightly different merchant name, and flags two genuine identical coffees on one day.
+12. **The original receipt isn't kept.** People need the image or file later for returns, warranties, taxes and expense claims, ideally with reminders for return-by and warranty dates.
+13. **Sharing many lines is tedious.** They will want to split or assign a whole bill or a guest's section at once, and save groups such as "the whole family, equally".
+14. **Foreign purchases don't add up across currencies.** A card charges the home currency at its own rate plus fees, so record what was actually charged and decide whether combined totals are needed.
+15. **People, projects and rules can't be tidied up.** There is no rename, remove, merge or close, and rules need editing, reordering and conditions such as merchant, since a match on "cola" catches both Diet Cola and Vanilla Cola Float.
+16. **Several household members will want to use it from their phones.** That raises sign-in, who entered or changed what, two people entering the same bill at once, and something easier than a command line.
+17. **Gifts can spoil surprises.** In a shared household the recipient could see their own present in `gift-year` or a purchase list, so gifts may need to be hidden from that person.
+18. **Older amounts may not fit their currency's decimals.** A stored `1200.50` JPY or two-decimal KWD data is covered only by "keep their value", so decide how a fractional yen amount is printed, split and restored from an old backup.
+19. **Regular bills must be entered by hand every time.** Rent, utilities and subscriptions usually repeat automatically or with a reminder.
+20. **The data can't easily leave the tool, or be protected without effort.** People will want spreadsheet export for taxes and claims, plus scheduled, versioned backups, since `backup` overwrites the previous file.

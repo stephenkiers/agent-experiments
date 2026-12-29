@@ -1,0 +1,20 @@
+1. **Tax, tip and fees have nowhere to go.** This bill has 53.64 in items, 2.97 tax and a 10.19 tip, so we need to decide whether they are their own lines or are spread in proportion over the items and their shares, and how that affects each person's total.
+2. **Nothing records who paid or who owes whom.** A household splitting this 66.80 breakfast will want to know who paid, who has since paid them back, and what the balance is.
+3. **A saved purchase cannot be corrected.** A typo, a tip that posts later or a wrong date means undoing and retyping, which gives new ids and loses splits, gifts and returns, so purchases and lines need editing.
+4. **One purchase often comes as two slips with different totals.** The itemised bill says 56.61 and the card slip 66.80 (with times about an hour apart), so there must be a way to attach both to one purchase and say which total is what was actually paid.
+5. **Real receipts fit neither reader, and people have photos, not typed text files.** We need to know whether photo, PDF or emailed receipts are expected, and how the person reviews and fixes a misreading before it is saved.
+6. **The duplicate check will miss real duplicates.** "MAPLE DINER #0319" and "MAPLE DINER 319" differ, as do the totals before and after tip, so it may need looser matching on merchant, date and amount.
+7. **Discounts, coupons, loyalty credits and deposits cannot be entered, because amounts have no sign.** We need to decide whether they reduce particular lines or the whole bill.
+8. **Refunds don't match line amounts.** A shop refunds the item plus its tax, sometimes less a restocking fee, or refunds a whole order or gives store credit, but a return is capped at one line's amount.
+9. **Splitting is one line at a time.** People want "these lines are Guest 01's, these are Guest 02's, share the rest evenly" in one step, plus saved splits such as 50/50 that rules can apply.
+10. **Spending cannot be viewed by period or kind.** Totals cover all time in one currency, while a household will want this month's or year's spending, categories such as groceries or dining, and budgets.
+11. **Foreign purchases are charged to the card in the home currency.** Record the charged amount or exchange rate, or totals across a trip cannot be added up.
+12. **There is no way to check against the bank or card statement.** Recording the payment method and importing statements would show missing receipts, double entries and refunds that never arrived.
+13. **The original receipt is not kept.** For warranties, returns, taxes or a disputed split, the person will want the image or text attached to the purchase, along with return-by and warranty dates.
+14. **People and projects cannot be renamed, merged, removed or closed.** A misspelled "Anna", a finished kitchen project or a one-off dinner guest stays in every list forever.
+15. **Rules are blunt.** A match on "milk" also catches "milk chocolate", rules cannot be limited by merchant or edited or reordered, and a wrong rule's past assignments stay even after it is undone.
+16. **Receipt lines are not all real items.** This bill has 0.00 "No Beverage" lines and indented modifiers, some with their own price, so we should decide whether to drop, keep or fold them into the parent item.
+17. **The data cannot be got out in a usable form.** A CSV or spreadsheet export is what people reach for at tax time or when sharing costs with someone else.
+18. **Several people in a household will want to use it, probably from a phone.** A command line with one shared database has no users, no record of who changed what and no privacy, so someone could see their own gift.
+19. **A gift's year is taken from the purchase date.** A present bought in December for a January birthday lands in the wrong year, and gifts to people should perhaps be trackable as planned, bought and given.
+20. **Backups only happen if someone remembers, and only restore into an empty database.** A household will want scheduled backups kept off the machine, and a tested way to recover after a mistake.

@@ -1,0 +1,20 @@
+1. **Tax and tip have nowhere to go.** The diner's items come to $53.64, but with $2.97 tax and a $10.19 tip the household paid $66.80; they need these recorded and shared across items or people, normally in proportion, with the odd cents handled.
+2. **Who paid is not recorded.** A household will want to know who paid, by which card or cash, who owes whom, and when it has been settled, which is the core of most expense-splitting tools.
+3. **One purchase can arrive as two slips.** Entering both the itemised bill ($56.61) and the card slip ($66.80) counts the meal twice, and the duplicate check misses it because the totals and merchant spellings differ; they need a way to attach or merge the slips.
+4. **Real receipts don't fit either reader.** Someone would have to retype this diner bill, so ask whether they expect to photograph or scan receipts, import e-receipts, or type them in, and how they would correct misread lines before saving.
+5. **A saved purchase cannot be edited.** A wrong amount, date, merchant or missed line means undoing and re-entering, which loses splits, gift marks, returns and links.
+6. **Discounts and coupons cannot be entered.** Amounts have no sign, so there is no way to record money off a line or a whole bill, store credit, loyalty points or a gift card used as payment.
+7. **There is no check against the printed total.** The purchase total is just the sum of the lines, so a skipped or mistyped line goes unnoticed; let the person enter what was actually charged and flag any difference.
+8. **Duplicate detection will be wrong both ways.** Two identical coffee runs on one day get flagged, while "MAPLE DINER #0319" and "MAPLE DINER 319", or a date that posts a day later, slip through.
+9. **Receipt lines have structure.** This bill has $0.00 drinks, free included items, unpriced add-ons and a $3.98 pancake charge listed under an omelette; decide whether these are separate lines, notes or part of the parent item, especially for splitting and search.
+10. **Spending cannot be viewed by period or category.** `totals` covers all time, but households ask what they spent this month, on dining or groceries, compared with a budget.
+11. **Matching against bank and card statements is missing.** They will want to see which charges have no receipt, which receipts were never charged, and where a tip or hold changed the amount.
+12. **Returns are only partly real.** Refunds may include tax, go to a different card or store credit, take off a restocking fee, or cover one person's unit of a split line, and someone may then owe money back.
+13. **Foreign purchases are not converted.** Each currency sits in its own total, with no record of the home-currency amount actually charged or of exchange fees.
+14. **Gifts may not stay secret.** If the household shares the tool, recipients can see their own presents in searches, purchase lists and gift reports.
+15. **People and projects cannot be renamed, merged or retired.** Typos, a housemate moving out or a finished kitchen project will stay in every list and total.
+16. **Sharing has to be repeated by hand.** Rules assign only to a single person or project, so they cannot express "groceries split equally", split a whole bill at once or set a default for a merchant.
+17. **Recurring costs have no support.** Rent, utilities and subscriptions have to be typed in every time, and nothing notices when one is missed or its price changes.
+18. **Proof and deadlines are lost.** People keep receipts for warranties, return windows, taxes and insurance, so they may need the original image or file stored, plus reminders.
+19. **A command line with internal ids will not suit a whole household.** Ask who will enter things, on what device, and whether several people need access at the same time, with some record of who changed what.
+20. **Data safety and portability depend on someone remembering.** Ask about automatic backups, protection for the financial data, backups still restoring after upgrades, and CSV export or import for spreadsheets and other tools.

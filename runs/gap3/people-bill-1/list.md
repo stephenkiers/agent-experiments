@@ -1,0 +1,20 @@
+1. **Nearly everything must be typed in.** Real receipts are photos, PDFs, emails and slips like these two, and neither reader can take them; without capture from those, or from bank and card feeds, only Graham is likely to keep it up, and even Graham will have holes.
+2. **Tax, tip, fees and discounts have no place.** The diner bill is 56.61 but 66.80 was paid, so the engine needs to hold these and say how they are shared among people, including coupons, Jordan's staff discount, $0.00 lines and priced add-ons.
+3. **There is no link between a purchase and its payment.** The two diner slips are one meal, with different totals and printed times an hour apart, so entering both would count it twice without a duplicate warning.
+4. **It doesn't record who paid, from which card or account.** Graham needs this to spot family members' charges and business items on a personal card, and to check a purchase against a statement.
+5. **The bill total is treated as what the household spent.** Jordan needs to record their own portion, money owed to them and e-transfers sent or received, or friends' and relatives' shares will inflate or hide their spending.
+6. **`totals` has no date range or breakdown by period.** Nobody can ask what was spent this month, or what a child cost this year, without adding it up themselves.
+7. **There are no spending categories or budgets.** Tessa cannot show normal eating-out spending or see whether a budget is being kept, and people and projects are a poor substitute.
+8. **Recurring charges and price rises go unnoticed.** Graham's forgotten subscription and Doreen's creeping provider fees call for detection of repeat payments, changes in amount and renewals.
+9. **Nothing draws attention to the unexpected.** A new merchant, a new card or account user, an unusually large charge or a sales-pressure purchase should be flagged without anyone having to search for it.
+10. **A saved purchase cannot be corrected.** Fixing a date, amount or merchant means undoing and re-entering it, which can lose its splits, returns and gift marks.
+11. **People cannot trust or check automatic work.** They need to see the original receipt, what is still unreviewed, whether line items add up to the amount charged, and who changed what and when.
+12. **There is only one user with full access.** Doreen's son, Jordan's mother and Graham's family need their own logins, with limits on who can see or change what, including keeping presents hidden from their recipients.
+13. **Itemising and splitting line by line is too much work.** Hannah needs to assign a whole receipt at once, use a group such as "the kids", and accept "mostly right" without touching every line.
+14. **The duplicate check is both too strict and too loose.** "MAPLE DINER #0319" and "MAPLE DINER 319" don't match, while two identical coffees on the same day do.
+15. **Refunds don't always match a line.** Whole-receipt credits, returned tax or tip, exchanges, price adjustments, store credit and gift cards all need handling, and a return should show in the period when the money came back.
+16. **Nothing can be handed to someone else.** Insurers, accountants and family need a readable report or spreadsheet export with the receipts attached, and Graham may want it for comparing or leaving tools.
+17. **Rules only match words in a line's description.** Real receipts say cryptic things, so rules also need merchant and card, a way to be edited and ordered, and protection against "milk" catching "milk chocolate".
+18. **There are no tags for tax or benefit purposes.** Business expenses, medical claims and tax exemptions or benefits tied to Jordan's status need marking and supporting proof.
+19. **Foreign purchases have two amounts.** The receipt's currency (not even printed on the diner bill) may differ from what the card charged, and there is no exchange rate or combined total.
+20. **Sensitive financial data has no stated protection.** Decide on encryption of the database and backups, scheduled backups, permanent deletion, and how card numbers or other personal details on receipts are handled.
